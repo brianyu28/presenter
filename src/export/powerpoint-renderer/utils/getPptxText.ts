@@ -10,6 +10,7 @@ import { getTextScriptVariant } from "../../../utils/objects/text/getTextScriptV
 import { getPptxFillColor } from "./getPptxFillColor";
 import { getPptxFontFace } from "./getPptxFontFace";
 import { getPptxFontSizeFromPixels } from "./getUnitsFromPixels";
+import { removeInvalidCharacters } from "./removeInvalidCharacters";
 
 interface Args {
   readonly alignment: Alignment;
@@ -50,7 +51,7 @@ export function getPptxText({
       const letterSpacing = getLetterSpacingInPixels(combinedStyle);
 
       textProps.push({
-        text: targetText,
+        text: removeInvalidCharacters(targetText),
         options: {
           ...getPptxFillColor(combinedStyle.color, opacity),
           ...(lineSpacing === null ? {} : { lineSpacingMultiple: lineSpacing }),

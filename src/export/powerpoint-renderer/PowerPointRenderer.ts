@@ -31,6 +31,7 @@ import { getContentBounds } from "./utils/getContentBounds";
 import { getPptxBounds } from "./utils/getPptxBounds";
 import { getPptxFillColor } from "./utils/getPptxFillColor";
 import { getInchesFromPixels } from "./utils/getUnitsFromPixels";
+import { removeInvalidCharacters } from "./utils/removeInvalidCharacters";
 import { separateNotesParagraphs } from "./utils/separateNotesParagraphs";
 
 const LAYOUT_NAME = "PRESENTER";
@@ -80,7 +81,7 @@ export class PowerPointRenderer {
     const canvas = createCanvasElement(presentation.size);
     const context = getUnifiedContext(canvas.getContext("2d"));
 
-    powerpoint.title = presentation.title;
+    powerpoint.title = removeInvalidCharacters(presentation.title);
     powerpoint.defineLayout({
       name: LAYOUT_NAME,
       width: getInchesFromPixels(presentation.size.width, pixelsPerInch),
@@ -134,7 +135,7 @@ export class PowerPointRenderer {
         .at(-1) ?? -1;
     const notes = getSpeakerNotesForBuildRange(slide, previousBuildIndex + 1, buildIndex);
     if (notes !== null) {
-      pptxSlide.addNotes(notes);
+      pptxSlide.addNotes(removeInvalidCharacters(notes));
     }
 
     function drawToCanvas(
@@ -182,7 +183,7 @@ export class PowerPointRenderer {
 
       pptxSlide.addImage({
         ...getPptxBounds(bounds, pixelsPerInch),
-        altText: object.description ?? object.objectType,
+        altText: removeInvalidCharacters(object.description ?? object.objectType),
         data: drawToCanvas(object, transform, opacity, bounds, 1).toDataURL("png"),
       });
     }

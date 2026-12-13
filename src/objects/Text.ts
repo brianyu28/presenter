@@ -5,7 +5,6 @@ import { ObjectType } from "../types/ObjectType";
 import { SlideObject } from "../types/SlideObject";
 import { TextContent } from "../types/TextContent";
 import { DEFAULT_TEXT_STYLE, TextStyle } from "../types/TextStyle";
-import { getTextContentLength } from "../utils/objects/text/getTextContentLength";
 
 export interface Text extends SlideObject, TextStyle {
   readonly objectType: typeof ObjectType.TEXT;
@@ -42,11 +41,12 @@ export function Text(
   });
 }
 
+/** Animates text from its current length until all of it is shown. */
 Text.writeOn = (text: Text, animationParams: AnimationParams<Text> = {}) =>
   Animate(
     text,
     {
-      length: getTextContentLength(text.text),
+      length: null,
     },
     animationParams,
   );

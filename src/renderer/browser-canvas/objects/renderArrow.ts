@@ -19,14 +19,15 @@ export const renderArrow: BrowserCanvasObjectRenderer<Arrow> = ({
 
   const { arrowPoints, arrowheadPoints, doubledArrowheadPoints } = getArrowPoints(arrow);
 
-  // The arrowhead overlaps the end of the line
-  drawWithOpacity(ctx, targetOpacity, (ctx, opacity) => {
+  // The arrowhead overlaps the end of the line, so apply the color's transparency to both together
+  const color = { ...arrow.color, alpha: 1 };
+  drawWithOpacity(ctx, targetOpacity * arrow.color.alpha, (ctx, opacity) => {
     const { path: arrowPath } = getPathFromPositions(arrowPoints, createPath2D);
     const { path: arrowheadPath } = getPathFromPositions(arrowheadPoints, createPath2D);
 
     // Draw main arrow line
     drawStroke({
-      color: arrow.color,
+      color,
       ctx,
       path: arrowPath,
       opacity,
@@ -39,12 +40,12 @@ export const renderArrow: BrowserCanvasObjectRenderer<Arrow> = ({
       fillPath({
         ctx,
         path: arrowheadPath,
-        color: arrow.color,
+        color,
         opacity,
       });
     }
     drawStroke({
-      color: arrow.color,
+      color,
       ctx,
       path: arrowheadPath,
       opacity,
@@ -62,12 +63,12 @@ export const renderArrow: BrowserCanvasObjectRenderer<Arrow> = ({
         fillPath({
           ctx,
           path: doubledArrowheadPath,
-          color: arrow.color,
+          color,
           opacity,
         });
       }
       drawStroke({
-        color: arrow.color,
+        color,
         ctx,
         path: doubledArrowheadPath,
         opacity,

@@ -11,7 +11,7 @@ function splitLineAtNewlines(line: readonly (TextUnit | string)[]): TextUnit[][]
   const lines: TextUnit[][] = [[]];
   for (const unit of line) {
     const { text, ...style } = typeof unit === "string" ? { text: unit } : unit;
-    text.split("\n").forEach((lineText, index) => {
+    text.split(/\r?\n/).forEach((lineText, index) => {
       if (index > 0) {
         lines.push([]);
       }

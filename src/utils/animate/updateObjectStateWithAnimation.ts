@@ -1,4 +1,5 @@
 import { Text } from "../../objects/Text";
+import { Animate } from "../../types/Animate";
 import { AnimationType } from "../../types/AnimationType";
 import { ObjectType } from "../../types/ObjectType";
 import { SlideAnimation } from "../../types/SlideAnimation";
@@ -39,11 +40,7 @@ export function updateObjectStateWithAnimation(
     }
 
     if (animation.type === AnimationType.UPDATE) {
-      const updatedObject = { ...currentObject, ...animation.props };
-      objectState.set(
-        animation.object,
-        keepTextFullyShown(currentObject, updatedObject, animation.props),
-      );
+      objectState.set(animation.object, { ...currentObject, ...animation.props });
       continue;
     }
 
@@ -51,41 +48,31 @@ export function updateObjectStateWithAnimation(
       buildTime !== null
         ? getAnimationProportion(buildTime - startTime - animation.delay, animation.duration)
         : 1;
-    const updatedObject = interpolate(
-      currentObject,
-      animation.props,
-      animation.easing(proportion),
-      animation.interpolators,
-    );
     objectState.set(
       animation.object,
-      keepTextFullyShown(currentObject, updatedObject, animation.props),
+      animateObject(currentObject, animation, animation.easing(proportion)),
     );
   }
 }
 
-/**
- * Animations like `Text.writeOn` set a text's length to the length of its content. If that content
- * then changes to something longer, the length is extended so that the new content isn't cut off.
- */
-function keepTextFullyShown(
+/** Returns the state of an object partway through an animation. */
+function animateObject(
   object: SlideObject,
-  updatedObject: SlideObject,
-  props: Partial<SlideObject>,
+  { interpolators, props }: Animate<SlideObject>,
+  proportion: number,
 ): SlideObject {
-  if (!isText(object) || !isText(updatedObject) || !("text" in props) || "length" in props) {
-    return updatedObject;
+  if (!isText(object) || !("length" in props) || proportion === 0 || proportion === 1) {
+    return interpolate(object, props, proportion, interpolators);
   }
 
-  const { length } = object;
-  if (length === null || length === 0 || length < getTextContentLength(object.text)) {
-    return updatedObject;
-  }
-  const extendedText: Text = {
-    ...updatedObject,
-    length: Math.max(length, getTextContentLength(updatedObject.text)),
-  };
-  return extendedText;
+  // A length of `null` shows all of the text, so animate as if it's the number of characters
+  const { length, text = object.text } = props as Partial<Text>;
+  return interpolate<Text>(
+    { ...object, length: object.length ?? getTextContentLength(object.text) },
+    { ...props, length: length ?? getTextContentLength(text) },
+    proportion,
+    interpolators,
+  );
 }
 
 function isText(object: SlideObject): object is Text {

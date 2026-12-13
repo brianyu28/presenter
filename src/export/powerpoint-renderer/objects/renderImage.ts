@@ -5,6 +5,7 @@ import { isUrl } from "../../../utils/image/isUrl";
 import { PowerPointObjectRenderer } from "../types/PowerPointObjectRenderer";
 import { getPptxBounds } from "../utils/getPptxBounds";
 import { getTransformedBoundingBox } from "../utils/getTransformedBoundingBox";
+import { removeInvalidCharacters } from "../utils/removeInvalidCharacters";
 
 const SUPPORTED_FILE = /\.(png|jpe?g|gif)$/i;
 const SUPPORTED_DATA_URL = /^data:image\/(png|jpe?g|gif);base64,/i;
@@ -49,7 +50,7 @@ export const renderImage: PowerPointObjectRenderer<Image> = ({
   slide.addImage({
     ...getPptxBounds(bounds, pixelsPerInch),
     ...(isDataUrl ? { data: path } : { path }),
-    ...(image.description === null ? {} : { altText: image.description }),
+    ...(image.description === null ? {} : { altText: removeInvalidCharacters(image.description) }),
     transparency: (1 - targetOpacity) * 100,
   });
 };

@@ -1,8 +1,7 @@
 import { Polygon } from "../../../objects/Polygon";
 import { getPolygonPath } from "../../../utils/objects/polygon/getPolygonPath";
 import { BrowserCanvasObjectRenderer } from "../types/BrowserCanvasObjectRenderer";
-import { drawStroke } from "../utils/drawStroke";
-import { fillPath } from "../utils/fillPath";
+import { drawFillAndStroke } from "../utils/drawFillAndStroke";
 
 export const renderPolygon: BrowserCanvasObjectRenderer<Polygon> = ({
   ctx,
@@ -17,20 +16,14 @@ export const renderPolygon: BrowserCanvasObjectRenderer<Polygon> = ({
 
   const { path, length } = getPolygonPath(polygon, createPath2D);
 
-  fillPath({
-    ctx,
-    path,
-    color: polygon.fillColor,
-    opacity: targetOpacity,
-  });
-
-  drawStroke({
-    color: polygon.strokeColor,
+  drawFillAndStroke({
     ctx,
     drawn: polygon.drawn,
+    fillColor: polygon.fillColor,
+    opacity: targetOpacity,
     path,
     pathLength: length,
-    opacity: targetOpacity,
-    width: polygon.strokeWidth,
+    strokeColor: polygon.strokeColor,
+    strokeWidth: polygon.strokeWidth,
   });
 };

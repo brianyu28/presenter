@@ -4,8 +4,7 @@ import { Size } from "../../../types/Size";
 import { getBoundingBox } from "../../../utils/layout/getBoundingBox";
 import { getCurrentPathLength } from "../../../utils/objects/path/getCurrentPathLength";
 import { BrowserCanvasObjectRenderer } from "../types/BrowserCanvasObjectRenderer";
-import { drawStroke } from "../utils/drawStroke";
-import { fillPath } from "../utils/fillPath";
+import { drawFillAndStroke } from "../utils/drawFillAndStroke";
 
 export const renderPath: BrowserCanvasObjectRenderer<Path> = ({
   ctx,
@@ -30,23 +29,17 @@ export const renderPath: BrowserCanvasObjectRenderer<Path> = ({
   ctx.context.translate(origin.x, origin.y);
   ctx.context.scale(path.width / path.viewboxWidth, path.height / path.viewboxHeight);
 
-  fillPath({
-    ctx,
-    path: path2D,
-    color: path.fillColor,
-    opacity: targetOpacity,
-  });
-
-  drawStroke({
-    color: path.strokeColor,
+  drawFillAndStroke({
     ctx,
     drawn: path.drawn,
+    fillColor: path.fillColor,
     isRounded: path.isRounded,
     isRoundedLineJoin: path.isRoundedLineJoin,
+    opacity: targetOpacity,
     path: path2D,
     pathLength: getCurrentPathLength(path, originalObject),
-    opacity: targetOpacity,
-    width: path.strokeWidth,
+    strokeColor: path.strokeColor,
+    strokeWidth: path.strokeWidth,
   });
 
   // Undo transformations
