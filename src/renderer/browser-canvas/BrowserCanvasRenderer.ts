@@ -442,7 +442,9 @@ export class BrowserCanvasRenderer {
       return { slideIndex, buildIndex: buildIndex + 1 };
     }
     if (slideIndex + 1 < presentation.slides.length) {
-      return { slideIndex: slideIndex + 1, buildIndex: 0 };
+      const nextSlide = presentation.slides[slideIndex + 1];
+      const isAutoPlayed = nextSlide?.autoPlayFirstBuild && nextSlide.animations.length > 0;
+      return { slideIndex: slideIndex + 1, buildIndex: isAutoPlayed ? 1 : 0 };
     }
     return { slideIndex: null, buildIndex: 0 };
   }
@@ -477,7 +479,18 @@ export class BrowserCanvasRenderer {
     if (nextAnimation !== undefined && !skipIntermediateBuilds) {
       this.playAnimation(slideIndex, buildIndex + 1, getSlideAnimationDuration(nextAnimation));
     } else if (slideIndex + 1 < presentation.slides.length) {
+      // Show the slide's starting state first, so that the navigator and notes update right away
       this.renderSlide(slideIndex + 1);
+
+      const nextSlide = presentation.slides[slideIndex + 1];
+      const firstAnimation = nextSlide?.animations[0];
+      if (
+        nextSlide?.autoPlayFirstBuild &&
+        firstAnimation !== undefined &&
+        !skipIntermediateBuilds
+      ) {
+        this.playAnimation(slideIndex + 1, 1, getSlideAnimationDuration(firstAnimation));
+      }
     } else {
       // At the end of the presentation, skip to the end of the slide
       this.renderSlide(slideIndex, currentSlide.animations.length);

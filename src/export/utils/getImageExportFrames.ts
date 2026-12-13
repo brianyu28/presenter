@@ -31,7 +31,11 @@ export function* getImageExportFrames({
     }
 
     if (isAnimatedExport) {
-      for (let i = 0; i < animationHoldFrames; i++) {
+      // A slide that plays its first build immediately doesn't pause on its starting state
+      const isAutoPlayed =
+        slideIndex > 0 && slide.autoPlayFirstBuild && slide.animations.length > 0;
+      const startHoldFrames = isAutoPlayed ? 0 : animationHoldFrames;
+      for (let i = 0; i < startHoldFrames; i++) {
         yield { imageIndex: imageIndex++, slideIndex, buildIndex: 0, buildTime: null };
       }
 

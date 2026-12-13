@@ -4,11 +4,12 @@ import { Presentation } from "../../types/Presentation";
 import { Slide } from "../../types/Slide";
 import { BrowserCanvasRenderer } from "./BrowserCanvasRenderer";
 
-function createRenderer() {
+function createRenderer({ autoPlayFirstBuild = false } = {}) {
   const rectangle = Rectangle();
   const animatedSlide = Slide({
     objects: [rectangle],
     animations: [Animate(rectangle, { x: 100 }, 1000)],
+    autoPlayFirstBuild,
   });
   const renderer = new BrowserCanvasRenderer({
     presentation: Presentation({ slides: [animatedSlide, animatedSlide] }),
@@ -69,5 +70,19 @@ describe("BrowserCanvasRenderer", () => {
     renderer.next();
     renderer.next();
     expect(renderer.state.slideIndex).toBe(1);
+  });
+
+  test("advancing to a slide can play its first build", () => {
+    const { renderer, renderSlide } = createRenderer({ autoPlayFirstBuild: true });
+    renderer.renderSlide(0, 1);
+    renderer.next();
+    runFrame(500);
+    expect(renderSlide).toHaveBeenLastCalledWith(1, 1, 500);
+    runFrame(1000);
+    expect(renderSlide).toHaveBeenLastCalledWith(1, 1, null);
+
+    // Going back stops at the slide's starting state
+    renderer.previous();
+    expect(renderSlide).toHaveBeenLastCalledWith(1, 0);
   });
 });
