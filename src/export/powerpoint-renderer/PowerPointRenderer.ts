@@ -114,6 +114,7 @@ export class PowerPointRenderer {
         ctx: context,
         imagePathById,
         object: currentObject,
+        originalObject: object,
         opacity,
         pixelsPerInch,
         powerpoint,

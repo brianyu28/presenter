@@ -1,0 +1,66 @@
+import { Rectangle } from "../../objects/Rectangle";
+import { Animate } from "../../types/Animate";
+import { Presentation } from "../../types/Presentation";
+import { Slide } from "../../types/Slide";
+import { BrowserCanvasRenderer } from "./BrowserCanvasRenderer";
+
+function createRenderer() {
+  const rectangle = Rectangle();
+  const animatedSlide = Slide({
+    objects: [rectangle],
+    animations: [Animate(rectangle, { x: 100 }, 1000)],
+  });
+  const renderer = new BrowserCanvasRenderer({
+    presentation: Presentation({ slides: [animatedSlide, animatedSlide] }),
+    element: document.createElement("div"),
+  });
+  const renderSlide = jest.spyOn(renderer, "renderSlide");
+  return { renderer, renderSlide };
+}
+
+describe("BrowserCanvasRenderer", () => {
+  let runFrame: (time: number) => void;
+
+  beforeEach(() => {
+    localStorage.clear();
+
+    const callbacks = new Map<number, FrameRequestCallback>();
+    let nextId = 1;
+    jest.spyOn(performance, "now").mockReturnValue(0);
+    jest.spyOn(window, "requestAnimationFrame").mockImplementation((callback) => {
+      callbacks.set(nextId, callback);
+      return nextId++;
+    });
+    jest.spyOn(window, "cancelAnimationFrame").mockImplementation((id) => {
+      callbacks.delete(id);
+    });
+    runFrame = (time) => {
+      const pending = Array.from(callbacks.values());
+      callbacks.clear();
+      pending.forEach((callback) => callback(time));
+    };
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  test("jumping to another slide stops a running animation", () => {
+    const { renderer } = createRenderer();
+    renderer.next();
+    runFrame(500);
+    renderer.renderSlide(1);
+    runFrame(600);
+    expect(renderer.state.slideIndex).toBe(1);
+    expect(renderer.state.buildIndex).toBe(0);
+  });
+
+  test("advancing during the final animation skips to its end", () => {
+    const { renderer, renderSlide } = createRenderer();
+    renderer.renderSlide(1);
+    renderer.next();
+    runFrame(500);
+    renderer.next();
+    expect(renderSlide).toHaveBeenLastCalledWith(1, 1);
+  });
+});

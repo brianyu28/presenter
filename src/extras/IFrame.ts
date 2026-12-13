@@ -33,6 +33,13 @@ export function IFrame(props: Partial<IFrame> | null = null): SlideWebExtra {
     y = 0,
   } = props || {};
 
+  const position = { anchor, height, width, x, y };
+
+  // Slides are also loaded outside of the browser for exports, which don't include web extras
+  if (typeof document === "undefined") {
+    return SlideWebExtra(position);
+  }
+
   const iframe = document.createElement("iframe");
   iframe.src = url;
   iframe.style.backgroundColor = getHexStringForColor(backgroundColor);
@@ -50,10 +57,6 @@ export function IFrame(props: Partial<IFrame> | null = null): SlideWebExtra {
 
   return SlideWebExtra({
     content: iframe,
-    anchor,
-    height,
-    width,
-    x,
-    y,
+    ...position,
   });
 }

@@ -1,19 +1,26 @@
 import { Presentation } from "../../types/Presentation";
-import { LOCAL_STORAGE_KEY } from "./storageConsts";
+import { getLocalStorage } from "./getLocalStorage";
+import { getPresentationStorageKey } from "./storageConsts";
 import { StorageState } from "./StorageState";
 
 export function loadPresentationState(
   presentation: Presentation,
   ttlMinutes: number | null,
 ): StorageState | null {
-  const state = localStorage.getItem(LOCAL_STORAGE_KEY);
+  const storage = getLocalStorage();
+  if (storage === null) {
+    return null;
+  }
+
+  const storageKey = getPresentationStorageKey(presentation.title);
+  const state = storage.getItem(storageKey);
   if (state === null) {
     return null;
   }
 
   // If no TTL is provided, don't use any cached data.
   if (ttlMinutes === null) {
-    localStorage.removeItem(LOCAL_STORAGE_KEY);
+    storage.removeItem(storageKey);
     return null;
   }
 
@@ -23,12 +30,12 @@ export function loadPresentationState(
     data = JSON.parse(state);
   } catch (error) {
     console.error("Failed to parse presentation state from localStorage:", error);
-    localStorage.removeItem(LOCAL_STORAGE_KEY);
+    storage.removeItem(storageKey);
     return null;
   }
 
-  const { title, timestamp } = data as any;
-  let { slideIndex, buildIndex } = data as any;
+  const { title, timestamp } = (data ?? {}) as any;
+  let { slideIndex, buildIndex } = (data ?? {}) as any;
 
   if (
     typeof title !== "string" ||
@@ -36,19 +43,19 @@ export function loadPresentationState(
     typeof buildIndex !== "number" ||
     typeof timestamp !== "number"
   ) {
-    localStorage.removeItem(LOCAL_STORAGE_KEY);
+    storage.removeItem(storageKey);
     return null;
   }
 
   // If title doesn't match, ignore the cache.
   if (title !== presentation.title) {
-    localStorage.removeItem(LOCAL_STORAGE_KEY);
+    storage.removeItem(storageKey);
     return null;
   }
 
   // Check if the value is older than the cache limit.
   if (Date.now() - timestamp > 1000 * 60 * ttlMinutes) {
-    localStorage.removeItem(LOCAL_STORAGE_KEY);
+    storage.removeItem(storageKey);
     return null;
   }
 
@@ -60,7 +67,7 @@ export function loadPresentationState(
 
   const slide = presentation.slides[slideIndex];
   if (slide === undefined) {
-    localStorage.removeItem(LOCAL_STORAGE_KEY);
+    storage.removeItem(storageKey);
     return null;
   }
 

@@ -21,13 +21,14 @@ export function Color(
   alpha: number = 1,
 ): Color {
   if (typeof color === "string") {
-    const hexString = color.replace("#", "");
-    const hex = parseInt(hexString, 16);
+    const hexString = expandShorthandHex(color.replace("#", ""));
 
-    if (isNaN(hex)) {
+    if (!/^([0-9a-f]{6}|[0-9a-f]{8})$/i.test(hexString)) {
       console.warn("Invalid hex color format:", color);
       return DEFAULT_COLOR;
     }
+
+    const hex = parseInt(hexString, 16);
 
     if (hexString.length === 6) {
       return {
@@ -36,17 +37,14 @@ export function Color(
         blue: hex & 255,
         alpha: 1,
       };
-    } else if (hexString.length === 8) {
-      return {
-        red: (hex >> 24) & 255,
-        green: (hex >> 16) & 255,
-        blue: (hex >> 8) & 255,
-        alpha: (hex & 255) / 255,
-      };
-    } else {
-      console.warn("Invalid hex color format:", color);
-      return DEFAULT_COLOR;
     }
+
+    return {
+      red: (hex >> 24) & 255,
+      green: (hex >> 16) & 255,
+      blue: (hex >> 8) & 255,
+      alpha: (hex & 255) / 255,
+    };
   } else if (typeof color === "number") {
     return {
       red: color,
@@ -63,6 +61,13 @@ export function Color(
     alpha: 1,
     ...color,
   };
+}
+
+/** Expands shorthand hex (e.g. "f80" or "f808") to its full form by doubling each digit. */
+function expandShorthandHex(hexString: string): string {
+  return hexString.length === 3 || hexString.length === 4
+    ? hexString.replace(/./g, "$&$&")
+    : hexString;
 }
 
 Color.BLACK = Color(0, 0, 0);

@@ -2,6 +2,7 @@ import { Path } from "../../../objects/Path";
 import { Position } from "../../../types/Position";
 import { Size } from "../../../types/Size";
 import { getBoundingBox } from "../../../utils/layout/getBoundingBox";
+import { getCurrentPathLength } from "../../../utils/objects/path/getCurrentPathLength";
 import { BrowserCanvasObjectRenderer } from "../types/BrowserCanvasObjectRenderer";
 import { drawStroke } from "../utils/drawStroke";
 import { fillPath } from "../utils/fillPath";
@@ -9,6 +10,7 @@ import { fillPath } from "../utils/fillPath";
 export const renderPath: BrowserCanvasObjectRenderer<Path> = ({
   ctx,
   object: path,
+  originalObject,
   opacity,
   createPath2D,
 }) => {
@@ -42,7 +44,7 @@ export const renderPath: BrowserCanvasObjectRenderer<Path> = ({
     isRounded: path.isRounded,
     isRoundedLineJoin: path.isRoundedLineJoin,
     path: path2D,
-    pathLength: path.pathLength,
+    pathLength: getCurrentPathLength(path, originalObject),
     opacity: targetOpacity,
     width: path.strokeWidth,
   });

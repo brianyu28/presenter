@@ -11,6 +11,8 @@ export interface PowerPointObjectRendererArgs<T extends SlideObject> {
   readonly powerpoint: pptxgenjs;
   readonly slide: pptxgenjs.Slide;
   readonly object: T;
+  /** Stable object reference before animations are applied. */
+  readonly originalObject: SlideObject;
   readonly opacity: number;
   readonly pixelsPerInch: number;
   readonly slideSize: Size;

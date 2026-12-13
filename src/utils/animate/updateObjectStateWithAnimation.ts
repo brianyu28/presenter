@@ -39,16 +39,10 @@ export function updateObjectStateWithAnimation(
           break;
         }
 
-        const timeIntoAnimation = buildTime !== null ? buildTime - elapsedTime : null;
-        const proportion = Math.max(
-          Math.min(
-            timeIntoAnimation !== null
-              ? (timeIntoAnimation - animation.delay) / animation.duration
-              : 1,
-            1,
-          ),
-          0,
-        );
+        const proportion =
+          buildTime !== null
+            ? getAnimationProportion(buildTime - elapsedTime - animation.delay, animation.duration)
+            : 1;
 
         objectState.set(animation.object, {
           ...currentObject,
@@ -84,4 +78,14 @@ export function updateObjectStateWithAnimation(
         assertNever(animation);
     }
   }
+}
+
+/** Returns how much of an animation is complete, in [0, 1], given the time since it started. */
+function getAnimationProportion(time: number, duration: number): number {
+  // Animations without a duration finish as soon as they start
+  if (duration <= 0) {
+    return time >= 0 ? 1 : 0;
+  }
+
+  return Math.max(0, Math.min(1, time / duration));
 }

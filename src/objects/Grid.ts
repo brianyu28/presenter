@@ -64,11 +64,11 @@ export function Grid(props: Partial<GridProps>): Return {
   const gridObjects: (SlideObject | null)[][] = [];
   const groupObjects: SlideObject[] = [];
 
-  let x = 0;
+  let gridWidth = 0;
   let y = 0;
   for (let row = 0; row < rows; row++) {
     const rowObjects: (SlideObject | null)[] = [];
-    x = 0;
+    let x = 0;
     let rowHeight = 0;
 
     for (let col = 0; col < cols; col++) {
@@ -90,6 +90,7 @@ export function Grid(props: Partial<GridProps>): Return {
       rowHeight = Math.max(rowHeight, objectHeight);
     }
     gridObjects.push(rowObjects);
+    gridWidth = Math.max(gridWidth, x - gapX);
     y += rowHeight + gapY;
   }
 
@@ -97,7 +98,7 @@ export function Grid(props: Partial<GridProps>): Return {
     x: originX,
     y: originY,
     height: y - gapY,
-    width: x - gapX,
+    width: gridWidth,
     anchor,
     ...groupProps,
   });

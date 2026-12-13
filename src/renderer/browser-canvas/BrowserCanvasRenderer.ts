@@ -4,6 +4,7 @@ import { Presentation } from "../../types/Presentation";
 import { SlideObject } from "../../types/SlideObject";
 import { getSlideAnimationDuration } from "../../utils/animate/getSlideAnimationDuration";
 import { getRgbStringForColor } from "../../utils/color/getRgbStringForColor";
+import { waitAtMost } from "../../utils/core/waitAtMost";
 import { createPresentationContainer } from "../../utils/presentation/createPresentationContainer";
 import { getImagePathUrlById } from "../../utils/presentation/getImagePathUrlById";
 import { getObjectState } from "../../utils/presentation/getObjectState";
@@ -14,8 +15,8 @@ import { loadPresentationState } from "../../utils/storage/loadPresentationState
 import { storePresentationState } from "../../utils/storage/storePresentationState";
 import { BrowserCanvasRendererProps } from "./types/BrowserCanvasRendererProps";
 import {
-  BROWSER_CANVAS_RENDERER_DEFAULT_STATE,
   BrowserCanvasRendererState,
+  createBrowserCanvasRendererState,
 } from "./types/BrowserCanvasRendererState";
 import { CanvasContextType, UnifiedCanvasContext } from "./types/UnifiedCanvasContext";
 import {
@@ -29,8 +30,13 @@ import { createPath2D } from "./utils/createPath2D";
 import { DEFAULT_OBJECT_RENDERERS } from "./utils/defaultObjectRenderers";
 import { createExtrasElement } from "./utils/extras/createExtrasElement";
 import { mountWebExtra } from "./utils/extras/mountWebExtra";
+import { loadPresentationFonts } from "./utils/loadPresentationFonts";
 import { loadPresentationImages } from "./utils/loadPresentationImages";
 import { mountVariableControls } from "./utils/variables/mountVariableControls";
+
+/** Longest time to wait for images and fonts before starting a presentation, in milliseconds. */
+const IMAGE_LOAD_TIMEOUT = 30_000;
+const FONT_LOAD_TIMEOUT = 3_000;
 
 export class BrowserCanvasRenderer {
   props: BrowserCanvasRendererProps;
@@ -50,7 +56,7 @@ export class BrowserCanvasRenderer {
       scale: getValidScale(scale),
       ...rest,
     };
-    this.state = { ...BROWSER_CANVAS_RENDERER_DEFAULT_STATE };
+    this.state = createBrowserCanvasRendererState();
   }
 
   /** Starts the presentation. */
@@ -64,14 +70,27 @@ export class BrowserCanvasRenderer {
     extrasContainer.style.transformOrigin = "center center";
     extrasContainer.style.transform = `scale(${scale})`;
 
+    const [imageById] = await Promise.all([
+      loadPresentationImages(
+        {
+          ...getImagePathUrlById(presentation),
+          ...presentation.resources.images,
+          ...getSvgImageUrlById(presentation),
+        },
+        { timeout: IMAGE_LOAD_TIMEOUT, onLateImage: () => this.refresh() },
+      ),
+      waitAtMost(
+        loadPresentationFonts(presentation).catch((error) =>
+          console.warn("Could not load fonts before starting:", error),
+        ),
+        FONT_LOAD_TIMEOUT,
+      ),
+    ]);
+
     this.state = {
-      ...BROWSER_CANVAS_RENDERER_DEFAULT_STATE,
+      ...createBrowserCanvasRendererState(),
       accessibleDescriptionElement,
-      imageById: await loadPresentationImages({
-        ...getImagePathUrlById(presentation),
-        ...presentation.resources.images,
-        ...getSvgImageUrlById(presentation),
-      }),
+      imageById,
       canvas,
       extrasContainer,
     };
@@ -138,6 +157,9 @@ export class BrowserCanvasRenderer {
       this.renderSlide(0);
     }
 
+    // Redraw text once its font is available, for any fonts that weren't loaded before starting
+    document.fonts?.addEventListener("loadingdone", () => this.refresh());
+
     if (shouldRestoreNavigatorAfterHotReload()) {
       showNavigator(true);
     }
@@ -146,11 +168,7 @@ export class BrowserCanvasRenderer {
   private reloadAfterVariableChange(): void {
     const { presentation } = this.props;
 
-    if (this.state.currentAnimationId !== null) {
-      cancelAnimationFrame(this.state.currentAnimationId);
-      this.state.currentAnimationId = null;
-    }
-
+    this.cancelAnimation();
     storePresentationState({
       title: presentation.title,
       slideIndex: this.state.slideIndex,
@@ -163,6 +181,16 @@ export class BrowserCanvasRenderer {
     const { presentation } = this.props;
     const { canvas } = this.state;
 
+    const slide = presentation.slides[slideIndex];
+    if (slide === undefined) {
+      return;
+    }
+
+    // Jumping to a build replaces any animation that's still running
+    if (buildTime === null) {
+      this.cancelAnimation();
+    }
+
     const didSlideIndexChange = this.state.slideIndex !== slideIndex;
     this.state.slideIndex = slideIndex;
     this.state.buildIndex = buildIndex;
@@ -172,8 +200,7 @@ export class BrowserCanvasRenderer {
       storePresentationState({ title: presentation.title, slideIndex, buildIndex });
     }
 
-    const slide = presentation.slides[slideIndex];
-    if (slide === undefined || canvas === null) {
+    if (canvas === null) {
       return;
     }
 
@@ -210,6 +237,26 @@ export class BrowserCanvasRenderer {
         );
       }
       this.updateNavigator();
+    }
+  }
+
+  /** Redraws the current build, e.g. after an image or font finishes loading. */
+  private refresh(): void {
+    const { buildIndex, canvas, currentAnimationId, slideIndex } = this.state;
+
+    // A running animation will redraw on its next frame
+    if (canvas === null || currentAnimationId !== null) {
+      return;
+    }
+
+    this.renderCanvas(canvas, slideIndex, buildIndex, null, this.props.scale);
+    this.updateNavigator();
+  }
+
+  private cancelAnimation(): void {
+    if (this.state.currentAnimationId !== null) {
+      cancelAnimationFrame(this.state.currentAnimationId);
+      this.state.currentAnimationId = null;
     }
   }
 
@@ -354,13 +401,10 @@ export class BrowserCanvasRenderer {
 
   next(skipIntermediateBuilds: boolean = false) {
     const { presentation } = this.props;
-    const { currentAnimationId, slideIndex, buildIndex } = this.state;
+    const { slideIndex, buildIndex } = this.state;
 
     this.hideCursor();
-
-    if (currentAnimationId !== null) {
-      cancelAnimationFrame(currentAnimationId);
-    }
+    this.cancelAnimation();
 
     const currentSlide = presentation.slides[slideIndex];
     if (currentSlide === undefined) {
@@ -387,17 +431,17 @@ export class BrowserCanvasRenderer {
       this.state.currentAnimationId = requestAnimationFrame(animate);
     } else if (slideIndex + 1 < presentation.slides.length) {
       this.renderSlide(slideIndex + 1);
+    } else {
+      // At the end of the presentation, skip to the end of any animation that was running
+      this.renderSlide(slideIndex, buildIndex);
     }
   }
 
   previous(skipIntermediateBuilds: boolean = false) {
-    const { currentAnimationId, slideIndex, buildIndex } = this.state;
+    const { slideIndex, buildIndex } = this.state;
 
     this.hideCursor();
-
-    if (currentAnimationId !== null) {
-      cancelAnimationFrame(currentAnimationId);
-    }
+    this.cancelAnimation();
 
     if (buildIndex > 0) {
       if (skipIntermediateBuilds) {

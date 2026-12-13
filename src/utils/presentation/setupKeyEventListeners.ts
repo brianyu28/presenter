@@ -72,12 +72,14 @@ export function setupKeyEventListeners(
 
       // Next slide
       if (keyEvent.code === "ArrowRight" || keyEvent.code === "Space") {
+        shortcutState.textCommand = null;
         onNext(keyEvent.shiftKey);
         return;
       }
 
       // Previous slide
       if (keyEvent.code === "ArrowLeft") {
+        shortcutState.textCommand = null;
         onPrevious(keyEvent.shiftKey);
         return;
       }
@@ -87,6 +89,7 @@ export function setupKeyEventListeners(
         const shortcutConfig = resolvePresentationShortcutCommand(
           shortcutState.shortcuts,
           altCommand,
+          presentation.slides.length,
         );
         shortcutState.textCommand = null;
 
@@ -108,6 +111,7 @@ export function setupKeyEventListeners(
           const shortcutConfig = resolvePresentationShortcutCommand(
             shortcutState.shortcuts,
             command,
+            presentation.slides.length,
           );
           if (shortcutConfig !== null) {
             onRenderSlide(shortcutConfig.slideIndex, shortcutConfig.buildIndex);
@@ -117,8 +121,8 @@ export function setupKeyEventListeners(
         } else if (keyEvent.code === "Backspace") {
           // Backspace to delete last character
           shortcutState.textCommand = shortcutState.textCommand.slice(0, -1);
-        } else {
-          // Add character to text command
+        } else if (keyEvent.key.length === 1) {
+          // Add character to text command, ignoring named keys like "Shift"
           shortcutState.textCommand += keyEvent.key;
         }
         return;

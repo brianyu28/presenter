@@ -46,6 +46,9 @@ export function ScreenCapture(props: Partial<ScreenCapture> | null = null): Slid
     }
     foreignObject.appendChild(video);
 
+    let mediaStream: MediaStream | null = null;
+    let isCleanedUp = false;
+
     // Start screen sharing session
     const displayMediaOptions = {
       video: {
@@ -57,6 +60,13 @@ export function ScreenCapture(props: Partial<ScreenCapture> | null = null): Slid
     navigator.mediaDevices
       .getDisplayMedia(displayMediaOptions)
       .then((stream) => {
+        // The slide may have changed while the user was choosing what to share
+        if (isCleanedUp) {
+          stopStream(stream);
+          return;
+        }
+
+        mediaStream = stream;
         const videoTrack = stream.getVideoTracks()[0];
 
         // If user ends screen sharing, hide the video.
@@ -75,8 +85,10 @@ export function ScreenCapture(props: Partial<ScreenCapture> | null = null): Slid
 
     // Stop screen sharing on cleanup
     return () => {
-      const tracks = (video.srcObject as MediaStream).getTracks();
-      tracks.forEach((track) => track.stop());
+      isCleanedUp = true;
+      if (mediaStream !== null) {
+        stopStream(mediaStream);
+      }
       video.style.display = "none";
       video.srcObject = null;
     };
@@ -91,4 +103,8 @@ export function ScreenCapture(props: Partial<ScreenCapture> | null = null): Slid
     x,
     y,
   });
+}
+
+function stopStream(stream: MediaStream): void {
+  stream.getTracks().forEach((track) => track.stop());
 }

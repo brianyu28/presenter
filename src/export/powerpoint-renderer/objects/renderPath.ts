@@ -5,6 +5,7 @@ import {
 } from "../../../renderer/browser-canvas/types/UnifiedCanvasContext";
 import { drawStroke } from "../../../renderer/browser-canvas/utils/drawStroke";
 import { fillPath } from "../../../renderer/browser-canvas/utils/fillPath";
+import { getCurrentPathLength } from "../../../utils/objects/path/getCurrentPathLength";
 import { createCanvasElement } from "../../utils/createCanvasElement";
 import { createPath2D } from "../../utils/createPath2D";
 import { PowerPointObjectRenderer } from "../types/PowerPointObjectRenderer";
@@ -13,6 +14,7 @@ import { getInchesFromPixels } from "../utils/getUnitsFromPixels";
 export const renderPath: PowerPointObjectRenderer<Path> = ({
   slide,
   object: path,
+  originalObject,
   opacity,
   pixelsPerInch,
   transform,
@@ -44,7 +46,7 @@ export const renderPath: PowerPointObjectRenderer<Path> = ({
     isRounded: path.isRounded,
     isRoundedLineJoin: path.isRoundedLineJoin,
     path: path2D,
-    pathLength: path.pathLength,
+    pathLength: getCurrentPathLength(path, originalObject),
     opacity: targetOpacity,
     width: path.strokeWidth,
   });

@@ -23,17 +23,20 @@ export interface BrowserCanvasRendererState {
   shortcutState: ShortcutState;
 }
 
-export const BROWSER_CANVAS_RENDERER_DEFAULT_STATE: BrowserCanvasRendererState = Object.freeze({
-  accessibleDescriptionElement: null,
-  canvas: null,
-  extrasContainer: null,
-  mountedExtrasCleanups: [],
-  slideIndex: 0,
-  buildIndex: 0,
-  currentAnimationId: null,
-  imageById: {},
-  shortcutState: {
-    textCommand: null,
-    shortcuts: {},
-  },
-});
+/** Creates a fresh state, so that renderers on the same page never share mutable values. */
+export function createBrowserCanvasRendererState(): BrowserCanvasRendererState {
+  return {
+    accessibleDescriptionElement: null,
+    canvas: null,
+    extrasContainer: null,
+    mountedExtrasCleanups: [],
+    slideIndex: 0,
+    buildIndex: 0,
+    currentAnimationId: null,
+    imageById: {},
+    shortcutState: {
+      textCommand: null,
+      shortcuts: {},
+    },
+  };
+}

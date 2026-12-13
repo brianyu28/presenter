@@ -1,10 +1,9 @@
-import { svgPathProperties } from "svg-path-properties";
-
 import { Anchor, DEFAULT_ANCHOR } from "../types/Anchor";
 import { Color, DEFAULT_COLOR } from "../types/Color";
 import { ObjectType } from "../types/ObjectType";
 import { SlideObject } from "../types/SlideObject";
 import { Transparent } from "../utils/color/Transparent";
+import { getPathLength } from "../utils/objects/path/getPathLength";
 
 export interface Path extends SlideObject {
   readonly objectType: typeof ObjectType.PATH;
@@ -16,7 +15,10 @@ export interface Path extends SlideObject {
   readonly isRounded: boolean;
   readonly isRoundedLineJoin: boolean;
   readonly path: string;
+
+  /** Length of `path`. Remeasured while rendering if an animation changes `path`. */
   readonly pathLength: number;
+
   readonly strokeWidth: number;
   readonly viewboxHeight: number;
   readonly viewboxWidth: number;
@@ -29,8 +31,7 @@ export function Path(props: Partial<Path> | null = null): Path {
   const { path, height = 100, width = 100, viewboxHeight, viewboxWidth, ...rest } = props ?? {};
   const pathDescription = path ?? "M 0 0 L 100 100";
 
-  const pathProperties = new svgPathProperties(pathDescription);
-  const pathLength = pathProperties.getTotalLength();
+  const pathLength = getPathLength(pathDescription);
 
   return SlideObject({
     objectType: ObjectType.PATH,
