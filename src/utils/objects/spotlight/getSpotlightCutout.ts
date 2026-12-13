@@ -2,6 +2,7 @@ import { Spotlight } from "../../../objects/Spotlight";
 import { Position } from "../../../types/Position";
 import { Size } from "../../../types/Size";
 import { getBoundingBox } from "../../layout/getBoundingBox";
+import { clampCornerRadius } from "../rectangle/clampCornerRadius";
 
 export function getSpotlightCutout(spotlight: Spotlight) {
   const { origin, size } = getBoundingBox(
@@ -13,9 +14,6 @@ export function getSpotlightCutout(spotlight: Spotlight) {
   return {
     origin,
     size,
-    cornerRadius: Math.max(
-      0,
-      Math.min(spotlight.cornerRadius, Math.min(size.width, size.height) / 2),
-    ),
+    cornerRadius: clampCornerRadius(spotlight.cornerRadius, size),
   };
 }

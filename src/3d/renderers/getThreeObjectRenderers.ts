@@ -34,16 +34,26 @@ import {
   objectPathMatches,
 } from "../utils/modelPaths";
 
-interface Runtime {
-  readonly renderer: Three.WebGLRenderer;
+/** A scene that's ready to draw with WebGL. */
+interface RenderableScene {
   readonly scene: Three.Scene;
-  camera: Three.PerspectiveCamera | Three.OrthographicCamera;
-  cameraType: ThreeCameraType;
-  readonly target: Three.Vector3;
+  readonly camera: Three.Camera;
+  readonly clearColor: number;
+  readonly clearAlpha: number;
+  readonly width: number;
+  readonly height: number;
 }
 
-const runtimeByScene = new WeakMap<SlideObject, Runtime>();
+/**
+ * Draws every scene, since browsers only allow a limited number of WebGL contexts. Each scene is
+ * copied to the slide's canvas right after it's drawn.
+ */
+let sharedRenderer: Three.WebGLRenderer | null = null;
+
+/** The most recent state of each scene, so that it can be drawn again when captured. */
+const latestSceneByObject = new WeakMap<SlideObject, RenderableScene>();
 const loggedTargetWarningKeys = new Set<string>();
+const loggedMissingModels = new Set<string>();
 
 export async function getThreeObjectRenderers(
   presentation: Presentation,
@@ -59,11 +69,25 @@ export async function getThreeObjectRenderers(
   };
 }
 
+/** Returns a canvas with the most recently rendered state of a scene, at the scene's own size. */
 export function getRenderedThreeSceneCanvas(scene: ThreeScene): HTMLCanvasElement | null {
-  return runtimeByScene.get(scene)?.renderer.domElement ?? null;
+  const renderableScene = latestSceneByObject.get(scene);
+  if (sharedRenderer === null || renderableScene === undefined) {
+    return null;
+  }
+
+  const canvas = document.createElement("canvas");
+  canvas.width = renderableScene.width;
+  canvas.height = renderableScene.height;
+  canvas.getContext("2d")?.drawImage(drawScene(sharedRenderer, renderableScene), 0, 0);
+  disposeRendererOwnedResources(renderableScene.scene);
+  return canvas;
 }
 
-function createRenderThreeScene({ THREE }: ThreeModules): BrowserCanvasObjectRenderer<ThreeScene> {
+function createRenderThreeScene({
+  THREE,
+  cloneModel,
+}: ThreeModules): BrowserCanvasObjectRenderer<ThreeScene> {
   return (args) => {
     const { ctx, object: sceneObject, opacity, originalObject, getCurrentObject } = args;
 
@@ -76,12 +100,8 @@ function createRenderThreeScene({ THREE }: ThreeModules): BrowserCanvasObjectRen
       return;
     }
 
-    const runtime = getRuntime(THREE, sceneObject, originalObject);
-    runtime.renderer.setPixelRatio(window.devicePixelRatio || 1);
-    runtime.renderer.setSize(sceneObject.width, sceneObject.height, false);
-
-    clearScene(runtime.scene);
-    configureScene(THREE, runtime, sceneObject);
+    const scene = new THREE.Scene();
+    addLights(THREE, scene, sceneObject);
 
     const originalScene =
       originalObject.objectType === ThreeObjectType.SCENE
@@ -93,20 +113,25 @@ function createRenderThreeScene({ THREE }: ThreeModules): BrowserCanvasObjectRen
       if (currentMesh === undefined || currentMesh.opacity === 0) {
         continue;
       }
-      const object3d = createObject3D(THREE, currentMesh, originalMesh, args);
+      const object3d = createObject3D(THREE, cloneModel, currentMesh, originalMesh, args);
       if (object3d !== null) {
         applyMeshTransform(object3d, currentMesh);
-        runtime.scene.add(object3d);
+        scene.add(object3d);
       }
     }
 
-    configureCamera(THREE, runtime, sceneObject);
-    runtime.camera.position.set(sceneObject.cameraX, sceneObject.cameraY, sceneObject.cameraZ);
-    runtime.target.set(sceneObject.targetX, sceneObject.targetY, sceneObject.targetZ);
-    runtime.camera.lookAt(runtime.target);
-    runtime.camera.updateProjectionMatrix();
+    const { backgroundColor } = sceneObject;
+    const renderableScene: RenderableScene = {
+      scene,
+      camera: createCamera(THREE, sceneObject),
+      clearColor: backgroundColor === null ? 0x000000 : colorToThreeHex(backgroundColor),
+      clearAlpha: backgroundColor === null ? 0 : getAlphaForColor(backgroundColor),
+      width: sceneObject.width,
+      height: sceneObject.height,
+    };
 
-    runtime.renderer.render(runtime.scene, runtime.camera);
+    sharedRenderer ??= new THREE.WebGLRenderer({ alpha: true, antialias: true });
+    const sceneCanvas = drawScene(sharedRenderer, renderableScene);
 
     const boundingBox = getBoundingBox(
       Position({ x: sceneObject.x, y: sceneObject.y }),
@@ -117,91 +142,55 @@ function createRenderThreeScene({ THREE }: ThreeModules): BrowserCanvasObjectRen
     ctx.context.save();
     ctx.context.globalAlpha = targetOpacity;
     ctx.context.drawImage(
-      runtime.renderer.domElement,
+      sceneCanvas,
       boundingBox.origin.x,
       boundingBox.origin.y,
       boundingBox.size.width,
       boundingBox.size.height,
     );
     ctx.context.restore();
+
+    // Dispose of the previous frame only once this one is drawn, so that shaders they have in
+    // common don't need to be compiled again
+    const previousScene = latestSceneByObject.get(originalScene);
+    latestSceneByObject.set(originalScene, renderableScene);
+    if (previousScene !== undefined) {
+      disposeRendererOwnedResources(previousScene.scene);
+    }
   };
 }
 
-function getRuntime(
-  THREE: typeof Three,
-  sceneObject: ThreeScene,
-  originalObject: SlideObject,
-): Runtime {
-  const runtimeKey =
-    originalObject.objectType === ThreeObjectType.SCENE ? originalObject : sceneObject;
-  const existingRuntime = runtimeByScene.get(runtimeKey);
-  if (existingRuntime !== undefined) {
-    return existingRuntime;
+function drawScene(
+  renderer: Three.WebGLRenderer,
+  { scene, camera, clearColor, clearAlpha, width, height }: RenderableScene,
+): HTMLCanvasElement {
+  // Resizing reallocates the renderer's buffers, so only do it when needed
+  const canvas = renderer.domElement;
+  if (canvas.width !== Math.floor(width) || canvas.height !== Math.floor(height)) {
+    renderer.setSize(width, height, false);
   }
-
-  const canvas = document.createElement("canvas");
-  const renderer = new THREE.WebGLRenderer({
-    alpha: true,
-    antialias: true,
-    canvas,
-    preserveDrawingBuffer: true,
-  });
-  const runtime: Runtime = {
-    renderer,
-    scene: new THREE.Scene(),
-    camera: createCamera(THREE, sceneObject),
-    cameraType: sceneObject.cameraType,
-    target: new THREE.Vector3(),
-  };
-  runtimeByScene.set(runtimeKey, runtime);
-  return runtime;
-}
-
-function configureCamera(THREE: typeof Three, runtime: Runtime, sceneObject: ThreeScene): void {
-  if (runtime.cameraType !== sceneObject.cameraType) {
-    runtime.camera = createCamera(THREE, sceneObject);
-    runtime.cameraType = sceneObject.cameraType;
-  }
-
-  switch (sceneObject.cameraType) {
-    case ThreeCameraType.PERSPECTIVE: {
-      const camera = runtime.camera as Three.PerspectiveCamera;
-      camera.aspect = sceneObject.width / sceneObject.height;
-      camera.fov = sceneObject.cameraFov;
-      camera.near = sceneObject.cameraNear;
-      camera.far = sceneObject.cameraFar;
-      break;
-    }
-    case ThreeCameraType.ORTHOGRAPHIC: {
-      const camera = runtime.camera as Three.OrthographicCamera;
-      const height = getOrthographicHeight(sceneObject);
-      const width = height * (sceneObject.width / sceneObject.height);
-      camera.left = -width / 2;
-      camera.right = width / 2;
-      camera.top = height / 2;
-      camera.bottom = -height / 2;
-      camera.near = sceneObject.cameraNear;
-      camera.far = sceneObject.cameraFar;
-      break;
-    }
-  }
+  renderer.setClearColor(clearColor, clearAlpha);
+  renderer.render(scene, camera);
+  return canvas;
 }
 
 function createCamera(
   THREE: typeof Three,
   sceneObject: ThreeScene,
 ): Three.PerspectiveCamera | Three.OrthographicCamera {
-  switch (sceneObject.cameraType) {
-    case ThreeCameraType.PERSPECTIVE:
-      return new THREE.PerspectiveCamera(
-        sceneObject.cameraFov,
-        sceneObject.width / sceneObject.height,
-        sceneObject.cameraNear,
-        sceneObject.cameraFar,
-      );
-    case ThreeCameraType.ORTHOGRAPHIC:
-      return createOrthographicCamera(THREE, sceneObject);
-  }
+  const camera =
+    sceneObject.cameraType === ThreeCameraType.PERSPECTIVE
+      ? new THREE.PerspectiveCamera(
+          sceneObject.cameraFov,
+          sceneObject.width / sceneObject.height,
+          sceneObject.cameraNear,
+          sceneObject.cameraFar,
+        )
+      : createOrthographicCamera(THREE, sceneObject);
+
+  camera.position.set(sceneObject.cameraX, sceneObject.cameraY, sceneObject.cameraZ);
+  camera.lookAt(sceneObject.targetX, sceneObject.targetY, sceneObject.targetZ);
+  return camera;
 }
 
 function createOrthographicCamera(
@@ -238,21 +227,12 @@ function getOrthographicHeight(sceneObject: ThreeScene): number {
   return 2 * cameraDistance * Math.tan(degreesToRadians(sceneObject.cameraFov) / 2);
 }
 
-function configureScene(THREE: typeof Three, runtime: Runtime, sceneObject: ThreeScene): void {
-  if (sceneObject.backgroundColor === null) {
-    runtime.renderer.setClearColor(0x000000, 0);
-  } else {
-    runtime.renderer.setClearColor(
-      colorToThreeHex(sceneObject.backgroundColor),
-      getAlphaForColor(sceneObject.backgroundColor),
-    );
-  }
-
+function addLights(THREE: typeof Three, scene: Three.Scene, sceneObject: ThreeScene): void {
   const ambient = new THREE.AmbientLight(
     colorToThreeHex(sceneObject.ambientLightColor),
     sceneObject.ambientLightIntensity,
   );
-  runtime.scene.add(ambient);
+  scene.add(ambient);
 
   const directional = new THREE.DirectionalLight(
     colorToThreeHex(sceneObject.directionalLightColor),
@@ -263,21 +243,12 @@ function configureScene(THREE: typeof Three, runtime: Runtime, sceneObject: Thre
     sceneObject.directionalLightY,
     sceneObject.directionalLightZ,
   );
-  runtime.scene.add(directional);
-}
-
-function clearScene(scene: Three.Scene): void {
-  while (scene.children.length > 0) {
-    const child = scene.children[0];
-    if (child !== undefined) {
-      disposeRendererOwnedResources(child);
-      scene.remove(child);
-    }
-  }
+  scene.add(directional);
 }
 
 function createObject3D(
   THREE: typeof Three,
+  cloneModel: ThreeModules["cloneModel"],
   mesh: ThreeMesh,
   originalMesh: ThreeMesh,
   renderArgs: BrowserCanvasObjectRendererArgs<ThreeScene>,
@@ -289,7 +260,7 @@ function createObject3D(
       return createSphere(THREE, mesh as ThreeSphere);
     case ThreeObjectType.MODEL:
       return createModel(
-        THREE,
+        cloneModel,
         mesh as ThreeModel,
         originalMesh as ThreeModel,
         renderArgs.getCurrentObject,
@@ -371,7 +342,7 @@ function createPresenterGroup(
 }
 
 function createModel(
-  THREE: typeof Three,
+  cloneModel: ThreeModules["cloneModel"],
   model: ThreeModel,
   originalModel: ThreeModel,
   getCurrentObject: <TObject extends SlideObject>(object: TObject) => TObject | undefined,
@@ -382,11 +353,14 @@ function createModel(
 
   const modelScene = getLoadedModelScene(model.src);
   if (modelScene === null) {
-    console.warn(`3D model was not preloaded: ${model.src}`);
+    if (!loggedMissingModels.has(model.src)) {
+      loggedMissingModels.add(model.src);
+      console.warn(`3D model was not preloaded: ${model.src}`);
+    }
     return null;
   }
 
-  const clonedScene = modelScene.clone(true);
+  const clonedScene = cloneModel(modelScene);
   applyModelMaterialOverrides(clonedScene, model);
   applyModelMaterialTargetOverrides(clonedScene, model, originalModel, getCurrentObject);
   applyModelNodeOverrides(clonedScene, model, originalModel, getCurrentObject);
@@ -628,6 +602,11 @@ function disposeRendererOwnedResources(object: Three.Object3D): void {
       return;
     }
 
+    // Skeletons are never shared between clones of a model
+    if (isSkinnedMesh(child)) {
+      child.skeleton.dispose();
+    }
+
     if (isRendererOwnedResource(child.geometry)) {
       child.geometry.dispose();
     }
@@ -644,6 +623,10 @@ function disposeRendererOwnedResources(object: Three.Object3D): void {
 
 function isMesh(object: Three.Object3D): object is Three.Mesh {
   return "isMesh" in object && object.isMesh === true;
+}
+
+function isSkinnedMesh(object: Three.Object3D): object is Three.SkinnedMesh {
+  return "isSkinnedMesh" in object && object.isSkinnedMesh === true;
 }
 
 interface MaterialOverrideState {

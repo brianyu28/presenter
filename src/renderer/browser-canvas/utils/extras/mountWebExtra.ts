@@ -32,17 +32,20 @@ export function mountWebExtra(
 
   let cleanup: (() => void) | null = null;
   if (extra.setup !== null) {
-    const cleanupResult = extra.setup(foreignObject);
-    if (cleanupResult !== undefined) {
-      cleanup = cleanupResult;
+    try {
+      cleanup = extra.setup(foreignObject) ?? null;
+    } catch (error) {
+      console.error("Error setting up web extra:", extra, error);
     }
   }
 
   // Return cleanup function
   return () => {
-    if (cleanup !== null) {
-      cleanup();
+    try {
+      cleanup?.();
+    } catch (error) {
+      console.error("Error cleaning up web extra:", extra, error);
     }
-    container.removeChild(foreignObject);
+    foreignObject.remove();
   };
 }

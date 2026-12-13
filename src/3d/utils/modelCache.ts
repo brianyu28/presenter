@@ -54,7 +54,8 @@ export async function preloadThreeModels(
           logLoadedModelInspection(request.src);
         }
       } catch (error) {
-        throw new Error(`Failed to load 3D model: ${request.src}`, { cause: error });
+        // Leave out models that can't be loaded, rather than losing the whole presentation
+        console.error(`Failed to load 3D model: ${request.src}`, error);
       }
     }),
   );

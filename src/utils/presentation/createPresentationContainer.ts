@@ -4,6 +4,7 @@ import { isFullBodyPresentation } from "./isFullBodyPresentation";
 export function createPresentationContainer(
   presentation: Presentation,
   root: HTMLElement,
+  signal: AbortSignal,
 ): HTMLDivElement {
   const container = document.createElement("div");
   container.style.width = "100%";
@@ -40,7 +41,9 @@ export function createPresentationContainer(
 
     window
       .matchMedia(`(min-aspect-ratio: ${presentation.size.width} / ${presentation.size.height})`)
-      .addEventListener("change", () => updateContainerSize(container, targetAspectRatio));
+      .addEventListener("change", () => updateContainerSize(container, targetAspectRatio), {
+        signal,
+      });
   }
 
   return container;

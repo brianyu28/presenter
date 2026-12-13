@@ -30,10 +30,11 @@ export function getAccessibleDescription(
   objectState: Map<SlideObject, SlideObject>,
 ): string {
   const descriptions = slide.description ? [slide.description] : [];
+  const describedObjects = new Set<SlideObject>();
 
   function addObjectDescriptions(object: SlideObject, parentOpacity: number): void {
     const currentObject = objectState.get(object);
-    if (currentObject === undefined) {
+    if (currentObject === undefined || describedObjects.has(object)) {
       return;
     }
 
@@ -41,6 +42,7 @@ export function getAccessibleDescription(
     if (!isVisible(currentObject, effectiveOpacity)) {
       return;
     }
+    describedObjects.add(object);
 
     const description = getObjectDescription(currentObject);
     if (description) {

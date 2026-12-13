@@ -16,7 +16,10 @@ export interface Path extends SlideObject {
   readonly isRoundedLineJoin: boolean;
   readonly path: string;
 
-  /** Length of `path`. Remeasured while rendering if an animation changes `path`. */
+  /**
+   * Length of `path`. Always measured when a Path is created, and remeasured while rendering if an
+   * animation changes `path`.
+   */
   readonly pathLength: number;
 
   readonly strokeWidth: number;
@@ -31,8 +34,6 @@ export function Path(props: Partial<Path> | null = null): Path {
   const { path, height = 100, width = 100, viewboxHeight, viewboxWidth, ...rest } = props ?? {};
   const pathDescription = path ?? "M 0 0 L 100 100";
 
-  const pathLength = getPathLength(pathDescription);
-
   return SlideObject({
     objectType: ObjectType.PATH,
     anchor: DEFAULT_ANCHOR,
@@ -43,7 +44,6 @@ export function Path(props: Partial<Path> | null = null): Path {
     isRoundedLineJoin: false,
     height,
     path: pathDescription,
-    pathLength,
     strokeWidth: 4,
     viewboxHeight: viewboxHeight ?? height,
     viewboxWidth: viewboxWidth ?? width,
@@ -51,5 +51,7 @@ export function Path(props: Partial<Path> | null = null): Path {
     x: 0,
     y: 0,
     ...rest,
+    // Not overridable, since props copied from another Path would include that path's length
+    pathLength: getPathLength(pathDescription),
   });
 }

@@ -4,6 +4,7 @@ import { PathWithLength } from "../../../types/PathWithLength";
 import { Position } from "../../../types/Position";
 import { Size } from "../../../types/Size";
 import { getBoundingBox } from "../../layout/getBoundingBox";
+import { clampCornerRadius } from "./clampCornerRadius";
 import { getRoundedRectanglePath } from "./getRoundedRectanglePath";
 
 export function getRectanglePath(
@@ -16,13 +17,11 @@ export function getRectanglePath(
     Size({ width: rectangle.width, height: rectangle.height }),
   );
 
-  const cornerRadius = Math.max(
-    0,
-    Math.min(rectangle.cornerRadius, Math.min(size.width, size.height) / 2),
-  );
+  const cornerRadius = clampCornerRadius(rectangle.cornerRadius, size);
 
-  // Overshoot needed so that when path is drawn, the line caps cover the corners fully
-  const overshoot = Math.min(rectangle.strokeWidth * 2, size.width - cornerRadius);
+  // Overshoot needed so that when path is drawn, the line caps cover the corners fully.
+  // Limited to the straight part of the top edge, so that it never extends past a rounded corner.
+  const overshoot = Math.min(rectangle.strokeWidth * 2, size.width - 2 * cornerRadius);
 
   if (cornerRadius > 0) {
     return getRoundedRectanglePath(origin, size, cornerRadius, createPath, overshoot);

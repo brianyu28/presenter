@@ -4,6 +4,10 @@ import { UnifiedImage } from "./UnifiedImage";
 export interface BrowserCanvasRendererState {
   accessibleDescriptionElement: HTMLDivElement | null;
   canvas: HTMLCanvasElement | null;
+
+  /** The element that contains everything the renderer adds to the page. */
+  container: HTMLDivElement | null;
+
   extrasContainer: SVGSVGElement | null;
   mountedExtrasCleanups: (() => void)[];
 
@@ -28,6 +32,7 @@ export function createBrowserCanvasRendererState(): BrowserCanvasRendererState {
   return {
     accessibleDescriptionElement: null,
     canvas: null,
+    container: null,
     extrasContainer: null,
     mountedExtrasCleanups: [],
     slideIndex: 0,

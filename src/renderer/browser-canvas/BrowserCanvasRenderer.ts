@@ -24,7 +24,6 @@ import {
   getAccessibleDescription,
   updateAccessibleDescription,
 } from "./utils/accessibility/accessibleDescription";
-import { clearCanvas } from "./utils/clearCanvas";
 import { createCanvasElement } from "./utils/createCanvasElement";
 import { createPath2D } from "./utils/createPath2D";
 import { DEFAULT_OBJECT_RENDERERS } from "./utils/defaultObjectRenderers";
@@ -32,6 +31,7 @@ import { createExtrasElement } from "./utils/extras/createExtrasElement";
 import { mountWebExtra } from "./utils/extras/mountWebExtra";
 import { loadPresentationFonts } from "./utils/loadPresentationFonts";
 import { loadPresentationImages } from "./utils/loadPresentationImages";
+import { resetCanvas } from "./utils/resetCanvas";
 import { mountVariableControls } from "./utils/variables/mountVariableControls";
 
 /** Longest time to wait for images and fonts before starting a presentation, in milliseconds. */
@@ -46,6 +46,9 @@ export class BrowserCanvasRenderer {
   /** Objects that have thrown while rendering, tracked to avoid logging an error every frame. */
   private readonly failedObjects = new WeakSet<SlideObject>();
   private readonly previewCanvas = document.createElement("canvas");
+
+  /** Removes the current presentation's event listeners when aborted. */
+  private abortController = new AbortController();
 
   constructor(props: Partial<BrowserCanvasRendererProps>) {
     const { objectRenderers, scale = 1, ...rest } = props;
@@ -63,9 +66,14 @@ export class BrowserCanvasRenderer {
     this.state = createBrowserCanvasRendererState();
   }
 
-  /** Starts the presentation. */
+  /** Starts the presentation, or restarts it if it has already started. */
   async present(): Promise<void> {
     const { presentation, element, scale } = this.props;
+
+    this.destroy();
+    this.abortController = new AbortController();
+    const { signal } = this.abortController;
+
     this.hideCursor();
 
     const accessibleDescriptionElement = createAccessibleDescriptionElement(presentation.title);
@@ -91,15 +99,21 @@ export class BrowserCanvasRenderer {
       ),
     ]);
 
+    // The presentation may have been destroyed or restarted while loading
+    if (signal.aborted) {
+      return;
+    }
+
+    const container = createPresentationContainer(presentation, element, signal);
     this.state = {
       ...createBrowserCanvasRendererState(),
       accessibleDescriptionElement,
       imageById,
       canvas,
+      container,
       extrasContainer,
     };
 
-    const container = createPresentationContainer(presentation, element);
     const isFullBody = isFullBodyPresentation(element);
     const renderSlideFromShortcut = (slideIndex: number | null, buildIndex: number) => {
       // Remember this slide/build so that a shortcut can go back to it
@@ -141,12 +155,17 @@ export class BrowserCanvasRenderer {
       {
         focusOnPointerDown: !isFullBody,
         keyEventTarget: isFullBody ? window : container,
+        signal,
       },
     );
 
-    element.addEventListener("mousemove", () => {
-      element.style.cursor = "auto";
-    });
+    element.addEventListener(
+      "mousemove",
+      () => {
+        element.style.cursor = "auto";
+      },
+      { signal },
+    );
 
     element.replaceChildren();
     container.appendChild(accessibleDescriptionElement);
@@ -166,11 +185,26 @@ export class BrowserCanvasRenderer {
     }
 
     // Redraw text once its font is available, for any fonts that weren't loaded before starting
-    document.fonts?.addEventListener("loadingdone", () => this.refresh());
+    document.fonts?.addEventListener("loadingdone", () => this.refresh(), { signal });
 
     if (shouldRestoreNavigatorAfterHotReload()) {
       showNavigator(true);
     }
+  }
+
+  /**
+   * Stops the presentation and removes it from the page, along with its event listeners. Call
+   * `present` to start it again.
+   */
+  destroy(): void {
+    this.cancelAnimation();
+    this.abortController.abort();
+    this.unmountExtras();
+    this.navigator?.close();
+    this.navigator = null;
+    this.state.container?.remove();
+    this.state = createBrowserCanvasRendererState();
+    this.props.element.style.cursor = "";
   }
 
   private reloadAfterVariableChange(): void {
@@ -219,11 +253,7 @@ export class BrowserCanvasRenderer {
       didSlideIndexChange ||
       (this.state.mountedExtrasCleanups.length === 0 && slide.extras.length > 0)
     ) {
-      // Clean up any existing extras
-      for (const cleanup of this.state.mountedExtrasCleanups) {
-        cleanup();
-      }
-      this.state.mountedExtrasCleanups = [];
+      this.unmountExtras();
 
       // Mount new extras
       for (const extra of slide.extras) {
@@ -261,6 +291,13 @@ export class BrowserCanvasRenderer {
     this.updateNavigator();
   }
 
+  private unmountExtras(): void {
+    for (const cleanup of this.state.mountedExtrasCleanups) {
+      cleanup();
+    }
+    this.state.mountedExtrasCleanups = [];
+  }
+
   private cancelAnimation(): void {
     if (this.state.currentAnimationId !== null) {
       cancelAnimationFrame(this.state.currentAnimationId);
@@ -279,9 +316,6 @@ export class BrowserCanvasRenderer {
     const { imageById } = this.state;
     const { failedObjects } = this;
 
-    canvas.width = presentation.size.width;
-    canvas.height = presentation.size.height;
-
     const ctx = canvas.getContext("2d");
     if (ctx === null) {
       return;
@@ -292,10 +326,9 @@ export class BrowserCanvasRenderer {
       context: ctx,
     };
 
-    clearCanvas(canvas, context);
-
     const slide = presentation.slides[slideIndex];
     if (slide === undefined) {
+      resetCanvas(canvas, presentation.size);
       return;
     }
 
@@ -305,9 +338,9 @@ export class BrowserCanvasRenderer {
       buildTime,
     });
 
-    // Render background color.
-    context.context.fillStyle = getRgbStringForColor(presentation.backgroundColor);
-    context.context.fillRect(0, 0, canvas.width, canvas.height);
+    // Objects that can't be rendered, which are left out rather than losing the rest of the slide
+    const skippedObjects = new Set<SlideObject>();
+    let didFail = false;
 
     function renderObject(
       object: SlideObject,
@@ -317,6 +350,9 @@ export class BrowserCanvasRenderer {
       const objectRenderer = objectRenderers[object.objectType];
       const currentObject = objectState.get(object);
       if (objectRenderer === undefined || currentObject === undefined) {
+        return;
+      }
+      if (didFail || skippedObjects.has(object)) {
         return;
       }
       try {
@@ -335,7 +371,12 @@ export class BrowserCanvasRenderer {
           slideSize: presentation.size,
         });
       } catch (error) {
-        // Skip objects that can't be rendered, rather than losing the rest of the slide
+        // An earlier failure could have caused this one
+        if (didFail) {
+          return;
+        }
+        didFail = true;
+        skippedObjects.add(object);
         if (!failedObjects.has(object)) {
           failedObjects.add(object);
           console.error(`Error rendering ${object.objectType}:`, currentObject, error);
@@ -343,24 +384,27 @@ export class BrowserCanvasRenderer {
       }
     }
 
-    const needsScaleTransformation = scale !== 1;
-    if (needsScaleTransformation) {
-      context.context.save();
-      context.context.translate(
-        (canvas.width * (1 - scale)) / 2,
-        (canvas.height * (1 - scale)) / 2,
-      );
-      context.context.scale(scale, scale);
-    }
+    // An object that fails can leave the canvas transformed or clipped, so start over without it
+    do {
+      didFail = false;
+      resetCanvas(canvas, presentation.size);
 
-    // Render all objects in the slide.
-    for (const object of slide.objects) {
-      renderObject(object, 1.0);
-    }
+      // Render background color.
+      ctx.fillStyle = getRgbStringForColor(presentation.backgroundColor);
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-    if (needsScaleTransformation) {
-      context.context.restore();
-    }
+      if (scale !== 1) {
+        ctx.translate((canvas.width * (1 - scale)) / 2, (canvas.height * (1 - scale)) / 2);
+        ctx.scale(scale, scale);
+      }
+
+      // Render all objects in the slide.
+      for (const object of slide.objects) {
+        renderObject(object, 1.0);
+      }
+    } while (didFail);
+
+    ctx.resetTransform();
   }
 
   updateNavigator(): void {
@@ -446,7 +490,8 @@ export class BrowserCanvasRenderer {
       const animationDuration = getSlideAnimationDuration(nextAnimation);
 
       const animate = (currentTime: number) => {
-        const elapsed = currentTime - startTime;
+        // A frame's timestamp can be slightly earlier than when the key was pressed
+        const elapsed = Math.max(0, currentTime - startTime);
 
         if (elapsed < animationDuration) {
           this.renderSlide(slideIndex, buildIndex + 1, elapsed);
@@ -456,7 +501,8 @@ export class BrowserCanvasRenderer {
         }
       };
 
-      this.state.currentAnimationId = requestAnimationFrame(animate);
+      // Start now, so that pressing a key again before the next frame moves on from this build
+      animate(startTime);
     } else if (slideIndex + 1 < presentation.slides.length) {
       this.renderSlide(slideIndex + 1);
     } else {

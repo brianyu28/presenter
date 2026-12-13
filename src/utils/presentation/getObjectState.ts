@@ -45,8 +45,11 @@ export function getInitialObjectState(slide: Slide): Map<SlideObject, SlideObjec
 
   function addObjects(objects: SlideObject[]) {
     for (const object of objects) {
-      objectState.set(object, object);
-      addObjects(getObjectChildren(object));
+      // Custom objects can refer to objects that were already added, including each other
+      if (!objectState.has(object)) {
+        objectState.set(object, object);
+        addObjects(getObjectChildren(object));
+      }
     }
   }
 

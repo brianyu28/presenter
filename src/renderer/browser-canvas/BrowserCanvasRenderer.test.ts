@@ -63,4 +63,11 @@ describe("BrowserCanvasRenderer", () => {
     renderer.next();
     expect(renderSlide).toHaveBeenLastCalledWith(1, 1);
   });
+
+  test("advancing twice before the next frame moves forward two builds", () => {
+    const { renderer } = createRenderer();
+    renderer.next();
+    renderer.next();
+    expect(renderer.state.slideIndex).toBe(1);
+  });
 });

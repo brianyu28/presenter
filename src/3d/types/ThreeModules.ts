@@ -12,4 +12,7 @@ export interface GLTFLoaderLike {
 export interface ThreeModules {
   readonly THREE: typeof Three;
   readonly GLTFLoader: new () => GLTFLoaderLike;
+
+  /** Clones a model, including any skeleton that it's rigged with. */
+  readonly cloneModel: (model: Three.Object3D) => Three.Object3D;
 }

@@ -12,11 +12,16 @@ export default defineConfig({
     emptyOutDir: false,
     sourcemap: true,
     rollupOptions: {
-      external: ["three", "three/examples/jsm/loaders/GLTFLoader.js"],
+      external: [
+        "three",
+        "three/examples/jsm/loaders/GLTFLoader.js",
+        "three/examples/jsm/utils/SkeletonUtils.js",
+      ],
       output: {
         globals: {
           three: "THREE",
           "three/examples/jsm/loaders/GLTFLoader.js": "THREE",
+          "three/examples/jsm/utils/SkeletonUtils.js": "THREE",
         },
       },
     },

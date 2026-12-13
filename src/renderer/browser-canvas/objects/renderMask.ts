@@ -20,16 +20,15 @@ export const renderMask: BrowserCanvasObjectRenderer<Mask> = ({
     Size({ width: mask.width, height: mask.height }),
   );
 
+  ctx.context.beginPath();
+  ctx.context.rect(bbox.origin.x, bbox.origin.y, bbox.size.width, bbox.size.height);
+
   if (mask.preview) {
     ctx.context.lineWidth = 4;
     ctx.context.strokeStyle = getHexStringForColor(Color.RED);
-    ctx.context.rect(bbox.origin.x, bbox.origin.y, bbox.size.width, bbox.size.height);
     ctx.context.stroke();
   }
 
-  ctx.context.beginPath();
-  ctx.context.rect(bbox.origin.x, bbox.origin.y, bbox.size.width, bbox.size.height);
-  ctx.context.closePath();
   ctx.context.clip();
 
   for (const child of mask.objects) {

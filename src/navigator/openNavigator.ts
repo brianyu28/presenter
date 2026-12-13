@@ -41,6 +41,7 @@ export interface NavigatorApi {
   readonly nextCanvas: HTMLCanvasElement;
   readonly currentLabel: HTMLDivElement;
   readonly nextLabel: HTMLDivElement;
+  readonly close: () => void;
   readonly isOpen: () => boolean;
   readonly update: (
     slideIndex: number,
@@ -355,6 +356,7 @@ export function createNavigatorElement(
     nextCanvas: nextPreview.canvas,
     currentLabel: currentPreview.label,
     nextLabel: nextPreview.label,
+    close: closeNavigatorWindow,
     isOpen: () => navigatorWindow !== null && !navigatorWindow.closed,
     update,
   };

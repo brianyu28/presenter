@@ -3,6 +3,7 @@ import { Position } from "../../../types/Position";
 import { Size } from "../../../types/Size";
 import { assertNever } from "../../../utils/core/assertNever";
 import { getBoundingBox } from "../../../utils/layout/getBoundingBox";
+import { clampCornerRadius } from "../../../utils/objects/rectangle/clampCornerRadius";
 import { getRoundedRectanglePath } from "../../../utils/objects/rectangle/getRoundedRectanglePath";
 import { BrowserCanvasObjectRenderer } from "../types/BrowserCanvasObjectRenderer";
 import { CanvasContextType } from "../types/UnifiedCanvasContext";
@@ -35,11 +36,12 @@ export const renderImage: BrowserCanvasObjectRenderer<Image> = ({
 
   ctx.context.save();
 
-  if (image.cornerRadius > 0) {
+  const cornerRadius = clampCornerRadius(image.cornerRadius, boundingBox.size);
+  if (cornerRadius > 0) {
     const roundedRectPath = getRoundedRectanglePath(
       boundingBox.origin,
       boundingBox.size,
-      image.cornerRadius,
+      cornerRadius,
       createPath2D,
     );
 
