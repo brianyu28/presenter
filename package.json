@@ -52,7 +52,7 @@
   "peerDependencies": {
     "pptxgenjs": "^4.0.1",
     "skia-canvas": "^4.0.2",
-    "three": "^0.185.1"
+    "three": ">=0.185.1"
   },
   "peerDependenciesMeta": {
     "pptxgenjs": {
@@ -71,8 +71,7 @@
     "@types/flubber": "^0.4.0",
     "@types/jest": "^30.0.0",
     "@types/node": "^25.5.2",
-    "@types/three": "^0.185.0",
-    "ajv": "^8.18.0",
+    "@types/three": "^0.187.0",
     "d3-ease": "^3.0.1",
     "eslint": "^9.35.0",
     "eslint-plugin-simple-import-sort": "^12.1.1",
@@ -87,7 +86,7 @@
     "prettier": "^3.6.2",
     "skia-canvas": "^4.0.2",
     "svg-path-properties": "^2.0.0",
-    "three": "^0.185.1",
+    "three": "^0.187.0",
     "ts-jest": "^29.4.9",
     "typescript": "^6.0.2",
     "typescript-eslint": "^8.58.0",

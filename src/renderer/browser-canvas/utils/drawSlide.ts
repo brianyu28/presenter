@@ -6,11 +6,10 @@ import { getObjectState } from "../../../utils/presentation/getObjectState";
 import { UnifiedCanvasContext } from "../types/UnifiedCanvasContext";
 import { createObjectRenderer, ObjectRendererOptions } from "./createObjectRenderer";
 
-interface Args
-  extends Pick<
-    ObjectRendererOptions,
-    "createPath2D" | "imageById" | "objectRenderers" | "skippedObjects"
-  > {
+interface Args extends Pick<
+  ObjectRendererOptions,
+  "createPath2D" | "imageById" | "objectRenderers" | "skippedObjects"
+> {
   readonly ctx: UnifiedCanvasContext;
   readonly presentation: Presentation;
   readonly slide: Slide;

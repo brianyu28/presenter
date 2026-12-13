@@ -9,18 +9,70 @@ const {
 } = require("electron");
 const prompt = require("electron-prompt");
 
+// An address can be given by opening the app with one, like `vite --open` does
+let address = process.argv.find(isLocalAddress) ?? "http://localhost:8080";
 let window = null;
 
-function openWindow(port = 8080) {
+/**
+ * Only presentations running on this computer can be opened, since pages in this app are allowed to
+ * capture the screen.
+ */
+function isLocalAddress(value) {
+  const url = URL.parse(value);
+  return (
+    url !== null &&
+    ["http:", "https:"].includes(url.protocol) &&
+    ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)
+  );
+}
+
+function openWindow() {
   if (window === null) {
     window = new BrowserWindow({
       width: 1280,
       height: 720,
       frame: false,
     });
+    window.on("closed", () => {
+      window = null;
+    });
+
+    // If the presentation isn't running yet, show a page that waits for it
+    window.webContents.on("did-fail-load", (_event, _code, description, url, isMainFrame) => {
+      if (isMainFrame && description === "ERR_CONNECTION_REFUSED") {
+        window.loadFile("waiting.html", { query: { address: url } });
+      }
+    });
   }
-  window.loadURL(`http://localhost:${port}`);
+  // Failures are handled by the listener above
+  window.loadURL(address).catch(() => {});
 }
+
+async function changePort() {
+  const port = await prompt(
+    {
+      label: "Show the presentation running on port:",
+      value: new URL(address).port,
+      inputAttrs: { type: "number", min: 1, max: 65535, required: true },
+    },
+    window,
+  );
+  if (port !== null) {
+    address = `http://localhost:${port}`;
+    openWindow();
+  }
+}
+
+// On macOS, addresses are given using this event, which can happen before the app is ready
+app.on("open-url", (event, url) => {
+  event.preventDefault();
+  if (isLocalAddress(url)) {
+    address = url;
+    if (app.isReady()) {
+      openWindow();
+    }
+  }
+});
 
 app.whenReady().then(() => {
   // Set up menu items.
@@ -30,23 +82,9 @@ app.whenReady().then(() => {
     fileMenu.submenu.insert(
       0,
       new MenuItem({
-        label: "New Item",
+        label: "Change Port…",
         accelerator: "Shift+CmdOrCtrl+P",
-        click: async () => {
-          const port = await prompt({
-            title: "Connect to Port",
-            label: "Port:",
-            value: "8080",
-            inputAttrs: {
-              type: "text",
-            },
-            type: "input",
-          });
-          if (port === null) {
-            return;
-          }
-          openWindow(port);
-        },
+        click: changePort,
       }),
     );
   }

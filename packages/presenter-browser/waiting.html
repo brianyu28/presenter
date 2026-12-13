@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Presenter</title>
+    <style>
+      body {
+        align-items: center;
+        color: #555;
+        display: flex;
+        flex-direction: column;
+        font: 20px system-ui;
+        height: 100vh;
+        justify-content: center;
+        margin: 0;
+        -webkit-app-region: drag;
+      }
+    </style>
+  </head>
+  <body>
+    <p>Waiting for a presentation at <strong id="address"></strong></p>
+    <p>To use a different port, choose File &gt; Change Port…</p>
+    <script>
+      const address = new URLSearchParams(location.search).get("address");
+      document.getElementById("address").textContent = address;
+
+      // Open the presentation once it starts running
+      setInterval(async () => {
+        try {
+          await fetch(address, { mode: "no-cors" });
+          location.replace(address);
+        } catch {
+          // Not running yet
+        }
+      }, 1000);
+    </script>
+  </body>
+</html>

@@ -1,7 +1,9 @@
 import { ImageRendererProps } from "../../image-renderer/types/ImageRendererProps";
 
-export interface NotesRendererProps
-  extends Omit<ImageRendererProps, "animationHoldFrames" | "framesPerSecond" | "isAnimatedExport"> {
+export interface NotesRendererProps extends Omit<
+  ImageRendererProps,
+  "animationHoldFrames" | "framesPerSecond" | "isAnimatedExport"
+> {
   /** Optional author shown in the document header and embedded in PDF metadata. */
   readonly author: string | null;
 
