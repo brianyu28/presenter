@@ -11,6 +11,7 @@ export default defineConfig({
         "export-browser": "src/export/browser.ts",
         "export-page": "src/export/page.ts",
         "3d": "src/3d/index.ts",
+        markdown: "src/markdown/index.ts",
         cli: "src/export/cli/cli.ts",
       },
       formats: ["es", "cjs"],

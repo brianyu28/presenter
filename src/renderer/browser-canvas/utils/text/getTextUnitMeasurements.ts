@@ -25,7 +25,7 @@ export interface TextUnitMeasurement extends Size {
 }
 
 export function getTextUnitMeasurements(
-  textUnits: TextUnit[][],
+  textUnits: readonly (readonly TextUnit[])[],
   style: TextStyle,
   ctx: UnifiedCanvasContext,
 ): TextUnitMeasurement[][] {

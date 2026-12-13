@@ -27,6 +27,11 @@
       "types": "./dist/3d/index.d.ts",
       "import": "./dist/3d.mjs",
       "require": "./dist/3d.js"
+    },
+    "./markdown": {
+      "types": "./dist/markdown/index.d.ts",
+      "import": "./dist/markdown.mjs",
+      "require": "./dist/markdown.js"
     }
   },
   "bin": {
@@ -88,6 +93,7 @@
     "jest-environment-jsdom": "^30.3.0",
     "jiti": "^2.6.1",
     "lint-staged": "^17.7.0",
+    "marked": "^18.4.1",
     "pptxgenjs": "^4.0.1",
     "prettier": "^3.6.2",
     "skia-canvas": "^4.0.2",

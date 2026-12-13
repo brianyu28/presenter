@@ -3,6 +3,9 @@ const POINTS_PER_INCH = 72;
 /** Slightly fewer points than an inch, so that text still fits if a font renders wider. */
 const FONT_POINTS_PER_INCH = 69;
 
+/** Size of text in PowerPoint relative to its size on the slide. */
+export const PPTX_FONT_SCALE = FONT_POINTS_PER_INCH / POINTS_PER_INCH;
+
 export function getInchesFromPixels(pixels: number, pixelsPerInch: number): number {
   return pixels / pixelsPerInch;
 }

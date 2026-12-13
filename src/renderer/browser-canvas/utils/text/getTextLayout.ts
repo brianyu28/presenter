@@ -19,11 +19,13 @@ function getLineLayout(lineMeasurements: readonly TextUnitMeasurement[]) {
 /**
  * Computes text block bounds and per-line baseline positions.
  *
- * Accepts as input per-line measurements for each text unit, plus a desired line spacing.
+ * Accepts as input per-line measurements for each text unit, a desired line spacing, and any extra
+ * space above each line, which the first line ignores.
  */
 export function getTextLayout(
   lineMeasurements: readonly (readonly TextUnitMeasurement[])[],
   lineSpacing: number = 1,
+  spacesBefore: readonly number[] = [],
 ) {
   const lines = lineMeasurements.map(getLineLayout);
 
@@ -40,7 +42,7 @@ export function getTextLayout(
   let layoutBottom = 0;
   const baselines: number[] = [];
 
-  for (const line of lines) {
+  for (const [lineIndex, line] of lines.entries()) {
     // lineSpacing scales the nominal font size. Any extra (or negative) leading
     // is split evenly above and below the measured font bounds.
     const lineHeight = line.lineAdvance * lineSpacing;
@@ -51,7 +53,7 @@ export function getTextLayout(
       baselineY = lineBoxTop;
     } else {
       // Adjacent line boxes meet at the previous descent and current ascent.
-      baselineY += previousLineBoxBottom + lineBoxTop;
+      baselineY += previousLineBoxBottom + (spacesBefore[lineIndex] ?? 0) + lineBoxTop;
     }
 
     baselines.push(baselineY);

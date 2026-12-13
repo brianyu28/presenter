@@ -1,14 +1,13 @@
 import { Text } from "../../../objects/Text";
 import { Alignment } from "../../../types/Alignment";
 import { Position } from "../../../types/Position";
-import { TextStyle } from "../../../types/TextStyle";
+import { TextUnit } from "../../../types/TextUnit";
 import { assertNever } from "../../../utils/core/assertNever";
 import { getBoundingBox } from "../../../utils/layout/getBoundingBox";
+import { getTextScriptVariant } from "../../../utils/objects/text/getTextScriptVariant";
 import { getTextStyleFromText } from "../../../utils/objects/text/getTextStyleFromText";
-import { getTextUnitsFromTextContent } from "../../../utils/objects/text/getTextUnitsFromTextContent";
 import { BrowserCanvasObjectRenderer } from "../types/BrowserCanvasObjectRenderer";
-import { getTextLayout } from "../utils/text/getTextLayout";
-import { getTextUnitMeasurements } from "../utils/text/getTextUnitMeasurements";
+import { getTextBlock } from "../utils/text/getTextBlock";
 import { setContextWithTextStyle } from "../utils/text/setContextWithTextStyle";
 
 export const renderText: BrowserCanvasObjectRenderer<Text> = ({ ctx, object: text, opacity }) => {
@@ -17,72 +16,62 @@ export const renderText: BrowserCanvasObjectRenderer<Text> = ({ ctx, object: tex
     return;
   }
 
-  const { length } = text;
-  const textUnits = getTextUnitsFromTextContent(text.text);
   const style = getTextStyleFromText(text);
+  const { lines, size } = getTextBlock(text, ctx);
+  const { origin } = getBoundingBox(Position({ x: text.x, y: text.y }), text.anchor, size);
 
-  const sizes = getTextUnitMeasurements(textUnits, style, ctx);
-  const layout = getTextLayout(sizes, text.lineSpacing);
-  const boundingBox = getBoundingBox(Position({ x: text.x, y: text.y }), text.anchor, layout.size);
+  function drawUnit({ text: unitText, ...unitStyle }: TextUnit, x: number, baselineY: number) {
+    const combinedStyle = { ...style, ...unitStyle };
+    setContextWithTextStyle(ctx, combinedStyle, targetOpacity);
+    ctx.context.fillText(
+      unitText,
+      x,
+      baselineY + getTextScriptVariant(combinedStyle).baselineShift,
+    );
+  }
 
-  let x = boundingBox.origin.x;
-  let consumedLength = 0;
+  // Text is laid out in full even if only part of it is shown, so that it doesn't move as it appears
+  let remainingLength = text.length ?? Infinity;
 
-  for (let lineIndex = 0; lineIndex < textUnits.length; lineIndex++) {
-    const line = textUnits[lineIndex];
-    const lineSizes = sizes[lineIndex];
-    const baseline = layout.baselines[lineIndex];
-
-    if (line == undefined || lineSizes == undefined || baseline == undefined) {
-      console.error("Could not determine text units or sizes for line");
-      continue;
+  for (const line of lines) {
+    if (remainingLength <= 0) {
+      break;
     }
 
-    const lineWidth = lineSizes.reduce((acc, curr) => acc + curr.width, 0);
+    const baselineY = origin.y + line.baseline;
+    const lineX =
+      origin.x +
+      line.indent +
+      getAlignmentOffset(text.alignment, size.width - line.indent - line.width);
 
-    switch (text.alignment) {
-      case Alignment.LEFT:
-        x = boundingBox.origin.x;
-        break;
-      case Alignment.CENTER:
-        x = boundingBox.origin.x + (boundingBox.size.width - lineWidth) / 2;
-        break;
-      case Alignment.RIGHT:
-        x = boundingBox.origin.x + (boundingBox.size.width - lineWidth);
-        break;
-      default:
-        assertNever(text.alignment);
-        break;
+    if (line.marker !== null) {
+      drawUnit(line.marker, lineX - line.indent + line.markerIndent, baselineY);
     }
-    const baselineY = boundingBox.origin.y + baseline;
 
-    for (let unitIndex = 0; unitIndex < line.length; unitIndex++) {
-      if (length !== null && consumedLength >= length) {
+    let x = lineX;
+    for (const [unitIndex, unit] of line.units.entries()) {
+      if (remainingLength <= 0) {
         break;
       }
 
-      const unit = line[unitIndex];
-      const unitSize = lineSizes[unitIndex];
-
-      if (unit == undefined || unitSize == undefined) {
-        console.error("Could not determine text unit or size for unit");
-        continue;
-      }
-
-      const { text: unitText, ...unitStyle } = unit;
-
-      let truncatedUnitText: string | undefined;
-      if (length !== null && consumedLength + unitText.length > length) {
-        const remainingLength = length - consumedLength;
-        truncatedUnitText = unitText.slice(0, remainingLength);
-      }
-      const targetUnitText = truncatedUnitText ?? unitText;
-      consumedLength += targetUnitText.length;
-
-      const combinedStyle: TextStyle = { ...style, ...unitStyle };
-      setContextWithTextStyle(ctx, combinedStyle, targetOpacity);
-      ctx.context.fillText(targetUnitText, x, baselineY + unitSize.baselineShift);
-      x += unitSize.width;
+      drawUnit({ ...unit, text: unit.text.slice(0, remainingLength) }, x, baselineY);
+      remainingLength -= unit.text.length;
+      x += line.measurements[unitIndex]?.width ?? 0;
     }
+    remainingLength -= line.trailingSpaces;
   }
 };
+
+/** Returns how far to move a line to the right, given the space left over beside it. */
+function getAlignmentOffset(alignment: Alignment, extraWidth: number): number {
+  switch (alignment) {
+    case Alignment.LEFT:
+      return 0;
+    case Alignment.CENTER:
+      return extraWidth / 2;
+    case Alignment.RIGHT:
+      return extraWidth;
+    default:
+      return assertNever(alignment);
+  }
+}

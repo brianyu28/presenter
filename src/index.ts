@@ -49,6 +49,7 @@ export type { SlideAnimation, UnitSlideAnimation } from "./types/SlideAnimation"
 export { SlideObject } from "./types/SlideObject";
 export { SlideWebExtra } from "./types/SlideWebExtra";
 export type { TextContent } from "./types/TextContent";
+export { TextParagraph } from "./types/TextParagraph";
 export { TextUnit } from "./types/TextUnit";
 export { Update, type UpdateParams } from "./types/Update";
 export { Variable, type VariableProps } from "./types/Variable";

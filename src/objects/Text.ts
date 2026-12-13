@@ -19,6 +19,13 @@ export interface Text extends SlideObject, TextStyle {
 
   readonly lineSpacing: number;
   readonly text: TextContent;
+
+  /**
+   * Width of the text in pixels, beyond which lines wrap. The anchor and alignment are relative to
+   * this width. If `null`, text doesn't wrap, and is as wide as its longest line.
+   */
+  readonly width: number | null;
+
   readonly x: number;
   readonly y: number;
 }
@@ -34,6 +41,7 @@ export function Text(
     length: null,
     lineSpacing: 1,
     text,
+    width: null,
     x: 0,
     y: 0,
     ...DEFAULT_TEXT_STYLE,

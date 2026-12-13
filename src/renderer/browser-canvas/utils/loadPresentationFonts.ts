@@ -1,8 +1,8 @@
 import { Text } from "../../../objects/Text";
 import { ObjectType } from "../../../types/ObjectType";
 import { Presentation } from "../../../types/Presentation";
+import { getTextLines } from "../../../utils/objects/text/getTextLines";
 import { getTextStyleFromText } from "../../../utils/objects/text/getTextStyleFromText";
-import { getTextUnitsFromTextContent } from "../../../utils/objects/text/getTextUnitsFromTextContent";
 import { getPresentationObjects } from "../../../utils/presentation/getPresentationObjects";
 
 /**
@@ -40,7 +40,11 @@ function getCharactersByFont(presentation: Presentation): Map<string, Set<string
     const text = object as Text;
     const textStyle = getTextStyleFromText(text);
 
-    for (const unit of getTextUnitsFromTextContent(text.text).flat()) {
+    const units = getTextLines(text.text).flatMap(({ marker, units }) =>
+      marker === null ? units : [marker, ...units],
+    );
+
+    for (const unit of units) {
       const { fontFamily, fontStyle, fontWeight } = { ...textStyle, ...unit };
       // Font size doesn't affect which font is loaded, but is required by the format
       const font = `${fontStyle} ${fontWeight} 16px ${fontFamily}`;

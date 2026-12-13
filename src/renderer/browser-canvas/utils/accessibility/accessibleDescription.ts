@@ -2,7 +2,7 @@ import type { Text } from "../../../../objects/Text";
 import { ObjectType } from "../../../../types/ObjectType";
 import { Slide } from "../../../../types/Slide";
 import { SlideObject } from "../../../../types/SlideObject";
-import { getTextUnitsFromTextContent } from "../../../../utils/objects/text/getTextUnitsFromTextContent";
+import { getTextLines } from "../../../../utils/objects/text/getTextLines";
 import { getObjectChildren } from "../../../../utils/presentation/getObjectChildren";
 
 export function createAccessibleDescriptionElement(presentationTitle: string): HTMLDivElement {
@@ -79,9 +79,12 @@ function isTextObject(object: SlideObject): object is Text {
 function getTextDescription(text: Text): string {
   let remainingLength = text.length;
 
-  return getTextUnitsFromTextContent(text.text)
-    .map((line) =>
-      line
+  return getTextLines(text.text)
+    .map(({ marker, units }) => {
+      // Markers appear along with the first character after them
+      const isMarkerVisible = marker !== null && (remainingLength === null || remainingLength > 0);
+
+      const lineText = units
         .map((unit) => {
           if (remainingLength === null) {
             return unit.text;
@@ -94,8 +97,9 @@ function getTextDescription(text: Text): string {
           remainingLength -= visibleText.length;
           return visibleText;
         })
-        .join(""),
-    )
+        .join("");
+      return isMarkerVisible ? `${marker.text} ${lineText}` : lineText;
+    })
     .join("\n");
 }
 
