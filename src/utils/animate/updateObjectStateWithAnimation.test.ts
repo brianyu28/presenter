@@ -1,3 +1,4 @@
+import { Circle } from "../../objects/Circle";
 import { Rectangle } from "../../objects/Rectangle";
 import { Animate } from "../../types/Animate";
 import { SlideObject } from "../../types/SlideObject";
@@ -16,5 +17,17 @@ describe("updateObjectStateWithAnimation", () => {
     const animation = Animate(rectangle, { x: 100 }, { delay: 200, duration });
     updateObjectStateWithAnimation(objectState, animation, buildTime);
     expect(objectState.get(rectangle)).toMatchObject({ x: expected });
+  });
+
+  test("easings can overshoot positions, but not properties with a valid range", () => {
+    const circle = Circle({ x: 0, radius: 0, opacity: 0 });
+    const objectState = new Map<SlideObject, SlideObject>([[circle, circle]]);
+    const animation = Animate(
+      circle,
+      { x: 100, radius: 100, opacity: 1 },
+      { duration: 1000, easing: () => -0.1 },
+    );
+    updateObjectStateWithAnimation(objectState, animation, 500);
+    expect(objectState.get(circle)).toMatchObject({ x: -10, radius: 0, opacity: 0 });
   });
 });

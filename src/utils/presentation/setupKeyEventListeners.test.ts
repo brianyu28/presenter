@@ -14,7 +14,7 @@ describe("setupKeyEventListeners", () => {
     setupKeyEventListeners(
       Presentation({ slides: [Slide(), Slide({ shortcut: "A" }), Slide()] }),
       element,
-      { textCommand: null, shortcuts: {} },
+      { textCommand: null, previousPosition: null, shortcuts: {} },
       { onNext: jest.fn(), onPrevious: jest.fn(), onRenderSlide, onShowNavigator: jest.fn() },
     );
 

@@ -1,8 +1,9 @@
 import { AnimationType } from "../../types/AnimationType";
 import { SlideAnimation } from "../../types/SlideAnimation";
 import { SlideObject } from "../../types/SlideObject";
-import { assertNever } from "../core/assertNever";
+import { clamp } from "../core/clamp";
 import { interpolate } from "../interpolate/interpolate";
+import { getAnimationSchedule } from "./getAnimationSchedule";
 
 /**
  * Mutably updates the object state to reflect the end state of the animation.
@@ -23,60 +24,35 @@ export function updateObjectStateWithAnimation(
     return;
   }
 
-  const animations = Array.isArray(slideAnimation) ? slideAnimation : [slideAnimation];
-
-  let elapsedTime = 0;
-  for (const animation of animations) {
-    if (buildTime !== null && elapsedTime > buildTime) {
+  for (const { animation, startTime } of getAnimationSchedule(slideAnimation)) {
+    if (buildTime !== null && startTime > buildTime) {
       // We've reached the current build time, so no more state to update.
       break;
     }
 
-    switch (animation.type) {
-      case AnimationType.ANIMATE: {
-        const currentObject = objectState.get(animation.object);
-        if (currentObject === undefined) {
-          break;
-        }
-
-        const proportion =
-          buildTime !== null
-            ? getAnimationProportion(buildTime - elapsedTime - animation.delay, animation.duration)
-            : 1;
-
-        objectState.set(animation.object, {
-          ...currentObject,
-          ...interpolate(
-            currentObject,
-            animation.props,
-            animation.easing(proportion),
-            animation.interpolators,
-          ),
-        });
-
-        if (animation.block) {
-          elapsedTime += animation.delay + animation.duration;
-        }
-        break;
-      }
-      case AnimationType.UPDATE: {
-        const currentObject = objectState.get(animation.object);
-        if (currentObject === undefined) {
-          break;
-        }
-
-        objectState.set(animation.object, {
-          ...currentObject,
-          ...animation.props,
-        });
-        break;
-      }
-      case AnimationType.PAUSE:
-        elapsedTime += animation.duration;
-        break;
-      default:
-        assertNever(animation);
+    const currentObject = objectState.get(animation.object);
+    if (currentObject === undefined) {
+      continue;
     }
+
+    if (animation.type === AnimationType.UPDATE) {
+      objectState.set(animation.object, { ...currentObject, ...animation.props });
+      continue;
+    }
+
+    const proportion =
+      buildTime !== null
+        ? getAnimationProportion(buildTime - startTime - animation.delay, animation.duration)
+        : 1;
+    objectState.set(
+      animation.object,
+      interpolate(
+        currentObject,
+        animation.props,
+        animation.easing(proportion),
+        animation.interpolators,
+      ),
+    );
   }
 }
 
@@ -87,5 +63,5 @@ function getAnimationProportion(time: number, duration: number): number {
     return time >= 0 ? 1 : 0;
   }
 
-  return Math.max(0, Math.min(1, time / duration));
+  return clamp(time / duration, 0, 1);
 }

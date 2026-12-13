@@ -2,7 +2,7 @@ import type { Object3D } from "three";
 
 import { Presentation } from "../../types/Presentation";
 import { SlideObject } from "../../types/SlideObject";
-import { getObjectChildren } from "../../utils/presentation/getObjectChildren";
+import { getPresentationObjects } from "../../utils/presentation/getPresentationObjects";
 import { ThreeModel } from "../objects/ThreeModel";
 import { ThreeObjectType } from "../objects/ThreeObjectType";
 import { GLTFLoaderLike } from "../types/ThreeModules";
@@ -42,10 +42,8 @@ export async function preloadThreeModels(
 ): Promise<void> {
   const modelRequests = new Map<string, ModelPreloadRequest>();
 
-  for (const slide of presentation.slides) {
-    for (const object of slide.objects) {
-      collectModelSources(object, modelRequests);
-    }
+  for (const object of getPresentationObjects(presentation)) {
+    collectModelSource(object, modelRequests);
   }
 
   await Promise.all(
@@ -71,7 +69,7 @@ export function loadThreeModel(loader: GLTFLoaderLike, src: string): Promise<voi
   return loadModel(loader, src);
 }
 
-function collectModelSources(object: SlideObject, sources: Map<string, ModelPreloadRequest>): void {
+function collectModelSource(object: SlideObject, sources: Map<string, ModelPreloadRequest>): void {
   if (object.objectType === ThreeObjectType.MODEL) {
     const model = object as ThreeModel;
     if (model.src !== "") {
@@ -81,10 +79,6 @@ function collectModelSources(object: SlideObject, sources: Map<string, ModelPrel
         debugNames: model.debugNames || existingRequest?.debugNames === true,
       });
     }
-  }
-
-  for (const childObject of getObjectChildren(object)) {
-    collectModelSources(childObject, sources);
   }
 }
 

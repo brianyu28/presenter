@@ -1,3 +1,4 @@
+import { AnimationType } from "../../types/AnimationType";
 import { Slide } from "../../types/Slide";
 import { SlideObject } from "../../types/SlideObject";
 import { updateObjectStateWithAnimation } from "../animate/updateObjectStateWithAnimation";
@@ -17,18 +18,7 @@ export function getObjectState({
   buildIndex,
   buildTime,
 }: Args): Map<SlideObject, SlideObject> {
-  const objectState: Map<SlideObject, SlideObject> = new Map();
-
-  function addObjectToState(object: SlideObject) {
-    objectState.set(object, object);
-    for (const childObject of getObjectChildren(object)) {
-      addObjectToState(childObject);
-    }
-  }
-
-  for (const object of slide.objects) {
-    addObjectToState(object);
-  }
+  const objectState = getInitialObjectState(slide);
 
   // Process animations that have already completed.
   const completedBuildCount = buildTime === null ? buildIndex : buildIndex - 1;
@@ -41,6 +31,30 @@ export function getObjectState({
   if (buildTime !== null && buildIndex > 0) {
     const animation = slide.animations[buildIndex - 1] ?? null;
     updateObjectStateWithAnimation(objectState, animation, buildTime);
+  }
+
+  return objectState;
+}
+
+/**
+ * Returns the state of a slide's objects before any animations. Includes objects that aren't on the
+ * slide yet, but that an animation adds to a group.
+ */
+export function getInitialObjectState(slide: Slide): Map<SlideObject, SlideObject> {
+  const objectState = new Map<SlideObject, SlideObject>();
+
+  function addObjects(objects: SlideObject[]) {
+    for (const object of objects) {
+      objectState.set(object, object);
+      addObjects(getObjectChildren(object));
+    }
+  }
+
+  addObjects(slide.objects);
+  for (const animation of slide.animations.flat()) {
+    if (animation.type !== AnimationType.PAUSE) {
+      addObjects(getObjectChildren(animation.props));
+    }
   }
 
   return objectState;

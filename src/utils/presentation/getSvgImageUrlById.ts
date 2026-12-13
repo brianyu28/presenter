@@ -1,7 +1,7 @@
+import { SVG } from "../../objects/SVG";
 import { ObjectType } from "../../types/ObjectType";
 import { Presentation } from "../../types/Presentation";
-import { SlideObject } from "../../types/SlideObject";
-import { getObjectChildren } from "./getObjectChildren";
+import { getPresentationObjects } from "./getPresentationObjects";
 
 /**
  * Extracts all SVG objects from slides and returns a mapping from image ID to URL.
@@ -11,23 +11,12 @@ import { getObjectChildren } from "./getObjectChildren";
 export function getSvgImageUrlById(presentation: Presentation): Record<string, string> {
   const svgStrings: Record<string, string> = {};
 
-  function walkSlideObject(object: SlideObject): void {
+  for (const object of getPresentationObjects(presentation)) {
     if (object.objectType === ObjectType.SVG) {
-      const svg = (object as SlideObject & { svg: string }).svg;
+      const { svg } = object as SVG;
       if (svg !== undefined && svg.length > 0) {
         svgStrings[svg] = svg;
       }
-    }
-
-    const children = getObjectChildren(object);
-    for (const child of children) {
-      walkSlideObject(child);
-    }
-  }
-
-  for (const slide of presentation.slides) {
-    for (const object of slide.objects) {
-      walkSlideObject(object);
     }
   }
 

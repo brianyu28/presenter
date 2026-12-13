@@ -13,12 +13,13 @@ export const renderGroup: BrowserCanvasObjectRenderer<Group> = ({
 }) => {
   const scaleX = group.scale * group.scaleX;
   const scaleY = group.scale * group.scaleY;
+  // Keep negative scales negative so that a flipped group stays in place around its anchor
   const boundingBox = getBoundingBox(
     Position({ x: group.x, y: group.y }),
     group.anchor,
     Size({
-      width: group.width * Math.abs(scaleX),
-      height: group.height * Math.abs(scaleY),
+      width: group.width * scaleX,
+      height: group.height * scaleY,
     }),
   );
 

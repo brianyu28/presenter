@@ -36,6 +36,7 @@ export function createBrowserCanvasRendererState(): BrowserCanvasRendererState {
     imageById: {},
     shortcutState: {
       textCommand: null,
+      previousPosition: null,
       shortcuts: {},
     },
   };

@@ -47,11 +47,13 @@ export function setupKeyEventListeners(
     );
   }
 
-  // Show cursor when mouse moves
+  // Keep navigation keys from also scrolling the page that a presentation is embedded in
   element.addEventListener(
-    "mousemove",
-    () => {
-      element.style.cursor = "auto";
+    "keydown",
+    (event) => {
+      if (event.target === element && getNavigationDirection(event) !== null) {
+        event.preventDefault();
+      }
     },
     listenerOptions,
   );
@@ -70,24 +72,19 @@ export function setupKeyEventListeners(
         return;
       }
 
-      // Next slide
-      if (keyEvent.code === "ArrowRight" || keyEvent.code === "Space") {
+      // Next or previous slide
+      const direction = getNavigationDirection(keyEvent);
+      if (direction !== null) {
         shortcutState.textCommand = null;
-        onNext(keyEvent.shiftKey);
-        return;
-      }
-
-      // Previous slide
-      if (keyEvent.code === "ArrowLeft") {
-        shortcutState.textCommand = null;
-        onPrevious(keyEvent.shiftKey);
+        const onNavigate = direction === "next" ? onNext : onPrevious;
+        onNavigate(keyEvent.shiftKey);
         return;
       }
 
       const altCommand = getAltShortcutCommand(keyEvent);
       if (altCommand !== null) {
         const shortcutConfig = resolvePresentationShortcutCommand(
-          shortcutState.shortcuts,
+          shortcutState,
           altCommand,
           presentation.slides.length,
         );
@@ -109,7 +106,7 @@ export function setupKeyEventListeners(
           shortcutState.textCommand = null;
 
           const shortcutConfig = resolvePresentationShortcutCommand(
-            shortcutState.shortcuts,
+            shortcutState,
             command,
             presentation.slides.length,
           );
@@ -142,6 +139,23 @@ export function setupKeyEventListeners(
     },
     listenerOptions,
   );
+}
+
+function getNavigationDirection(keyEvent: KeyboardEvent): "next" | "previous" | null {
+  // Ignore system and browser shortcuts, such as Alt+Left to go back a page
+  if (keyEvent.altKey || keyEvent.ctrlKey || keyEvent.metaKey) {
+    return null;
+  }
+
+  switch (keyEvent.code) {
+    case "ArrowRight":
+    case "Space":
+      return "next";
+    case "ArrowLeft":
+      return "previous";
+    default:
+      return null;
+  }
 }
 
 function getAltShortcutCommand(keyEvent: KeyboardEvent): string | null {

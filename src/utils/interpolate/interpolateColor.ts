@@ -1,5 +1,6 @@
 import { Color } from "../../types/Color";
 import { Interpolator } from "../../types/Interpolator";
+import { clamp } from "../core/clamp";
 
 export const interpolateColor: Interpolator<Color> = {
   check: (value: unknown): value is Color => {
@@ -13,11 +14,14 @@ export const interpolateColor: Interpolator<Color> = {
     );
   },
   interpolate: (from: Color, to: Color, proportion: number): Color => {
+    const interpolateChannel = (channel: keyof Color, max: number) =>
+      clamp(from[channel] + (to[channel] - from[channel]) * proportion, 0, max);
+
     return {
-      red: Math.round(from.red + (to.red - from.red) * proportion),
-      green: Math.round(from.green + (to.green - from.green) * proportion),
-      blue: Math.round(from.blue + (to.blue - from.blue) * proportion),
-      alpha: from.alpha + (to.alpha - from.alpha) * proportion,
+      red: Math.round(interpolateChannel("red", 255)),
+      green: Math.round(interpolateChannel("green", 255)),
+      blue: Math.round(interpolateChannel("blue", 255)),
+      alpha: interpolateChannel("alpha", 1),
     };
   },
 };

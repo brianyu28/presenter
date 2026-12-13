@@ -47,7 +47,7 @@ export function getAccessibleDescription(
       descriptions.push(description);
     }
 
-    for (const childObject of getObjectChildren(object)) {
+    for (const childObject of getObjectChildren(currentObject)) {
       addObjectDescriptions(childObject, effectiveOpacity);
     }
   }

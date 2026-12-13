@@ -30,6 +30,7 @@ export function interpolate<T extends SlideObject>(
           fromValue,
           toValue,
           proportion,
+          key,
         );
         break;
       }

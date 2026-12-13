@@ -43,6 +43,10 @@ export class BrowserCanvasRenderer {
   state: BrowserCanvasRendererState;
   navigator: NavigatorApi | null = null;
 
+  /** Objects that have thrown while rendering, tracked to avoid logging an error every frame. */
+  private readonly failedObjects = new WeakSet<SlideObject>();
+  private readonly previewCanvas = document.createElement("canvas");
+
   constructor(props: Partial<BrowserCanvasRendererProps>) {
     const { objectRenderers, scale = 1, ...rest } = props;
     this.props = {
@@ -98,8 +102,8 @@ export class BrowserCanvasRenderer {
     const container = createPresentationContainer(presentation, element);
     const isFullBody = isFullBodyPresentation(element);
     const renderSlideFromShortcut = (slideIndex: number | null, buildIndex: number) => {
-      // Set up a shortcut for going back to this slide/build
-      this.state.shortcutState.shortcuts.b = {
+      // Remember this slide/build so that a shortcut can go back to it
+      this.state.shortcutState.previousPosition = {
         slideIndex: this.state.slideIndex,
         buildIndex: this.state.buildIndex,
       };
@@ -139,6 +143,10 @@ export class BrowserCanvasRenderer {
         keyEventTarget: isFullBody ? window : container,
       },
     );
+
+    element.addEventListener("mousemove", () => {
+      element.style.cursor = "auto";
+    });
 
     element.replaceChildren();
     container.appendChild(accessibleDescriptionElement);
@@ -269,6 +277,7 @@ export class BrowserCanvasRenderer {
   ): void {
     const { objectRenderers, presentation } = this.props;
     const { imageById } = this.state;
+    const { failedObjects } = this;
 
     canvas.width = presentation.size.width;
     canvas.height = presentation.size.height;
@@ -310,20 +319,28 @@ export class BrowserCanvasRenderer {
       if (objectRenderer === undefined || currentObject === undefined) {
         return;
       }
-      objectRenderer({
-        ctx: targetContext,
-        originalObject: object,
-        imageById,
-        object: currentObject,
-        opacity,
-        renderScale: scale,
-        renderObject: (childObject, childOpacity, childContext = targetContext) =>
-          renderObject(childObject, childOpacity, childContext),
-        getCurrentObject: <TObject extends SlideObject>(object: TObject) =>
-          objectState.get(object) as TObject | undefined,
-        createPath2D,
-        slideSize: presentation.size,
-      });
+      try {
+        objectRenderer({
+          ctx: targetContext,
+          originalObject: object,
+          imageById,
+          object: currentObject,
+          opacity,
+          renderScale: scale,
+          renderObject: (childObject, childOpacity, childContext = targetContext) =>
+            renderObject(childObject, childOpacity, childContext),
+          getCurrentObject: <TObject extends SlideObject>(object: TObject) =>
+            objectState.get(object) as TObject | undefined,
+          createPath2D,
+          slideSize: presentation.size,
+        });
+      } catch (error) {
+        // Skip objects that can't be rendered, rather than losing the rest of the slide
+        if (!failedObjects.has(object)) {
+          failedObjects.add(object);
+          console.error(`Error rendering ${object.objectType}:`, currentObject, error);
+        }
+      }
     }
 
     const needsScaleTransformation = scale !== 1;
@@ -359,12 +376,23 @@ export class BrowserCanvasRenderer {
     const { slideIndex, buildIndex } = this.state;
     const next = this.getNextSlideBuild(slideIndex, buildIndex);
     navigator.update(slideIndex, buildIndex, next.slideIndex, next.buildIndex);
-    this.renderCanvas(navigator.currentCanvas, slideIndex, buildIndex);
+    this.renderPreview(navigator.currentCanvas, slideIndex, buildIndex);
     if (next.slideIndex === null) {
       this.renderEndCanvas(navigator.nextCanvas);
     } else {
-      this.renderCanvas(navigator.nextCanvas, next.slideIndex, next.buildIndex);
+      this.renderPreview(navigator.nextCanvas, next.slideIndex, next.buildIndex);
     }
+  }
+
+  /**
+   * Renders to a canvas in the navigator window. A canvas can only use web fonts from its own
+   * window, so this renders to a canvas in the presentation's window and then copies the result.
+   */
+  private renderPreview(canvas: HTMLCanvasElement, slideIndex: number, buildIndex: number): void {
+    this.renderCanvas(this.previewCanvas, slideIndex, buildIndex);
+    canvas.width = this.previewCanvas.width;
+    canvas.height = this.previewCanvas.height;
+    canvas.getContext("2d")?.drawImage(this.previewCanvas, 0, 0);
   }
 
   getNextSlideBuild(
@@ -432,8 +460,8 @@ export class BrowserCanvasRenderer {
     } else if (slideIndex + 1 < presentation.slides.length) {
       this.renderSlide(slideIndex + 1);
     } else {
-      // At the end of the presentation, skip to the end of any animation that was running
-      this.renderSlide(slideIndex, buildIndex);
+      // At the end of the presentation, skip to the end of the slide
+      this.renderSlide(slideIndex, currentSlide.animations.length);
     }
   }
 
@@ -485,7 +513,6 @@ export class BrowserCanvasRenderer {
 
   hideCursor(): void {
     this.props.element.style.cursor = "none";
-    this.state.canvas?.parentElement?.style.setProperty("cursor", "none");
   }
 }
 

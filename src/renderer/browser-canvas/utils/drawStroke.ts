@@ -36,14 +36,9 @@ export function drawStroke({
   if (drawn !== null && pathLength !== null && drawn !== 1) {
     const fullPathLength = pathLength + (isRounded ? width : 0);
     const drawnLength = pathLength * drawn;
-    if (!isDrawnFromCenter) {
-      ctx.context.setLineDash([drawnLength, fullPathLength - drawnLength]);
-      ctx.context.lineDashOffset = 0;
-    } else {
-      const gapLength = fullPathLength - drawnLength;
-      ctx.context.setLineDash([drawnLength, gapLength]);
-      ctx.context.lineDashOffset = -gapLength / 2;
-    }
+    // Use a gap as long as the path so that the dash never repeats, even if the length is imprecise
+    ctx.context.setLineDash([drawnLength, fullPathLength]);
+    ctx.context.lineDashOffset = isDrawnFromCenter ? -(fullPathLength - drawnLength) / 2 : 0;
   } else {
     ctx.context.setLineDash([]);
     ctx.context.lineDashOffset = 0;

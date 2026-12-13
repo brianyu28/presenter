@@ -4,5 +4,5 @@ export interface Interpolator<T> {
   readonly check: (value: unknown, propertyName: string) => value is T;
 
   /** Function to interpolate between two values. */
-  readonly interpolate: (from: T, to: T, proportion: number) => T;
+  readonly interpolate: (from: T, to: T, proportion: number, propertyName?: string) => T;
 }

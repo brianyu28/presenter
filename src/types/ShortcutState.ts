@@ -7,6 +7,9 @@ export interface ShortcutState {
   /** Currently typed text command. */
   textCommand: string | null;
 
+  /** Where the presentation was before the last shortcut was used, to allow going back. */
+  previousPosition: ShortcutConfig | null;
+
   shortcuts: Record<string, ShortcutConfig>;
 }
 

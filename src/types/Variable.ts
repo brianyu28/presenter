@@ -1,3 +1,4 @@
+import { clamp } from "../utils/core/clamp";
 import { loadPendingVariableValues } from "../utils/storage/variableStorage";
 
 export interface VariableProps {
@@ -84,7 +85,7 @@ function createDefinition(id: string, props: VariableProps): VariableDefinition 
     name: props.name ?? id,
     min: normalizedMin,
     max: normalizedMax,
-    default: clampNumber(props.default ?? DEFAULT_VARIABLE_DEFAULT, normalizedMin, normalizedMax),
+    default: clamp(props.default ?? DEFAULT_VARIABLE_DEFAULT, normalizedMin, normalizedMax),
     increment,
   };
   definitionsById.set(id, definition);
@@ -110,9 +111,5 @@ function loadPendingValues(): void {
 }
 
 function clampValue(value: number, definition: VariableDefinition): number {
-  return clampNumber(value, definition.min, definition.max);
-}
-
-function clampNumber(value: number, min: number, max: number): number {
-  return Math.max(min, Math.min(max, value));
+  return clamp(value, definition.min, definition.max);
 }

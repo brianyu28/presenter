@@ -4,12 +4,13 @@ import { UnifiedPath2D } from "../../../renderer/browser-canvas/types/UnifiedPat
 /**
  * Returns a circle path that is smaller than the original by half the stroke width.
  * This is used as a clip region when drawing semi-transparent shapes.
+ * The inset grows as the stroke is drawn, so that the fill doesn't abruptly change size.
  */
 export function getCircleInsetFillPath(
   circle: Circle,
   createPath: () => UnifiedPath2D,
 ): UnifiedPath2D | undefined {
-  const insetRadius = circle.radius - circle.strokeWidth / 2;
+  const insetRadius = circle.radius - (circle.strokeWidth * circle.drawn) / 2;
   if (insetRadius <= 0) {
     return undefined;
   }

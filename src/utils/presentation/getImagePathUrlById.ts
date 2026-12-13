@@ -1,6 +1,6 @@
 import { Presentation } from "../../types/Presentation";
 import { SlideObject } from "../../types/SlideObject";
-import { getObjectChildren } from "./getObjectChildren";
+import { getPresentationObjects } from "./getPresentationObjects";
 
 interface ImagePathObject {
   readonly imagePath?: string | null;
@@ -10,25 +10,12 @@ interface ImagePathObject {
 export function getImagePathUrlById(presentation: Presentation): Record<string, string> {
   const imageUrls: Record<string, string> = {};
 
-  function addImagePath(imagePath: string | null | undefined): void {
-    if (imagePath !== undefined && imagePath !== null && imagePath.length > 0) {
-      imageUrls[imagePath] = imagePath;
-    }
-  }
-
-  function walkSlideObject(object: SlideObject): void {
-    const imageObject = object as SlideObject & ImagePathObject;
-    addImagePath(imageObject.imagePath);
-    addImagePath(imageObject.fallbackImagePath);
-
-    for (const child of getObjectChildren(object)) {
-      walkSlideObject(child);
-    }
-  }
-
-  for (const slide of presentation.slides) {
-    for (const object of slide.objects) {
-      walkSlideObject(object);
+  for (const object of getPresentationObjects(presentation)) {
+    const { imagePath, fallbackImagePath } = object as SlideObject & ImagePathObject;
+    for (const path of [imagePath, fallbackImagePath]) {
+      if (path !== undefined && path !== null && path.length > 0) {
+        imageUrls[path] = path;
+      }
     }
   }
 
