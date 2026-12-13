@@ -1,19 +1,61 @@
-import { execSync } from "child_process";
 import * as fs from "fs";
 import * as path from "path";
+import { parseArgs } from "util";
 
 import { input } from "./cli";
-import { writeTemplate } from "./templates";
+import {
+  addTheme,
+  getLocalDirectory,
+  getPackageManager,
+  installPackages,
+  isInPnpmWorkspace,
+} from "./packageManager";
+import { copyTemplate, writeTemplate } from "./templates";
+
+const HELP = `Usage: create-presenter [name] [options]
+
+Options:
+  --lib              Create a library to share between presentations
+  --source           Share a library's TypeScript source directly, instead of building it
+  --theme <package>  Start a presentation from a library, such as @scope/my-library or ../my-library
+  --prettier         Set up Prettier to format code
+  -h, --help         Show this message`;
 
 async function main() {
-  const args = process.argv.slice(2);
-  const isLib = args.includes("--lib");
-  const projectType = isLib ? "library" : "presentation";
+  const { positionals, values } = parseArgs({
+    // Some package managers pass along the `--` that separates their own options
+    args: process.argv.slice(2).filter((arg) => arg !== "--"),
+    allowPositionals: true,
+    options: {
+      help: { type: "boolean", short: "h" },
+      lib: { type: "boolean" },
+      prettier: { type: "boolean" },
+      source: { type: "boolean" },
+      theme: { type: "string" },
+    },
+  });
+  const { help, lib: isLib = false, source: isSource = false, theme } = values;
+  if (help) {
+    console.log(HELP);
+    return;
+  }
+  if (isLib && theme !== undefined) {
+    throw new Error("--theme is only for presentations, so it can't be used with --lib.");
+  }
 
+  if (isSource && !isLib) {
+    throw new Error("--source is only for libraries, so it needs to be used with --lib.");
+  }
+  if (theme !== undefined) {
+    // Check that the library exists before creating anything
+    getLocalDirectory(theme);
+  }
+
+  const projectType = isLib ? "library" : "presentation";
   console.log(`This utility will help you create a new Presenter.js ${projectType}.\n`);
 
   // Use the name from the command, e.g. `npm create presenter my-presentation`, or ask for one
-  const nameArgument = args.filter((arg) => !arg.startsWith("--")).join(" ");
+  const nameArgument = positionals.join(" ");
   const name = nameArgument || (await input(`${projectType} name: (${projectType}) `));
   const projectName = getPackageName(name) || projectType;
   const projectTitle = name.replace(/["\\<>&]/g, "").trim() || "Presentation";
@@ -23,26 +65,69 @@ async function main() {
     throw new Error(`Directory '${projectName}' already exists.`);
   }
 
+  // Only ask for options if there were already questions to answer
+  const shouldAsk = nameArgument === "" && process.stdin.isTTY;
+  const hasPrettier =
+    values.prettier ?? (shouldAsk && /^y/i.test(await input("Format code with Prettier? (y/N) ")));
+
   console.log(`Creating a new Presenter.js ${projectType} in ${projectName}...`);
-  writeTemplate(isLib ? "lib" : "presentation", projectDirectory, { projectName, projectTitle });
+  if (isLib) {
+    // Leave the title in the library's starter files, for the presentations that use them
+    writeTemplate("lib", projectDirectory, { projectName });
+    writeTemplate(isSource ? "lib-source" : "lib-built", projectDirectory, { projectName });
+  } else {
+    writeTemplate("presentation", projectDirectory, { projectName, projectTitle });
+  }
+  if (hasPrettier) {
+    addPrettier(projectDirectory);
+  }
 
   console.log("Installing dependencies...");
   const packageManager = getPackageManager();
-  if (packageManager === "pnpm") {
-    // pnpm fails to install Vite unless esbuild's install script is allowed
+  if (packageManager === "pnpm" && !isInPnpmWorkspace(projectDirectory)) {
+    // pnpm only runs the install scripts of packages that are allowed to have them
     fs.writeFileSync(
       path.join(projectDirectory, "pnpm-workspace.yaml"),
-      "allowBuilds:\n  esbuild: true\n",
+      "allowBuilds:\n  esbuild: true\n  skia-canvas: true\n",
     );
   }
-  execSync(`${packageManager} install`, { cwd: projectDirectory, stdio: "inherit" });
+  if (theme === undefined) {
+    installPackages(packageManager, projectDirectory);
+  } else {
+    const themeDirectory = addTheme(packageManager, projectDirectory, theme);
+    const starterDirectory = path.join(themeDirectory, "starter");
+    if (fs.existsSync(starterDirectory)) {
+      copyTemplate(starterDirectory, projectDirectory, { projectName, projectTitle });
+    } else {
+      console.log(`\n${theme} was installed, but it doesn't have any starter files to use.`);
+    }
+  }
 
   console.log(
     `\n\x1b[32mSuccess! Created ${projectType} "${projectName}" at ${projectDirectory}\x1b[0m`,
   );
-  console.log(`\nTo ${isLib ? "build" : "run"} your ${projectType}, run:`);
-  console.log(`\n  $ cd ${projectName}`);
-  console.log(`\n  $ ${packageManager} run ${isLib ? "build" : "serve"}\n`);
+  if (isLib) {
+    console.log("\nTo create a presentation that uses your library, run:");
+    console.log(`\n  $ ${getCreateCommand(packageManager)} --theme ./${projectName}\n`);
+    if (!isSource) {
+      console.log("To rebuild your library whenever it changes, run this from its directory:");
+      console.log(`\n  $ ${packageManager} run watch\n`);
+    }
+  } else {
+    console.log("\nTo run your presentation, run:");
+    console.log(`\n  $ cd ${projectName}`);
+    console.log(`\n  $ ${packageManager} run serve\n`);
+  }
+}
+
+function addPrettier(projectDirectory: string): void {
+  writeTemplate("prettier", projectDirectory);
+
+  const packagePath = path.join(projectDirectory, "package.json");
+  const projectPackage = JSON.parse(fs.readFileSync(packagePath, "utf8"));
+  projectPackage.scripts.prettier = "prettier . --write";
+  projectPackage.devDependencies = { prettier: "^3.8.1", ...projectPackage.devDependencies };
+  fs.writeFileSync(packagePath, `${JSON.stringify(projectPackage, null, 2)}\n`);
 }
 
 /** Converts a name to one that's valid for both a package and a directory. */
@@ -55,10 +140,9 @@ function getPackageName(name: string): string {
     .replace(/^[._-]+/, "");
 }
 
-/** Returns the package manager that started this command, such as `pnpm` for `pnpm create`. */
-function getPackageManager(): string {
-  const userAgent = process.env["npm_config_user_agent"] ?? "";
-  return /^(bun|pnpm|yarn)\//.exec(userAgent)?.[1] ?? "npm";
+/** npm needs an extra `--` to pass options along to the command. */
+function getCreateCommand(packageManager: string): string {
+  return `${packageManager} create presenter my-presentation${packageManager === "npm" ? " --" : ""}`;
 }
 
 main().catch((error) => {

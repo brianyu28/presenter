@@ -138,6 +138,7 @@ export class PowerPointRenderer {
       pptxSlide.addNotes(removeInvalidCharacters(notes));
     }
 
+    const drawnSlide = slide;
     function drawToCanvas(
       object: SlideObject,
       transform: ObjectTransform,
@@ -157,6 +158,7 @@ export class PowerPointRenderer {
       canvasContext.scale(transform.scale, transform.scale);
 
       const drawObject = createObjectRenderer({
+        buildIndex,
         createPath2D,
         // PowerPoint renderers can also draw objects of their own that aren't on the slide
         getCurrentObject: <T extends SlideObject>(object: T) =>
@@ -164,6 +166,7 @@ export class PowerPointRenderer {
         imageById,
         objectRenderers: canvasObjectRenderers,
         renderScale: resolution,
+        slide: drawnSlide,
         slideSize: presentation.size,
       });
       drawObject(object, opacity, getUnifiedContext(canvasContext));

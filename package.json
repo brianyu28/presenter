@@ -20,11 +20,17 @@
       "import": "./dist/export-browser.mjs",
       "require": "./dist/export-browser.js"
     },
+    "./export/page": {
+      "import": "./dist/export-page.mjs"
+    },
     "./3d": {
       "types": "./dist/3d/index.d.ts",
       "import": "./dist/3d.mjs",
       "require": "./dist/3d.js"
     }
+  },
+  "bin": {
+    "presenter": "./dist/cli.mjs"
   },
   "files": [
     "./dist/"

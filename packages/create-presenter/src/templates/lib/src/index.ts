@@ -1,1 +1,2 @@
-// Add your exports here.
+export { TitleText } from "./objects/TitleText";
+export { theme } from "./theme";

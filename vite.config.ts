@@ -1,3 +1,4 @@
+import { builtinModules } from "module";
 import { defineConfig } from "vite";
 import dts from "vite-plugin-dts";
 
@@ -8,7 +9,9 @@ export default defineConfig({
         presenter: "src/index.ts",
         export: "src/export/index.ts",
         "export-browser": "src/export/browser.ts",
+        "export-page": "src/export/page.ts",
         "3d": "src/3d/index.ts",
+        cli: "src/export/cli/cli.ts",
       },
       formats: ["es", "cjs"],
       fileName: (format, entryName) => `${entryName}.${format === "es" ? "mjs" : "js"}`,
@@ -16,7 +19,7 @@ export default defineConfig({
     minify: false,
     rollupOptions: {
       // Other dependencies are small, so they're included in the build
-      external: ["fs", "fs/promises", "path", "pptxgenjs", "skia-canvas", /^three(\/|$)/],
+      external: [...builtinModules, "pptxgenjs", "skia-canvas", /^three(\/|$)/],
     },
   },
   plugins: [dts({ entryRoot: "src", exclude: ["**/*.test.ts"] })],

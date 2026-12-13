@@ -1,0 +1,184 @@
+import { spawn } from "child_process";
+import { randomUUID } from "crypto";
+import { mkdtemp, rm } from "fs/promises";
+import type { IncomingMessage } from "http";
+import { tmpdir } from "os";
+import path from "path";
+
+import { PRESENTATION_PATH } from "./loadProject";
+import { BrowserTask, Project } from "./types";
+
+const SCRIPT_ID = "virtual:presenter-export";
+
+/** Longest time to wait for the page to load in the browser, in milliseconds. */
+const LOAD_TIMEOUT = 60_000;
+
+interface Options {
+  readonly browserPath: string;
+  readonly task: BrowserTask;
+  /** Called with each image, along with a name that identifies it. */
+  readonly onImage: (name: string, image: Buffer) => Promise<void>;
+}
+
+/**
+ * Renders images in a browser that runs in the background. The browser loads the presentation from
+ * a temporary Vite server, and sends each image back to it.
+ */
+export async function renderInBrowser(
+  { root, configPath, vite, viteConfig }: Project,
+  { browserPath, task, onImage }: Options,
+): Promise<void> {
+  // The path can't be guessed, so that other web pages can't send images
+  const pagePath = `/presenter-export-${randomUUID()}`;
+  const { promise: isFinished, resolve: finish, reject: fail } = createDeferred();
+  const loadTimeout = setTimeout(
+    () => fail(new Error("The presentation took too long to load in the browser.")),
+    LOAD_TIMEOUT,
+  );
+
+  const handleMessage = async (type: string, name: string, body: Buffer) => {
+    switch (type) {
+      case "loaded":
+        clearTimeout(loadTimeout);
+        break;
+      case "image":
+        await onImage(name, body);
+        break;
+      case "finished":
+        finish();
+        break;
+      case "failed":
+        fail(new Error(body.toString()));
+        break;
+    }
+  };
+
+  const server = await vite.createServer({
+    ...viteConfig,
+    // Keep this separate from the cache of a server that's already running
+    cacheDir: path.join(root, "node_modules/.vite-presenter-export"),
+    optimizeDeps: {
+      entries: [configPath ?? PRESENTATION_PATH, PRESENTATION_PATH],
+      include: ["presenter", "presenter/3d", "presenter/export/page"],
+    },
+    server: { host: "127.0.0.1", port: 0, strictPort: false, open: false, watch: null },
+    plugins: [
+      {
+        name: "presenter-export",
+        resolveId: (id) => (id === SCRIPT_ID ? id : null),
+        load: (id) => (id === SCRIPT_ID ? getScript(configPath, pagePath, task) : null),
+        configureServer: ({ middlewares, transformIndexHtml }) => {
+          middlewares.use(pagePath, async (request, response, next) => {
+            try {
+              const { pathname, searchParams } = new URL(request.url ?? "/", "http://localhost");
+              if (request.method === "POST") {
+                const body = await readBody(request);
+                await handleMessage(pathname.slice(1), searchParams.get("name") ?? "", body);
+                response.end();
+                return;
+              }
+              response.setHeader("Content-Type", "text/html");
+              response.end(await transformIndexHtml(pagePath, getPage(pagePath)));
+            } catch (error) {
+              fail(error);
+              next(error);
+            }
+          });
+        },
+      },
+    ],
+  });
+
+  const profileDirectory = await mkdtemp(path.join(tmpdir(), "presenter-export-"));
+  let browser: ReturnType<typeof spawn> | null = null;
+  try {
+    await server.listen();
+    const address = server.httpServer?.address();
+    if (typeof address !== "object" || address === null) {
+      throw new Error("Could not start a server for the browser.");
+    }
+
+    browser = spawn(
+      browserPath,
+      [
+        "--headless=new",
+        `--user-data-dir=${profileDirectory}`,
+        "--remote-debugging-port=0",
+        "--no-first-run",
+        "--no-default-browser-check",
+        "--mute-audio",
+        // Draw 3D scenes on computers without a GPU
+        "--enable-unsafe-swiftshader",
+        `http://127.0.0.1:${address.port}${pagePath}`,
+      ],
+      { stdio: "ignore" },
+    );
+    browser.on("error", (cause) => fail(new Error(`Could not start ${browserPath}`, { cause })));
+    browser.on("exit", () => fail(new Error("The browser closed before the export finished.")));
+    await isFinished;
+  } finally {
+    clearTimeout(loadTimeout);
+    await closeBrowser(browser);
+    await server.close();
+    await rm(profileDirectory, { recursive: true, force: true, maxRetries: 5 });
+  }
+}
+
+/** The page reports errors that happen before its script starts, such as a failed import. */
+function getPage(pagePath: string): string {
+  return `<!doctype html>
+<html>
+  <body>
+    <script>
+      addEventListener("error", ({ message }) => {
+        if (message) {
+          fetch("${pagePath}/failed", { method: "POST", body: message });
+        }
+      });
+    </script>
+    <script type="module" src="/@id/${SCRIPT_ID}"></script>
+  </body>
+</html>`;
+}
+
+function getScript(configPath: string | null, pagePath: string, task: BrowserTask): string {
+  return `import { renderPage } from "presenter/export/page";
+${configPath === null ? "const config = {};" : `import config from "/${configPath}";`}
+
+renderPage({
+  config,
+  loadPresentation: async () =>
+    config.presentation ?? (await import("/${PRESENTATION_PATH}")).presentation,
+  pagePath: ${JSON.stringify(pagePath)},
+  task: ${JSON.stringify(task)},
+});`;
+}
+
+async function readBody(request: IncomingMessage): Promise<Buffer> {
+  const chunks: Buffer[] = [];
+  for await (const chunk of request) {
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks);
+}
+
+async function closeBrowser(browser: ReturnType<typeof spawn> | null): Promise<void> {
+  if (browser === null || browser.exitCode !== null || browser.pid === undefined) {
+    return;
+  }
+  const hasExited = new Promise((resolve) => browser.once("exit", resolve));
+  browser.kill();
+  await hasExited;
+}
+
+function createDeferred() {
+  let resolve!: () => void;
+  let reject!: (error: unknown) => void;
+  const promise = new Promise<void>((resolvePromise, rejectPromise) => {
+    resolve = resolvePromise;
+    reject = rejectPromise;
+  });
+  // Errors are handled once the promise is awaited, which may be after it's rejected
+  promise.catch(() => {});
+  return { promise, resolve, reject };
+}

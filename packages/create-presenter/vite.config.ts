@@ -1,3 +1,4 @@
+import { builtinModules } from "module";
 import { defineConfig } from "vite";
 
 export default defineConfig({
@@ -10,7 +11,7 @@ export default defineConfig({
     outDir: "dist",
     target: "node18",
     rollupOptions: {
-      external: [/^node:/, "path", "fs", "child_process", "readline"],
+      external: builtinModules,
       output: {
         banner: "#!/usr/bin/env node",
       },

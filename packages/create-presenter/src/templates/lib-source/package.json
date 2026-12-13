@@ -1,0 +1,25 @@
+{
+  "name": "{{ projectName }}",
+  "version": "1.0.0",
+  "description": "A Presenter.js library",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "src",
+    "starter"
+  ],
+  "scripts": {
+    "check": "tsc"
+  },
+  "devDependencies": {
+    "presenter": "^0.11.0",
+    "typescript": "^6.0.2",
+    "vite": "^7.3.1"
+  },
+  "peerDependencies": {
+    "presenter": ">=0.11.0"
+  }
+}

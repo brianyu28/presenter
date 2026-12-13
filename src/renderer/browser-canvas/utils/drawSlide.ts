@@ -41,9 +41,11 @@ export function drawSlide({
   const objectState = getObjectState({ slide, buildIndex, buildTime });
   const renderObject = createObjectRenderer({
     ...options,
+    buildIndex,
     getCurrentObject: <T extends SlideObject>(object: T) =>
       objectState.get(object) as T | undefined,
     renderScale: resolution * scale,
+    slide,
     slideSize: size,
   });
 

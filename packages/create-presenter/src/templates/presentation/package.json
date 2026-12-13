@@ -6,7 +6,12 @@
   "type": "module",
   "scripts": {
     "serve": "vite",
-    "build": "tsc && vite build"
+    "build": "tsc && vite build",
+    "export:pdf": "presenter export pdf",
+    "export:powerpoint": "presenter export powerpoint",
+    "export:images": "presenter export images",
+    "export:frames": "presenter export frames",
+    "export:notes": "presenter export notes"
   },
   "devDependencies": {
     "typescript": "^6.0.2",

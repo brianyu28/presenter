@@ -1,4 +1,5 @@
 import { Size } from "../../../types/Size";
+import { Slide } from "../../../types/Slide";
 import { SlideObject } from "../../../types/SlideObject";
 import { UnifiedCanvasContext } from "./UnifiedCanvasContext";
 import { UnifiedImage } from "./UnifiedImage";
@@ -12,6 +13,10 @@ export interface BrowserCanvasObjectRendererArgs<T extends SlideObject> {
   readonly opacity: number;
   readonly renderScale: number;
   readonly slideSize: Size;
+
+  /** The slide being drawn, and which of its builds */
+  readonly slide: Slide;
+  readonly buildIndex: number;
 
   readonly imageById: Record<string, UnifiedImage>;
   readonly createPath2D: (path?: string) => UnifiedPath2D;

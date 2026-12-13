@@ -9,7 +9,13 @@ import { RenderObjectError } from "./RenderObjectError";
 
 type SharedRendererArgs = Pick<
   BrowserCanvasObjectRendererArgs<SlideObject>,
-  "createPath2D" | "getCurrentObject" | "imageById" | "renderScale" | "slideSize"
+  | "buildIndex"
+  | "createPath2D"
+  | "getCurrentObject"
+  | "imageById"
+  | "renderScale"
+  | "slide"
+  | "slideSize"
 >;
 
 export interface ObjectRendererOptions extends SharedRendererArgs {

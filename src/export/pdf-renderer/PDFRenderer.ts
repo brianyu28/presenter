@@ -1,4 +1,4 @@
-import { mkdir } from "fs/promises";
+import { mkdir, writeFile } from "fs/promises";
 import path from "path";
 import type { Canvas } from "skia-canvas";
 
@@ -14,6 +14,7 @@ import { getUnifiedContext } from "../utils/getUnifiedContext";
 import { loadPresentationImages } from "../utils/loadPresentationImages";
 import { PDFRendererProps } from "./types/PDFRendererProps";
 import { PDF_RENDERER_DEFAULT_STATE, PDFRendererState } from "./types/PDFRendererState";
+import { setPdfMetadata } from "./utils/setPdfMetadata";
 
 export class PDFRenderer {
   props: PDFRendererProps;
@@ -23,6 +24,7 @@ export class PDFRenderer {
     const { objectRenderers, ...rest } = props;
     this.props = {
       presentation: Presentation(),
+      author: null,
       objectRenderers: {
         ...DEFAULT_OBJECT_RENDERERS,
         ...objectRenderers,
@@ -58,7 +60,9 @@ export class PDFRenderer {
     }
 
     await mkdir(path.dirname(filename), { recursive: true });
-    await canvas.toFile(filename, { format: "pdf" });
+    const pdf = await canvas.toBuffer("pdf");
+    const { author } = this.props;
+    await writeFile(filename, setPdfMetadata(pdf, { title: presentation.title, author }));
   }
 
   addPage(canvas: Canvas, slideIndex: number, buildIndex: number): void {

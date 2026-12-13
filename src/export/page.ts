@@ -1,0 +1,102 @@
+import { ThreeObjectType } from "../3d/objects/ThreeObjectType";
+import { ThreeScene } from "../3d/objects/ThreeScene";
+import {
+  getRenderedThreeSceneCanvas,
+  getThreeObjectRenderers,
+} from "../3d/renderers/getThreeObjectRenderers";
+import { BrowserCanvasObjectRenderer } from "../renderer/browser-canvas/types/BrowserCanvasObjectRenderer";
+import { Presentation } from "../types/Presentation";
+import { Slide } from "../types/Slide";
+import { BrowserImageRenderer } from "./browser-image-renderer/BrowserImageRenderer";
+import { getSceneKey, getThreeScenes, hasThreeScenes } from "./cli/threeScenes";
+import type { BrowserTask } from "./cli/types";
+import { ExportConfig } from "./types/ExportConfig";
+
+interface Args {
+  readonly config: ExportConfig;
+  readonly loadPresentation: () => Promise<Presentation>;
+  readonly pagePath: string;
+  readonly task: BrowserTask;
+}
+
+/** Renders images for the `presenter export` command, which opens this page in a browser. */
+export async function renderPage({
+  config,
+  loadPresentation,
+  pagePath,
+  task,
+}: Args): Promise<void> {
+  const send = async (type: string, body: BodyInit | null = null, name: string = "") => {
+    const url = `${pagePath}/${type}?name=${encodeURIComponent(name)}`;
+    const response = await fetch(url, { method: "POST", body });
+    if (!response.ok) {
+      throw new Error("Could not save an image.");
+    }
+  };
+
+  try {
+    await send("loaded");
+    const presentation = await loadPresentation();
+    const objectRenderers = {
+      ...config.objectRenderers,
+      ...(hasThreeScenes(presentation) ? await getThreeObjectRenderers(presentation) : {}),
+    };
+
+    if (task.type === "scenes") {
+      await renderScenes(presentation, objectRenderers, (name, image) =>
+        send("image", image, name),
+      );
+    } else {
+      await new BrowserImageRenderer({
+        ...task,
+        presentation,
+        objectRenderers,
+        isAnimatedExport: true,
+        onRenderImage: ({ blob, filename }) => send("image", blob, filename),
+      }).render();
+    }
+    await send("finished");
+  } catch (error) {
+    await send("failed", error instanceof Error ? error.message : String(error));
+  }
+}
+
+/** Renders an image of each 3D scene, in each build that's included in exports. */
+async function renderScenes(
+  presentation: Presentation,
+  objectRenderers: Record<string, BrowserCanvasObjectRenderer<any>>,
+  onRenderScene: (sceneKey: string, image: Blob) => Promise<void>,
+): Promise<void> {
+  const renderScene = objectRenderers[ThreeObjectType.SCENE];
+  const canvasBySceneKey = new Map<string, HTMLCanvasElement>();
+
+  const renderAndCaptureScene: BrowserCanvasObjectRenderer<any> = (args) => {
+    renderScene?.(args);
+    const canvas = getRenderedThreeSceneCanvas(args.originalObject as ThreeScene);
+    if (canvas !== null) {
+      const { buildIndex, originalObject, slide } = args;
+      canvasBySceneKey.set(getSceneKey(presentation, slide, buildIndex, originalObject), canvas);
+    }
+  };
+
+  // Leave out slides without any scenes, but keep the position of every other slide
+  const emptySlide = Slide({ isEndKey: false });
+  const slides = presentation.slides.map((slide) =>
+    getThreeScenes(slide).length > 0 ? slide : emptySlide,
+  );
+
+  await new BrowserImageRenderer({
+    presentation: { ...presentation, slides },
+    objectRenderers: { ...objectRenderers, [ThreeObjectType.SCENE]: renderAndCaptureScene },
+    onRenderImage: async () => {
+      for (const [sceneKey, canvas] of canvasBySceneKey) {
+        const image = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve));
+        if (image === null) {
+          throw new Error("Could not save an image of a 3D scene.");
+        }
+        await onRenderScene(sceneKey, image);
+      }
+      canvasBySceneKey.clear();
+    },
+  }).render();
+}

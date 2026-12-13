@@ -12,5 +12,5 @@ export default defineConfig({
       external: [/^presenter(\/|$)/],
     },
   },
-  plugins: [dts({ compilerOptions: { declarationMap: true } })],
+  plugins: [dts({ include: ["src"], compilerOptions: { rootDir: "src" } })],
 });

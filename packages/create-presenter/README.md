@@ -18,12 +18,52 @@ npm create presenter my-presentation
 
 You can also use `pnpm create presenter`, `yarn create presenter`, or `bun create presenter`. Your project will be set up with whichever package manager you use.
 
+Add `--prettier` to set up [Prettier](https://prettier.io) for formatting code.
+
+With npm, options need an extra `--` before them, as in `npm create presenter my-presentation -- --prettier`. Other package managers don't need it.
+
 ## Create a Presenter.js Library
 
-To share objects and styles between presentations, create a library by running
+To share themes, objects, and slides between presentations, create a library by running
 
 ```bash
 npm create presenter my-library -- --lib
 ```
 
-With other package managers, leave out the extra `--`, as in `pnpm create presenter my-library --lib`.
+Export anything you'd like to share from `src/index.ts`. Run `npm run build` to build the library, or `npm run watch` to build it again whenever it changes.
+
+If the library is only for your own presentations, add `--source` to share its TypeScript source directly:
+
+```bash
+npm create presenter my-library -- --lib --source
+```
+
+There's no need to build the library, so changes are available right away. However, it can only be used in projects that compile TypeScript from their dependencies, such as those made with `create-presenter`.
+
+### Use a Library in a Presentation
+
+Install a library from its directory:
+
+```bash
+cd my-presentation
+npm install ../my-library
+```
+
+Then import from it by name:
+
+```typescript
+import { TitleText } from "my-library";
+```
+
+The library is linked rather than copied, so the presentation reloads whenever the library changes. Unless the library was created with `--source`, keep `npm run watch` running in the library's directory.
+
+### Start a Presentation from a Library
+
+To create a presentation that already uses a library, include the library as its theme. This can be a local directory or the name of a published package:
+
+```bash
+npm create presenter my-presentation -- --theme ./my-library
+npm create presenter my-presentation -- --theme @scope/my-library
+```
+
+Files in the library's `starter` directory are added to the new presentation, replacing any default files with the same name. `{{ projectTitle }}` and `{{ projectName }}` are replaced with the presentation's title and name. The `starter` directory is optional, and only needs to include files that are different from the defaults.

@@ -44,25 +44,36 @@ export const TitleSlide = Slide({
 
 ## Exporting
 
-Presentations can be exported to images, PDF, PowerPoint, and speaker notes from a Node.js script. Exporting requires [skia-canvas](https://skia-canvas.org), which isn't installed by default:
+Presentations can be exported as a PDF, PowerPoint file, images, or speaker notes. From a presentation's directory, run one of:
 
 ```bash
-npm install skia-canvas
+npx presenter export pdf
+npx presenter export powerpoint
+npx presenter export images
+npx presenter export frames
+npx presenter export notes
 ```
 
-PowerPoint exports also require [PptxGenJS](https://gitbrent.github.io/PptxGenJS/):
+Presentations made with `npm create presenter` also have these as scripts, such as `npm run export:pdf`. Run `npx presenter --help` for a list of options.
+
+Exporting requires [skia-canvas](https://skia-canvas.org), which isn't installed by default, and PowerPoint exports also require [PptxGenJS](https://gitbrent.github.io/PptxGenJS/):
 
 ```bash
 npm install skia-canvas pptxgenjs
 ```
 
-```typescript
-import { PDFRenderer } from "presenter/export";
-import { presentation } from "./presentation";
+Change the defaults by adding a `presenter.config.ts` file:
 
-const renderer = new PDFRenderer({ presentation, resourcePathPrefix: "public" });
-await renderer.save("presentation.pdf");
+```typescript
+import type { ExportConfig } from "presenter/export";
+
+export default {
+  author: "Your Name",
+  outputDirectory: "~/Downloads",
+} satisfies ExportConfig;
 ```
+
+3D scenes are drawn using Chrome, which needs to be installed. For more control over an export, use the renderers from `presenter/export` in a script of your own.
 
 ## Development
 
