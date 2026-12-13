@@ -5,6 +5,7 @@ import { FontStyle } from "../../../types/FontStyle";
 import { FontWeight } from "../../../types/FontWeight";
 import { TextStyle } from "../../../types/TextStyle";
 import { TextUnit } from "../../../types/TextUnit";
+import { getLetterSpacingInPixels } from "../../../utils/objects/text/getLetterSpacingInPixels";
 import { getTextScriptVariant } from "../../../utils/objects/text/getTextScriptVariant";
 import { getPptxFillColor } from "./getPptxFillColor";
 import { getPptxFontFace } from "./getPptxFontFace";
@@ -45,8 +46,8 @@ export function getPptxText({
       consumedLength += text.length;
 
       const combinedStyle: TextStyle = { ...style, ...unitStyle };
-      const { fontSize, isSubscript, isSuperscript } = getTextScriptVariant(combinedStyle);
-      const letterSpacing = ((combinedStyle.letterSpacing ?? 1) - 1) * fontSize;
+      const { isSubscript, isSuperscript } = getTextScriptVariant(combinedStyle);
+      const letterSpacing = getLetterSpacingInPixels(combinedStyle);
 
       textProps.push({
         text: targetText,

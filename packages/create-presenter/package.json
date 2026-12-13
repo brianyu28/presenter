@@ -4,7 +4,7 @@
   "description": "Create a Presenter.js presentation",
   "main": "dist/index.js",
   "scripts": {
-    "build": "vite build",
+    "build": "tsc && vite build",
     "create": "node dist/index.js"
   },
   "bin": {

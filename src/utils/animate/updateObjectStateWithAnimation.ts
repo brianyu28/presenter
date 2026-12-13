@@ -1,8 +1,11 @@
+import { Text } from "../../objects/Text";
 import { AnimationType } from "../../types/AnimationType";
+import { ObjectType } from "../../types/ObjectType";
 import { SlideAnimation } from "../../types/SlideAnimation";
 import { SlideObject } from "../../types/SlideObject";
 import { clamp } from "../core/clamp";
 import { interpolate } from "../interpolate/interpolate";
+import { getTextContentLength } from "../objects/text/getTextContentLength";
 import { getAnimationSchedule } from "./getAnimationSchedule";
 
 /**
@@ -36,7 +39,11 @@ export function updateObjectStateWithAnimation(
     }
 
     if (animation.type === AnimationType.UPDATE) {
-      objectState.set(animation.object, { ...currentObject, ...animation.props });
+      const updatedObject = { ...currentObject, ...animation.props };
+      objectState.set(
+        animation.object,
+        keepTextFullyShown(currentObject, updatedObject, animation.props),
+      );
       continue;
     }
 
@@ -44,16 +51,45 @@ export function updateObjectStateWithAnimation(
       buildTime !== null
         ? getAnimationProportion(buildTime - startTime - animation.delay, animation.duration)
         : 1;
+    const updatedObject = interpolate(
+      currentObject,
+      animation.props,
+      animation.easing(proportion),
+      animation.interpolators,
+    );
     objectState.set(
       animation.object,
-      interpolate(
-        currentObject,
-        animation.props,
-        animation.easing(proportion),
-        animation.interpolators,
-      ),
+      keepTextFullyShown(currentObject, updatedObject, animation.props),
     );
   }
+}
+
+/**
+ * Animations like `Text.writeOn` set a text's length to the length of its content. If that content
+ * then changes to something longer, the length is extended so that the new content isn't cut off.
+ */
+function keepTextFullyShown(
+  object: SlideObject,
+  updatedObject: SlideObject,
+  props: Partial<SlideObject>,
+): SlideObject {
+  if (!isText(object) || !isText(updatedObject) || !("text" in props) || "length" in props) {
+    return updatedObject;
+  }
+
+  const { length } = object;
+  if (length === null || length === 0 || length < getTextContentLength(object.text)) {
+    return updatedObject;
+  }
+  const extendedText: Text = {
+    ...updatedObject,
+    length: Math.max(length, getTextContentLength(updatedObject.text)),
+  };
+  return extendedText;
+}
+
+function isText(object: SlideObject): object is Text {
+  return object.objectType === ObjectType.TEXT;
 }
 
 /** Returns how much of an animation is complete, in [0, 1], given the time since it started. */

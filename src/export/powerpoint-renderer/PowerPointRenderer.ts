@@ -31,6 +31,7 @@ import { getContentBounds } from "./utils/getContentBounds";
 import { getPptxBounds } from "./utils/getPptxBounds";
 import { getPptxFillColor } from "./utils/getPptxFillColor";
 import { getInchesFromPixels } from "./utils/getUnitsFromPixels";
+import { separateNotesParagraphs } from "./utils/separateNotesParagraphs";
 
 const LAYOUT_NAME = "PRESENTER";
 
@@ -99,6 +100,7 @@ export class PowerPointRenderer {
       }
     }
 
+    separateNotesParagraphs(powerpoint);
     await mkdir(path.dirname(filename), { recursive: true });
     await powerpoint.writeFile({ fileName: filename });
   }

@@ -8,6 +8,12 @@ export type CanvasContextType = (typeof CanvasContextType)[keyof typeof CanvasCo
 export interface BrowserCanvasContext {
   readonly type: typeof CanvasContextType.Browser;
   readonly context: CanvasRenderingContext2D;
+
+  /**
+   * How many more separate layers can be drawn in this frame, since each one takes time. There's no
+   * limit if omitted.
+   */
+  readonly layerBudget?: { remaining: number } | undefined;
 }
 
 /**
@@ -16,7 +22,11 @@ export interface BrowserCanvasContext {
  */
 export interface NodeCanvasContext {
   readonly type: typeof CanvasContextType.Node;
-  readonly context: CanvasRenderingContext2D & { fontVariant: string };
+  readonly context: CanvasRenderingContext2D & {
+    fontVariant: string;
+    /** Draws a canvas like `drawImage`, but keeps its shapes as shapes in PDFs */
+    drawCanvas(canvas: HTMLCanvasElement, x: number, y: number): void;
+  };
 }
 
 /**

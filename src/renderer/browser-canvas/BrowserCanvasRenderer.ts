@@ -40,6 +40,12 @@ import { mountVariableControls } from "./utils/variables/mountVariableControls";
 const IMAGE_LOAD_TIMEOUT = 30_000;
 const FONT_LOAD_TIMEOUT = 3_000;
 
+/**
+ * Most separate layers to draw in each frame of an animation, for objects that fade as a whole.
+ * Beyond this, the parts of an object fade separately instead, to keep animations smooth.
+ */
+const MAX_ANIMATED_LAYERS = 8;
+
 export class BrowserCanvasRenderer {
   props: BrowserCanvasRendererProps;
   state: BrowserCanvasRendererState;
@@ -341,7 +347,11 @@ export class BrowserCanvasRenderer {
       resetCanvas(canvas, canvasSize);
       try {
         drawSlide({
-          ctx: { type: CanvasContextType.Browser, context },
+          ctx: {
+            type: CanvasContextType.Browser,
+            context,
+            layerBudget: buildTime === null ? undefined : { remaining: MAX_ANIMATED_LAYERS },
+          },
           presentation,
           slide,
           buildIndex,
@@ -464,31 +474,33 @@ export class BrowserCanvasRenderer {
     }
 
     const nextAnimation = currentSlide.animations[buildIndex];
-
     if (nextAnimation !== undefined && !skipIntermediateBuilds) {
-      const startTime = performance.now();
-      const animationDuration = getSlideAnimationDuration(nextAnimation);
-
-      const animate = (currentTime: number) => {
-        // A frame's timestamp can be slightly earlier than when the key was pressed
-        const elapsed = Math.max(0, currentTime - startTime);
-
-        if (elapsed < animationDuration) {
-          this.renderSlide(slideIndex, buildIndex + 1, elapsed);
-          this.state.currentAnimationId = requestAnimationFrame(animate);
-        } else {
-          this.renderSlide(slideIndex, buildIndex + 1, null);
-        }
-      };
-
-      // Start now, so that pressing a key again before the next frame moves on from this build
-      animate(startTime);
+      this.playAnimation(slideIndex, buildIndex + 1, getSlideAnimationDuration(nextAnimation));
     } else if (slideIndex + 1 < presentation.slides.length) {
       this.renderSlide(slideIndex + 1);
     } else {
       // At the end of the presentation, skip to the end of the slide
       this.renderSlide(slideIndex, currentSlide.animations.length);
     }
+  }
+
+  /** Plays the animation that leads to a build. */
+  private playAnimation(slideIndex: number, buildIndex: number, duration: number): void {
+    const startTime = performance.now();
+    const animate = (currentTime: number) => {
+      // A frame's timestamp can be slightly earlier than when the key was pressed
+      const elapsed = Math.max(0, currentTime - startTime);
+
+      if (elapsed < duration) {
+        this.renderSlide(slideIndex, buildIndex, elapsed);
+        this.state.currentAnimationId = requestAnimationFrame(animate);
+      } else {
+        this.renderSlide(slideIndex, buildIndex, null);
+      }
+    };
+
+    // Start now, so that pressing a key again before the next frame moves on from this build
+    animate(startTime);
   }
 
   previous(skipIntermediateBuilds: boolean = false) {
@@ -514,22 +526,9 @@ export class BrowserCanvasRenderer {
   }
 
   hasNext(): boolean {
-    const { presentation } = this.props;
     const { slideIndex, buildIndex } = this.state;
-
-    const currentSlide = presentation.slides[slideIndex];
-    if (currentSlide === undefined) {
-      return false;
-    }
-
-    const nextAnimation = currentSlide.animations[buildIndex];
-    if (nextAnimation !== undefined) {
-      return true;
-    } else if (slideIndex + 1 < presentation.slides.length) {
-      return true;
-    }
-
-    return false;
+    const isOnSlide = this.props.presentation.slides[slideIndex] !== undefined;
+    return isOnSlide && this.getNextSlideBuild(slideIndex, buildIndex).slideIndex !== null;
   }
 
   hasPrevious(): boolean {

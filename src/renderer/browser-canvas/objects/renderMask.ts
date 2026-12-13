@@ -5,6 +5,7 @@ import { Size } from "../../../types/Size";
 import { getHexStringForColor } from "../../../utils/color/getHexStringForColor";
 import { getBoundingBox } from "../../../utils/layout/getBoundingBox";
 import { BrowserCanvasObjectRenderer } from "../types/BrowserCanvasObjectRenderer";
+import { drawObjectsWithOpacity } from "../utils/drawObjectsWithOpacity";
 
 export const renderMask: BrowserCanvasObjectRenderer<Mask> = ({
   ctx,
@@ -31,9 +32,7 @@ export const renderMask: BrowserCanvasObjectRenderer<Mask> = ({
 
   ctx.context.clip();
 
-  for (const child of mask.objects) {
-    renderObject(child, opacity * mask.opacity);
-  }
+  drawObjectsWithOpacity(mask.objects, opacity * mask.opacity, ctx, renderObject);
 
   ctx.context.restore();
 };

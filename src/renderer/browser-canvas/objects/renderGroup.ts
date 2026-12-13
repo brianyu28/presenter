@@ -4,6 +4,7 @@ import { Size } from "../../../types/Size";
 import { getHexStringForColor } from "../../../utils/color/getHexStringForColor";
 import { getBoundingBox } from "../../../utils/layout/getBoundingBox";
 import { BrowserCanvasObjectRenderer } from "../types/BrowserCanvasObjectRenderer";
+import { drawObjectsWithOpacity } from "../utils/drawObjectsWithOpacity";
 
 export const renderGroup: BrowserCanvasObjectRenderer<Group> = ({
   ctx,
@@ -53,9 +54,7 @@ export const renderGroup: BrowserCanvasObjectRenderer<Group> = ({
   );
   ctx.context.translate(-skewOriginX, -skewOriginY);
 
-  for (const child of group.objects) {
-    renderObject(child, opacity * group.opacity);
-  }
+  drawObjectsWithOpacity(group.objects, opacity * group.opacity, ctx, renderObject);
 
   // If there's a preview color, render it to help with debugging group size/position
   if (group.previewColor !== null) {

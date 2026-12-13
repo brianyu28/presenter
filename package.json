@@ -30,7 +30,7 @@
     "./dist/"
   ],
   "scripts": {
-    "build": "vite build",
+    "build": "tsc --noEmit && vite build",
     "bump-version": "sh scripts/bump-version.sh",
     "watch": "vite build --watch",
     "prettier": "prettier . --write --ignore-unknown",
@@ -96,7 +96,7 @@
   },
   "lint-staged": {
     "**/*": [
-      "prettier --ignore-unknown",
+      "prettier --write --ignore-unknown",
       "eslint",
       "jest --findRelatedTests --passWithNoTests"
     ]
