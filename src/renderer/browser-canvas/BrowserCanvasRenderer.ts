@@ -1,16 +1,16 @@
 import { shouldRestoreNavigatorAfterHotReload } from "../../navigator/navigatorHotReload";
 import { NavigatorApi, openNavigator } from "../../navigator/openNavigator";
 import { Presentation } from "../../types/Presentation";
+import { Size } from "../../types/Size";
 import { SlideObject } from "../../types/SlideObject";
 import { getSlideAnimationDuration } from "../../utils/animate/getSlideAnimationDuration";
-import { getRgbStringForColor } from "../../utils/color/getRgbStringForColor";
 import { waitAtMost } from "../../utils/core/waitAtMost";
 import { createPresentationContainer } from "../../utils/presentation/createPresentationContainer";
-import { getImagePathUrlById } from "../../utils/presentation/getImagePathUrlById";
+import { getImageUrlById } from "../../utils/presentation/getImageUrlById";
 import { getObjectState } from "../../utils/presentation/getObjectState";
-import { getSvgImageUrlById } from "../../utils/presentation/getSvgImageUrlById";
 import { isFullBodyPresentation } from "../../utils/presentation/isFullBodyPresentation";
 import { setupKeyEventListeners } from "../../utils/presentation/setupKeyEventListeners";
+import { warnAboutPresentation } from "../../utils/presentation/warnAboutPresentation";
 import { loadPresentationState } from "../../utils/storage/loadPresentationState";
 import { storePresentationState } from "../../utils/storage/storePresentationState";
 import { BrowserCanvasRendererProps } from "./types/BrowserCanvasRendererProps";
@@ -18,7 +18,7 @@ import {
   BrowserCanvasRendererState,
   createBrowserCanvasRendererState,
 } from "./types/BrowserCanvasRendererState";
-import { CanvasContextType, UnifiedCanvasContext } from "./types/UnifiedCanvasContext";
+import { CanvasContextType } from "./types/UnifiedCanvasContext";
 import {
   createAccessibleDescriptionElement,
   getAccessibleDescription,
@@ -27,10 +27,12 @@ import {
 import { createCanvasElement } from "./utils/createCanvasElement";
 import { createPath2D } from "./utils/createPath2D";
 import { DEFAULT_OBJECT_RENDERERS } from "./utils/defaultObjectRenderers";
+import { drawSlide } from "./utils/drawSlide";
 import { createExtrasElement } from "./utils/extras/createExtrasElement";
 import { mountWebExtra } from "./utils/extras/mountWebExtra";
 import { loadPresentationFonts } from "./utils/loadPresentationFonts";
 import { loadPresentationImages } from "./utils/loadPresentationImages";
+import { RenderObjectError } from "./utils/RenderObjectError";
 import { resetCanvas } from "./utils/resetCanvas";
 import { mountVariableControls } from "./utils/variables/mountVariableControls";
 
@@ -75,6 +77,7 @@ export class BrowserCanvasRenderer {
     const { signal } = this.abortController;
 
     this.hideCursor();
+    warnAboutPresentation(presentation);
 
     const accessibleDescriptionElement = createAccessibleDescriptionElement(presentation.title);
     const canvas = createCanvasElement(presentation.size);
@@ -83,14 +86,10 @@ export class BrowserCanvasRenderer {
     extrasContainer.style.transform = `scale(${scale})`;
 
     const [imageById] = await Promise.all([
-      loadPresentationImages(
-        {
-          ...getImagePathUrlById(presentation),
-          ...presentation.resources.images,
-          ...getSvgImageUrlById(presentation),
-        },
-        { timeout: IMAGE_LOAD_TIMEOUT, onLateImage: () => this.refresh() },
-      ),
+      loadPresentationImages(getImageUrlById(presentation), {
+        timeout: IMAGE_LOAD_TIMEOUT,
+        onLateImage: () => this.refresh(),
+      }),
       waitAtMost(
         loadPresentationFonts(presentation).catch((error) =>
           console.warn("Could not load fonts before starting:", error),
@@ -137,6 +136,7 @@ export class BrowserCanvasRenderer {
         onRenderSlide: renderSlideFromShortcut,
         onNext: (skipIntermediateBuilds) => this.next(skipIntermediateBuilds),
         onPrevious: (skipIntermediateBuilds) => this.previous(skipIntermediateBuilds),
+        onResizePreview: () => this.updateNavigatorPreviews(),
         forceRefresh,
       });
       this.updateNavigator();
@@ -311,100 +311,60 @@ export class BrowserCanvasRenderer {
     buildIndex: number = 0,
     buildTime: number | null = null,
     scale: number = 1,
+    /** Canvas pixels per slide pixel, e.g. 0.5 to draw at half the presentation's size */
+    resolution: number = 1,
   ): void {
     const { objectRenderers, presentation } = this.props;
-    const { imageById } = this.state;
-    const { failedObjects } = this;
+    const { size } = presentation;
+    const canvasSize = Size({
+      width: Math.round(size.width * resolution),
+      height: Math.round(size.height * resolution),
+    });
 
-    const ctx = canvas.getContext("2d");
-    if (ctx === null) {
+    const context = canvas.getContext("2d");
+    if (context === null) {
       return;
     }
-
-    const context: UnifiedCanvasContext = {
-      type: CanvasContextType.Browser,
-      context: ctx,
-    };
 
     const slide = presentation.slides[slideIndex];
     if (slide === undefined) {
-      resetCanvas(canvas, presentation.size);
+      resetCanvas(canvas, canvasSize);
       return;
     }
 
-    const objectState = getObjectState({
-      slide,
-      buildIndex,
-      buildTime,
-    });
-
     // Objects that can't be rendered, which are left out rather than losing the rest of the slide
     const skippedObjects = new Set<SlideObject>();
-    let didFail = false;
+    let isDrawn = false;
 
-    function renderObject(
-      object: SlideObject,
-      opacity: number,
-      targetContext: UnifiedCanvasContext = context,
-    ) {
-      const objectRenderer = objectRenderers[object.objectType];
-      const currentObject = objectState.get(object);
-      if (objectRenderer === undefined || currentObject === undefined) {
-        return;
-      }
-      if (didFail || skippedObjects.has(object)) {
-        return;
-      }
+    // An object that fails leaves the slide incomplete, so start over without it
+    while (!isDrawn) {
+      resetCanvas(canvas, canvasSize);
       try {
-        objectRenderer({
-          ctx: targetContext,
-          originalObject: object,
-          imageById,
-          object: currentObject,
-          opacity,
-          renderScale: scale,
-          renderObject: (childObject, childOpacity, childContext = targetContext) =>
-            renderObject(childObject, childOpacity, childContext),
-          getCurrentObject: <TObject extends SlideObject>(object: TObject) =>
-            objectState.get(object) as TObject | undefined,
+        drawSlide({
+          ctx: { type: CanvasContextType.Browser, context },
+          presentation,
+          slide,
+          buildIndex,
+          buildTime,
           createPath2D,
-          slideSize: presentation.size,
+          imageById: this.state.imageById,
+          objectRenderers,
+          resolution,
+          scale,
+          skippedObjects,
         });
+        isDrawn = true;
       } catch (error) {
-        // An earlier failure could have caused this one
-        if (didFail) {
-          return;
+        if (!(error instanceof RenderObjectError)) {
+          throw error;
         }
-        didFail = true;
-        skippedObjects.add(object);
-        if (!failedObjects.has(object)) {
-          failedObjects.add(object);
-          console.error(`Error rendering ${object.objectType}:`, currentObject, error);
+        skippedObjects.add(error.object);
+        if (!this.failedObjects.has(error.object)) {
+          this.failedObjects.add(error.object);
+          console.error(error.message, error.object, error.cause);
         }
       }
     }
-
-    // An object that fails can leave the canvas transformed or clipped, so start over without it
-    do {
-      didFail = false;
-      resetCanvas(canvas, presentation.size);
-
-      // Render background color.
-      ctx.fillStyle = getRgbStringForColor(presentation.backgroundColor);
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
-
-      if (scale !== 1) {
-        ctx.translate((canvas.width * (1 - scale)) / 2, (canvas.height * (1 - scale)) / 2);
-        ctx.scale(scale, scale);
-      }
-
-      // Render all objects in the slide.
-      for (const object of slide.objects) {
-        renderObject(object, 1.0);
-      }
-    } while (didFail);
-
-    ctx.resetTransform();
   }
 
   updateNavigator(): void {
@@ -420,6 +380,17 @@ export class BrowserCanvasRenderer {
     const { slideIndex, buildIndex } = this.state;
     const next = this.getNextSlideBuild(slideIndex, buildIndex);
     navigator.update(slideIndex, buildIndex, next.slideIndex, next.buildIndex);
+    this.updateNavigatorPreviews();
+  }
+
+  private updateNavigatorPreviews(): void {
+    const { navigator } = this;
+    if (navigator === null) {
+      return;
+    }
+
+    const { slideIndex, buildIndex } = this.state;
+    const next = this.getNextSlideBuild(slideIndex, buildIndex);
     this.renderPreview(navigator.currentCanvas, slideIndex, buildIndex);
     if (next.slideIndex === null) {
       this.renderEndCanvas(navigator.nextCanvas);
@@ -433,7 +404,16 @@ export class BrowserCanvasRenderer {
    * window, so this renders to a canvas in the presentation's window and then copies the result.
    */
   private renderPreview(canvas: HTMLCanvasElement, slideIndex: number, buildIndex: number): void {
-    this.renderCanvas(this.previewCanvas, slideIndex, buildIndex);
+    // A hidden preview, or one that hasn't been laid out yet, is drawn once it has a size
+    const { clientWidth, ownerDocument } = canvas;
+    if (clientWidth === 0) {
+      return;
+    }
+
+    // Draw at the size that the preview is shown
+    const pixelWidth = clientWidth * (ownerDocument.defaultView?.devicePixelRatio ?? 1);
+    const resolution = Math.min(1, pixelWidth / this.props.presentation.size.width);
+    this.renderCanvas(this.previewCanvas, slideIndex, buildIndex, null, 1, resolution);
     canvas.width = this.previewCanvas.width;
     canvas.height = this.previewCanvas.height;
     canvas.getContext("2d")?.drawImage(this.previewCanvas, 0, 0);

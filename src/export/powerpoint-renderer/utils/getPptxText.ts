@@ -1,15 +1,20 @@
-import pptxgen from "pptxgenjs";
+import type pptxgen from "pptxgenjs";
 
+import { Alignment } from "../../../types/Alignment";
 import { FontStyle } from "../../../types/FontStyle";
 import { FontWeight } from "../../../types/FontWeight";
 import { TextStyle } from "../../../types/TextStyle";
 import { TextUnit } from "../../../types/TextUnit";
 import { getTextScriptVariant } from "../../../utils/objects/text/getTextScriptVariant";
 import { getPptxFillColor } from "./getPptxFillColor";
+import { getPptxFontFace } from "./getPptxFontFace";
 import { getPptxFontSizeFromPixels } from "./getUnitsFromPixels";
 
 interface Args {
+  readonly alignment: Alignment;
   readonly length: number | null;
+  /** Distance between lines as a multiple of the font's line height, or null for the default */
+  readonly lineSpacing: number | null;
   readonly opacity: number;
   readonly pixelsPerInch: number;
   readonly scale: number;
@@ -18,7 +23,9 @@ interface Args {
 }
 
 export function getPptxText({
+  alignment,
   length,
+  lineSpacing,
   opacity,
   pixelsPerInch,
   scale,
@@ -28,46 +35,40 @@ export function getPptxText({
   const textProps: pptxgen.TextProps[] = [];
   let consumedLength = 0;
 
-  for (const line of textUnits) {
-    if (textProps.length > 0) {
-      textProps.push({ text: "\n" });
-    }
+  textUnits.forEach((line, lineIndex) => {
+    // Include an empty unit for empty lines, so that they still take up space
+    const lineUnits = line.length === 0 ? [{ text: "" }] : line;
 
-    for (const textUnit of line) {
-      if (length !== null && consumedLength >= length) {
-        break;
-      }
-
-      const { text: unitText, ...unitStyle } = textUnit;
-
-      let truncatedUnitText: string | undefined;
-      if (length !== null && consumedLength + unitText.length > length) {
-        const remainingLength = length - consumedLength;
-        truncatedUnitText = unitText.slice(0, remainingLength);
-      }
-
-      const targetUnitText = truncatedUnitText ?? unitText;
-      consumedLength += targetUnitText.length;
+    lineUnits.forEach(({ text, ...unitStyle }, unitIndex) => {
+      const targetText =
+        length === null ? text : text.slice(0, Math.max(0, length - consumedLength));
+      consumedLength += text.length;
 
       const combinedStyle: TextStyle = { ...style, ...unitStyle };
-      const scriptVariant = getTextScriptVariant(combinedStyle);
-      const letterSpacing = ((combinedStyle.letterSpacing ?? 1) - 1) * scriptVariant.fontSize;
+      const { fontSize, isSubscript, isSuperscript } = getTextScriptVariant(combinedStyle);
+      const letterSpacing = ((combinedStyle.letterSpacing ?? 1) - 1) * fontSize;
+
       textProps.push({
-        text: targetUnitText,
+        text: targetText,
         options: {
-          bold: combinedStyle.fontWeight >= FontWeight.BOLD,
-          charSpacing: scale * getPptxFontSizeFromPixels(letterSpacing, pixelsPerInch),
-          fontFace: combinedStyle.fontFamily,
-          fontSize: scale * getPptxFontSizeFromPixels(scriptVariant.fontSize, pixelsPerInch),
           ...getPptxFillColor(combinedStyle.color, opacity),
+          ...(lineSpacing === null ? {} : { lineSpacingMultiple: lineSpacing }),
+          align: alignment,
+          bold: combinedStyle.fontWeight >= FontWeight.BOLD,
+          breakLine: unitIndex === lineUnits.length - 1 && lineIndex < textUnits.length - 1,
+          charSpacing: scale * getPptxFontSizeFromPixels(letterSpacing, pixelsPerInch),
+          fontFace: getPptxFontFace(combinedStyle.fontFamily),
+          // PowerPoint makes subscripts and superscripts smaller itself
+          fontSize: scale * getPptxFontSizeFromPixels(combinedStyle.fontSize, pixelsPerInch),
           italic:
             combinedStyle.fontStyle === FontStyle.ITALIC ||
             combinedStyle.fontStyle === FontStyle.OBLIQUE,
-          subscript: scriptVariant.isSubscript,
-          superscript: scriptVariant.isSuperscript,
+          subscript: isSubscript,
+          superscript: isSuperscript,
         },
       });
-    }
-  }
+    });
+  });
+
   return textProps;
 }

@@ -4,14 +4,20 @@ import dts from "vite-plugin-dts";
 export default defineConfig({
   build: {
     lib: {
-      entry: "src/index.ts",
-      name: "Presenter",
-      formats: ["es", "umd"],
-      fileName: (format) => `presenter.${format === "es" ? "mjs" : "js"}`,
+      entry: {
+        presenter: "src/index.ts",
+        export: "src/export/index.ts",
+        "export-browser": "src/export/browser.ts",
+        "3d": "src/3d/index.ts",
+      },
+      formats: ["es", "cjs"],
+      fileName: (format, entryName) => `${entryName}.${format === "es" ? "mjs" : "js"}`,
     },
-    outDir: "dist",
-    emptyOutDir: false,
-    sourcemap: true,
+    minify: false,
+    rollupOptions: {
+      // Other dependencies are small, so they're included in the build
+      external: ["fs", "fs/promises", "path", "pptxgenjs", "skia-canvas", /^three(\/|$)/],
+    },
   },
-  plugins: [dts()],
+  plugins: [dts({ entryRoot: "src", exclude: ["**/*.test.ts"] })],
 });

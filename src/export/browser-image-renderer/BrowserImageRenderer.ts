@@ -2,8 +2,10 @@ import { BrowserCanvasRenderer } from "../../renderer/browser-canvas/BrowserCanv
 import { createCanvasElement } from "../../renderer/browser-canvas/utils/createCanvasElement";
 import { loadPresentationImages } from "../../renderer/browser-canvas/utils/loadPresentationImages";
 import { Presentation } from "../../types/Presentation";
-import { getImagePathUrlById } from "../../utils/presentation/getImagePathUrlById";
-import { getSvgImageUrlById } from "../../utils/presentation/getSvgImageUrlById";
+import { isRawSvg } from "../../utils/image/isRawSvg";
+import { isUrl } from "../../utils/image/isUrl";
+import { getImageUrlById } from "../../utils/presentation/getImageUrlById";
+import { warnAboutPresentation } from "../../utils/presentation/warnAboutPresentation";
 import { getImageExportFrames, ImageExportFrame } from "../utils/getImageExportFrames";
 import {
   BrowserImageFormat,
@@ -39,15 +41,10 @@ export class BrowserImageRenderer {
     assertBrowserEnvironment();
 
     const { presentation } = this.props;
+    warnAboutPresentation(presentation);
+
     const imageById = await loadPresentationImages(
-      prefixImagePaths(
-        {
-          ...getImagePathUrlById(presentation),
-          ...presentation.resources.images,
-          ...getSvgImageUrlById(presentation),
-        },
-        this.props.resourcePathPrefix,
-      ),
+      prefixImagePaths(getImageUrlById(presentation), this.props.resourcePathPrefix),
     );
 
     if (this.props.waitForFonts) {
@@ -155,13 +152,7 @@ function prefixImagePaths(
 }
 
 function shouldPrefixImagePath(imagePath: string): boolean {
-  return (
-    !imagePath.includes("</svg>") &&
-    !imagePath.startsWith("/") &&
-    !imagePath.startsWith("data:") &&
-    !imagePath.startsWith("blob:") &&
-    !/^[a-z][a-z0-9+.-]*:\/\//i.test(imagePath)
-  );
+  return !isRawSvg(imagePath) && !isUrl(imagePath) && !imagePath.startsWith("/");
 }
 
 function joinUrlPath(prefix: string, imagePath: string): string {

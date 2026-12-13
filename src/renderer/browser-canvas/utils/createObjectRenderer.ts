@@ -1,0 +1,61 @@
+import { SlideObject } from "../../../types/SlideObject";
+import { warnOnce } from "../../../utils/core/warnOnce";
+import {
+  BrowserCanvasObjectRenderer,
+  BrowserCanvasObjectRendererArgs,
+} from "../types/BrowserCanvasObjectRenderer";
+import { UnifiedCanvasContext } from "../types/UnifiedCanvasContext";
+import { RenderObjectError } from "./RenderObjectError";
+
+type SharedRendererArgs = Pick<
+  BrowserCanvasObjectRendererArgs<SlideObject>,
+  "createPath2D" | "getCurrentObject" | "imageById" | "renderScale" | "slideSize"
+>;
+
+export interface ObjectRendererOptions extends SharedRendererArgs {
+  readonly objectRenderers: Record<string, BrowserCanvasObjectRenderer<any>>;
+
+  /** Objects to leave out, such as those that have already failed to render */
+  readonly skippedObjects?: ReadonlySet<SlideObject>;
+}
+
+/** Returns a function that draws an object, along with any objects it contains, to a canvas. */
+export function createObjectRenderer({
+  objectRenderers,
+  skippedObjects,
+  ...sharedArgs
+}: ObjectRendererOptions) {
+  return function renderObject(
+    originalObject: SlideObject,
+    opacity: number,
+    ctx: UnifiedCanvasContext,
+  ): void {
+    const object = sharedArgs.getCurrentObject(originalObject);
+    if (object === undefined || skippedObjects?.has(originalObject)) {
+      return;
+    }
+
+    const objectRenderer = objectRenderers[originalObject.objectType];
+    if (objectRenderer === undefined) {
+      warnOnce(`No renderer for objects of type "${originalObject.objectType}"`);
+      return;
+    }
+
+    try {
+      objectRenderer({
+        ...sharedArgs,
+        ctx,
+        object,
+        opacity,
+        originalObject,
+        renderObject: (child, childOpacity, childContext = ctx) =>
+          renderObject(child, childOpacity, childContext),
+      });
+    } catch (error) {
+      // Report the innermost object that failed, rather than the groups that contain it
+      throw error instanceof RenderObjectError
+        ? error
+        : new RenderObjectError(originalObject, error);
+    }
+  };
+}

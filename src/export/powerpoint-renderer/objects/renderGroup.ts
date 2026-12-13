@@ -1,41 +1,43 @@
 import { Group } from "../../../objects/Group";
 import { Position } from "../../../types/Position";
 import { Size } from "../../../types/Size";
-import { ObjectTransform } from "../types/ObjectTransform";
 import { PowerPointObjectRenderer } from "../types/PowerPointObjectRenderer";
 import { getTransformedBoundingBox } from "../utils/getTransformedBoundingBox";
 
 export const renderGroup: PowerPointObjectRenderer<Group> = ({
   object: group,
+  originalObject,
   opacity,
-  transform,
+  renderAsImage,
   renderObject,
+  transform,
 }) => {
   const targetOpacity = opacity * group.opacity;
   if (targetOpacity === 0) {
     return;
   }
 
-  const boundingBox = getTransformedBoundingBox(
+  // Objects in PowerPoint can only be moved and resized as a group
+  const { rotation, scaleX, scaleY, skewX, skewY } = group;
+  const scale = group.scale * scaleX;
+  if (rotation !== 0 || skewX !== 0 || skewY !== 0 || scaleX !== scaleY || scale < 0) {
+    renderAsImage(originalObject, transform, opacity);
+    return;
+  }
+
+  const { origin } = getTransformedBoundingBox(
     Position({ x: group.x, y: group.y }),
     group.anchor,
-    Size({
-      width: group.width * group.scale,
-      height: group.height * group.scale,
-    }),
+    Size({ width: group.width * scale, height: group.height * scale }),
     transform,
   );
-
-  const updatedTransform: ObjectTransform = {
-    translateX: boundingBox.origin.x,
-    translateY: boundingBox.origin.y,
-    scale: group.scale * transform.scale,
-    rotation: group.rotation + transform.rotation,
+  const childTransform = {
+    translateX: origin.x,
+    translateY: origin.y,
+    scale: scale * transform.scale,
   };
 
   for (const child of group.objects) {
-    renderObject(child, updatedTransform, targetOpacity);
+    renderObject(child, childTransform, targetOpacity);
   }
-
-  return;
 };

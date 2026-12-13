@@ -1,4 +1,6 @@
 import { waitAtMost } from "../../../utils/core/waitAtMost";
+import { isRawSvg } from "../../../utils/image/isRawSvg";
+import { removeXmlDeclaration } from "../../../utils/image/removeXmlDeclaration";
 import { ImageType, UnifiedImage } from "../types/UnifiedImage";
 
 interface Options {
@@ -53,9 +55,9 @@ function loadImage(src: string): Promise<HTMLImageElement> {
     // Raw SVGs need to be converted to a URL
     let objectUrl: string | null = null;
     if (isRawSvg(src)) {
-      // Remove XML header tag, can cause parsing to fail and isn't necessary for SVG rendering
-      const sanitized = src.replace(/<\?xml[^?]*\?>\s*/g, "");
-      const svgBlob = new Blob([sanitized], { type: "image/svg+xml;charset=utf-8" });
+      const svgBlob = new Blob([removeXmlDeclaration(src)], {
+        type: "image/svg+xml;charset=utf-8",
+      });
       objectUrl = URL.createObjectURL(svgBlob);
     }
 
@@ -75,10 +77,6 @@ function loadImage(src: string): Promise<HTMLImageElement> {
     };
     img.src = objectUrl ?? src;
   });
-}
-
-function isRawSvg(src: string): boolean {
-  return src.includes("</svg>");
 }
 
 /** SVG images use their full source as an ID, which is too long to be useful in a message. */

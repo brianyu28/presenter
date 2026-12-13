@@ -1,56 +1,17 @@
-import * as fs from "fs";
 import * as readline from "readline";
 
-export function print(message: string, ...params: any[]): void {
-  console.log(message, ...params);
-}
-
+/** Asks a question, and throws an error if it's cancelled or there's no terminal to answer from. */
 export async function input(prompt: string): Promise<string> {
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
     const rl = readline.createInterface({
       input: process.stdin,
       output: process.stdout,
     });
 
+    rl.on("close", () => reject(new Error("Cancelled.")));
     rl.question(prompt, (response) => {
-      rl.close();
       resolve(response);
-    });
-  });
-}
-
-export async function createDirectory(directoryName: string): Promise<void> {
-  return new Promise((resolve, reject) => {
-    fs.mkdir(directoryName, (error) => {
-      if (error) {
-        if (error.code === "EEXIST") {
-          reject(new Error(`Directory '${directoryName}' already exists.`));
-        }
-        reject(error);
-      } else {
-        resolve();
-      }
-    });
-  });
-}
-
-export async function writeTemplateFile(
-  path: string,
-  template: string,
-  params: Partial<Record<string, string>>,
-): Promise<void> {
-  // Replace variables in template with params
-  Object.keys(params).forEach((key) => {
-    template = template.replace(new RegExp(`{{\\s*${key}\\s*}}`, "g"), params[key]);
-  });
-
-  return new Promise((resolve, reject) => {
-    fs.writeFile(path, template, (error) => {
-      if (error) {
-        reject(error);
-      } else {
-        resolve();
-      }
+      rl.close();
     });
   });
 }

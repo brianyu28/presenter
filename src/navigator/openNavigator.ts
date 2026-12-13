@@ -32,6 +32,8 @@ interface Args {
   readonly onRenderSlide: (slideIndex: number | null, buildIndex: number) => void;
   readonly onNext: (skipIntermediateBuilds?: boolean) => void;
   readonly onPrevious: (skipIntermediateBuilds?: boolean) => void;
+  /** Called when a preview's size changes, including when it's first shown */
+  readonly onResizePreview: () => void;
   // Rebuilds an already-open navigator instead of focusing and reusing it.
   readonly forceRefresh?: boolean;
 }
@@ -60,6 +62,7 @@ export function openNavigator({
   onRenderSlide,
   onNext,
   onPrevious,
+  onResizePreview,
   forceRefresh = false,
 }: Args): NavigatorApi | null {
   if (navigatorWindow !== null && !navigatorWindow.closed) {
@@ -90,6 +93,7 @@ export function openNavigator({
     presentation,
     onNavigateToSlide,
     onNext,
+    onResizePreview,
     navigatorInstance.isActive,
   );
   navigatorApi = elementApi;
@@ -167,6 +171,7 @@ export function createNavigatorElement(
   presentation: Presentation,
   onNavigateToSlide: (slideIndex: number) => void,
   onNext: () => void,
+  onResizePreview: () => void,
   isActive: () => boolean = () => true,
 ): NavigatorElementApi {
   const doc = navigatorWindow?.document ?? document;
@@ -222,8 +227,8 @@ export function createNavigatorElement(
   previewGrid.style.minWidth = "0";
   previewGrid.style.overflow = "hidden";
 
-  const currentPreview = createPreviewElement("Current", presentation);
-  const nextPreview = createPreviewElement("Next", presentation);
+  const currentPreview = createPreviewElement("Current", presentation, onResizePreview);
+  const nextPreview = createPreviewElement("Next", presentation, onResizePreview);
   const notesPanel = createNotesElement();
   const navigatorState = loadNavigatorStateForHotReload();
   nextPreview.container.style.cursor = "pointer";
@@ -435,7 +440,7 @@ function createSlideElement(slide: Slide, slideIndex: number): HTMLDivElement {
   return slideElement;
 }
 
-function createPreviewElement(title: string, presentation: Presentation) {
+function createPreviewElement(title: string, presentation: Presentation, onResize: () => void) {
   const doc = navigatorWindow?.document ?? document;
   const container = doc.createElement("div");
   container.style.display = "flex";
@@ -483,8 +488,13 @@ function createPreviewElement(title: string, presentation: Presentation) {
     const aspectRatio = presentation.size.width / presentation.size.height;
     const width = Math.min(frameWidth, frameHeight * aspectRatio);
     const height = width / aspectRatio;
-    canvas.style.width = `${width}px`;
+    const cssWidth = `${width}px`;
+    if (canvas.style.width === cssWidth) {
+      return;
+    }
+    canvas.style.width = cssWidth;
     canvas.style.height = `${height}px`;
+    onResize();
   }
 
   const ResizeObserverCtor = doc.defaultView?.ResizeObserver;

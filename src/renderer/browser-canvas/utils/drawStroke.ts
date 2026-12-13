@@ -1,8 +1,7 @@
 import { Color } from "../../../types/Color";
 import { getHexStringForColor } from "../../../utils/color/getHexStringForColor";
-import { assertNever } from "../../../utils/core/assertNever";
-import { CanvasContextType, UnifiedCanvasContext } from "../types/UnifiedCanvasContext";
-import { Path2DType, UnifiedPath2D } from "../types/UnifiedPath2D";
+import { UnifiedCanvasContext } from "../types/UnifiedCanvasContext";
+import { UnifiedPath2D } from "../types/UnifiedPath2D";
 
 interface Args {
   readonly color: Color;
@@ -12,7 +11,7 @@ interface Args {
   readonly isRounded?: boolean;
   readonly isRoundedLineJoin?: boolean;
   readonly opacity?: number | null;
-  readonly path: UnifiedPath2D | undefined;
+  readonly path: UnifiedPath2D;
   readonly pathLength?: number | null;
   readonly width: number;
 }
@@ -49,27 +48,5 @@ export function drawStroke({
   ctx.context.lineCap = isRounded ? "round" : "butt";
   ctx.context.lineJoin = isRoundedLineJoin ? "round" : "miter";
 
-  if (path === undefined) {
-    ctx.context.stroke();
-    return;
-  }
-
-  switch (ctx.type) {
-    case CanvasContextType.Browser:
-      if (path.type === Path2DType.Browser) {
-        ctx.context.stroke(path.path);
-      } else {
-        console.warn("Attempted to use Node Path2D in Browser Canvas context");
-      }
-      break;
-    case CanvasContextType.Node:
-      if (path.type === Path2DType.Node) {
-        ctx.context.stroke(path.path);
-      } else {
-        console.warn("Attempted to use Browser Path2D in Node Canvas context");
-      }
-      break;
-    default:
-      assertNever(ctx);
-  }
+  ctx.context.stroke(path.path);
 }

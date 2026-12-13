@@ -1,4 +1,4 @@
-import pptxgenjs from "pptxgenjs";
+import type pptxgenjs from "pptxgenjs";
 
 import { UnifiedCanvasContext } from "../../../renderer/browser-canvas/types/UnifiedCanvasContext";
 import { Size } from "../../../types/Size";
@@ -19,6 +19,16 @@ export interface PowerPointObjectRendererArgs<T extends SlideObject> {
   readonly transform: ObjectTransform;
 
   readonly renderObject: (
+    object: SlideObject,
+    transform: ObjectTransform,
+    overallOpacity: number,
+  ) => void;
+
+  /**
+   * Draws an object the same way as in the browser, and adds it to the slide as an image. Used for
+   * anything that PowerPoint doesn't have its own version of.
+   */
+  readonly renderAsImage: (
     object: SlideObject,
     transform: ObjectTransform,
     overallOpacity: number,

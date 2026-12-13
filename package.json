@@ -1,6 +1,6 @@
 {
   "name": "presenter",
-  "version": "0.10.2",
+  "version": "0.11.0",
   "description": "A JavaScript presentation library",
   "main": "dist/presenter.js",
   "types": "dist/index.d.ts",
@@ -30,7 +30,7 @@
     "./dist/"
   ],
   "scripts": {
-    "build": "vite build && vite build --config vite.config.export.ts && vite build --config vite.config.browser-export.ts && vite build --config vite.config.3d.ts",
+    "build": "vite build",
     "bump-version": "sh scripts/bump-version.sh",
     "watch": "vite build --watch",
     "prettier": "prettier . --write --ignore-unknown",
@@ -48,17 +48,19 @@
   "homepage": "https://github.com/brianyu28/presenter#readme",
   "license": "GPL-3.0-or-later",
   "sideEffects": false,
-  "dependencies": {
-    "d3-ease": "^3.0.1",
-    "flubber": "^0.4.2",
-    "pptxgenjs": "^4.0.1",
-    "skia-canvas": "^3.0.8",
-    "svg-path-properties": "^2.0.0"
-  },
+  "packageManager": "pnpm@11.9.0",
   "peerDependencies": {
+    "pptxgenjs": "^4.0.1",
+    "skia-canvas": "^4.0.2",
     "three": "^0.185.1"
   },
   "peerDependenciesMeta": {
+    "pptxgenjs": {
+      "optional": true
+    },
+    "skia-canvas": {
+      "optional": true
+    },
     "three": {
       "optional": true
     }
@@ -71,14 +73,20 @@
     "@types/node": "^25.5.2",
     "@types/three": "^0.185.0",
     "ajv": "^8.18.0",
+    "d3-ease": "^3.0.1",
     "eslint": "^9.35.0",
     "eslint-plugin-simple-import-sort": "^12.1.1",
+    "flubber": "^0.4.2",
     "globals": "^16.3.0",
     "husky": "^9.1.7",
     "jest": "^29.7.0",
     "jest-environment-jsdom": "^30.3.0",
     "jiti": "^2.6.1",
+    "lint-staged": "^17.7.0",
+    "pptxgenjs": "^4.0.1",
     "prettier": "^3.6.2",
+    "skia-canvas": "^4.0.2",
+    "svg-path-properties": "^2.0.0",
     "three": "^0.185.1",
     "ts-jest": "^29.4.9",
     "typescript": "^6.0.2",

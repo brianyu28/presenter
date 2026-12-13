@@ -1,15 +1,15 @@
 import { Line } from "../../../objects/Line";
-import { getLineBoundingBox } from "../../../utils/layout/getLineBoundingBox";
 import { PowerPointObjectRenderer } from "../types/PowerPointObjectRenderer";
-import { getPptxFillColor } from "../utils/getPptxFillColor";
-import { getInchesFromPixels, getPptxPixelsFromPixels } from "../utils/getUnitsFromPixels";
+import { getPptxLineOptions } from "../utils/getPptxLineOptions";
 
 export const renderLine: PowerPointObjectRenderer<Line> = ({
   powerpoint,
   slide,
   object: line,
+  originalObject,
   opacity,
   pixelsPerInch,
+  renderAsImage,
   transform,
 }) => {
   const targetOpacity = line.opacity * opacity;
@@ -17,23 +17,14 @@ export const renderLine: PowerPointObjectRenderer<Line> = ({
     return;
   }
 
-  const { origin, size } = getLineBoundingBox(
-    line.startX + transform.translateX,
-    line.startY + transform.translateY,
-    line.endX + transform.translateX + transform.scale * (line.endX - line.startX),
-    line.endY + transform.translateY + transform.scale * (line.endY - line.startY),
-  );
+  // PowerPoint can't draw part of a line
+  if (line.drawn !== 1) {
+    renderAsImage(originalObject, transform, opacity);
+    return;
+  }
 
-  slide.addShape(powerpoint.ShapeType.line, {
-    x: getInchesFromPixels(origin.x, pixelsPerInch),
-    y: getInchesFromPixels(origin.y, pixelsPerInch),
-    w: getInchesFromPixels(size.width, pixelsPerInch),
-    h: getInchesFromPixels(size.height, pixelsPerInch),
-    line: {
-      ...getPptxFillColor(line.color, targetOpacity),
-      width: transform.scale * getPptxPixelsFromPixels(line.width, pixelsPerInch),
-    },
-    flipH: line.startX > line.endX,
-    flipV: line.startY > line.endY,
-  });
+  slide.addShape(
+    powerpoint.ShapeType.line,
+    getPptxLineOptions({ line, opacity: targetOpacity, pixelsPerInch, transform }),
+  );
 };

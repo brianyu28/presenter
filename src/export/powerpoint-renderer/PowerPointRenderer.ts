@@ -1,37 +1,57 @@
-import pptxgen from "pptxgenjs";
+import { mkdir } from "fs/promises";
+import path from "path";
+import type pptxgen from "pptxgenjs";
 
-import {
-  CanvasContextType,
-  UnifiedCanvasContext,
-} from "../../renderer/browser-canvas/types/UnifiedCanvasContext";
+import { UnifiedCanvasContext } from "../../renderer/browser-canvas/types/UnifiedCanvasContext";
+import { createObjectRenderer } from "../../renderer/browser-canvas/utils/createObjectRenderer";
+import { DEFAULT_OBJECT_RENDERERS as DEFAULT_CANVAS_OBJECT_RENDERERS } from "../../renderer/browser-canvas/utils/defaultObjectRenderers";
+import { BoundingBox } from "../../types/BoundingBox";
 import { Presentation } from "../../types/Presentation";
+import { Size } from "../../types/Size";
 import { SlideObject } from "../../types/SlideObject";
-import { getImagePathUrlById } from "../../utils/presentation/getImagePathUrlById";
+import { getImageUrlById } from "../../utils/presentation/getImageUrlById";
 import { getObjectState } from "../../utils/presentation/getObjectState";
+import { warnAboutPresentation } from "../../utils/presentation/warnAboutPresentation";
 import { getKeySlideBuildIndices } from "../../utils/slide/getKeySlideBuildIndices";
+import { getSpeakerNotesForBuildRange } from "../../utils/slide/getSpeakerNotes";
 import { createCanvasElement } from "../utils/createCanvasElement";
+import { createPath2D } from "../utils/createPath2D";
+import { loadPowerPoint } from "../utils/exportPackages";
+import { getImagePath } from "../utils/getImagePath";
+import { getUnifiedContext } from "../utils/getUnifiedContext";
+import { loadPresentationImages } from "../utils/loadPresentationImages";
 import { DEFAULT_OBJECT_TRANSFORM, ObjectTransform } from "./types/ObjectTransform";
 import { PowerPointRendererProps } from "./types/PowerPointRendererProps";
 import {
   POWERPOINT_RENDERER_DEFAULT_STATE,
   PowerPointRendererState,
 } from "./types/PowerPointRendererState";
-import { DEFAULT_OBJECT_RENDERERS } from "./utils/defaultObjectRenderers";
-import { getImagePathById } from "./utils/getImagePathById";
+import { DEFAULT_OBJECT_RENDERERS, renderObjectAsImage } from "./utils/defaultObjectRenderers";
+import { getContentBounds } from "./utils/getContentBounds";
+import { getPptxBounds } from "./utils/getPptxBounds";
 import { getPptxFillColor } from "./utils/getPptxFillColor";
 import { getInchesFromPixels } from "./utils/getUnitsFromPixels";
+
+const LAYOUT_NAME = "PRESENTER";
+
+/** Resolution for finding where an object is drawn, as a fraction of the presentation's size */
+const PREVIEW_RESOLUTION = 1 / 8;
 
 export class PowerPointRenderer {
   props: PowerPointRendererProps;
   state: PowerPointRendererState;
 
   constructor(props: Partial<PowerPointRendererProps>) {
-    const { objectRenderers, ...rest } = props;
+    const { canvasObjectRenderers, objectRenderers, ...rest } = props;
     this.props = {
       presentation: Presentation(),
       objectRenderers: {
         ...DEFAULT_OBJECT_RENDERERS,
         ...objectRenderers,
+      },
+      canvasObjectRenderers: {
+        ...DEFAULT_CANVAS_OBJECT_RENDERERS,
+        ...canvasObjectRenderers,
       },
       pixelsPerInch: 384,
       resourcePathPrefix: "",
@@ -40,32 +60,32 @@ export class PowerPointRenderer {
     this.state = { ...POWERPOINT_RENDERER_DEFAULT_STATE };
   }
 
-  save(filename: string): void {
+  async save(filename: string): Promise<void> {
+    const powerpoint = await loadPowerPoint();
     const { presentation, pixelsPerInch, resourcePathPrefix } = this.props;
+    warnAboutPresentation(presentation);
+
     this.state = {
-      ...POWERPOINT_RENDERER_DEFAULT_STATE,
-      imagePathById: getImagePathById(
-        {
-          ...getImagePathUrlById(presentation),
-          ...presentation.resources.images,
-        },
-        resourcePathPrefix,
+      imageById: await loadPresentationImages(presentation, resourcePathPrefix),
+      imagePathById: Object.fromEntries(
+        Object.entries(getImageUrlById(presentation)).map(([id, source]) => [
+          id,
+          getImagePath(source, resourcePathPrefix),
+        ]),
       ),
     };
 
-    // Canvas used for temporary drawing and measurement, not for render output
+    // Canvas used for measuring text, not for render output
     const canvas = createCanvasElement(presentation.size);
-    const context: UnifiedCanvasContext = {
-      type: CanvasContextType.Node,
-      context: canvas.getContext("2d"),
-    };
+    const context = getUnifiedContext(canvas.getContext("2d"));
 
-    const powerpoint = new pptxgen();
+    powerpoint.title = presentation.title;
     powerpoint.defineLayout({
-      name: "CUSTOM",
+      name: LAYOUT_NAME,
       width: getInchesFromPixels(presentation.size.width, pixelsPerInch),
       height: getInchesFromPixels(presentation.size.height, pixelsPerInch),
     });
+    powerpoint.layout = LAYOUT_NAME;
 
     for (let slideIndex = 0; slideIndex < presentation.slides.length; slideIndex++) {
       const slide = presentation.slides[slideIndex];
@@ -79,7 +99,8 @@ export class PowerPointRenderer {
       }
     }
 
-    powerpoint.writeFile({ fileName: filename });
+    await mkdir(path.dirname(filename), { recursive: true });
+    await powerpoint.writeFile({ fileName: filename });
   }
 
   addSlide(
@@ -88,8 +109,8 @@ export class PowerPointRenderer {
     slideIndex: number,
     buildIndex: number,
   ): void {
-    const { objectRenderers, presentation, pixelsPerInch } = this.props;
-    const { imagePathById } = this.state;
+    const { canvasObjectRenderers, objectRenderers, presentation, pixelsPerInch } = this.props;
+    const { imageById, imagePathById } = this.state;
     const slide = presentation.slides[slideIndex];
     if (slide === undefined) {
       return;
@@ -104,12 +125,73 @@ export class PowerPointRenderer {
     const pptxSlide = powerpoint.addSlide();
     pptxSlide.background = getPptxFillColor(presentation.backgroundColor);
 
-    function renderObject(object: SlideObject, transform: ObjectTransform, opacity: number) {
-      const objectRenderer = objectRenderers[object.objectType];
-      const currentObject = objectState.get(object);
-      if (objectRenderer === undefined || currentObject === undefined) {
+    // Include the notes for any builds since the previous PowerPoint slide
+    const previousBuildIndex =
+      getKeySlideBuildIndices(slide)
+        .filter((keyBuildIndex) => keyBuildIndex < buildIndex)
+        .at(-1) ?? -1;
+    const notes = getSpeakerNotesForBuildRange(slide, previousBuildIndex + 1, buildIndex);
+    if (notes !== null) {
+      pptxSlide.addNotes(notes);
+    }
+
+    function drawToCanvas(
+      object: SlideObject,
+      transform: ObjectTransform,
+      opacity: number,
+      { origin, size }: BoundingBox,
+      resolution: number,
+    ) {
+      const canvas = createCanvasElement(
+        Size({
+          width: Math.ceil(size.width * resolution),
+          height: Math.ceil(size.height * resolution),
+        }),
+      );
+      const canvasContext = canvas.getContext("2d");
+      canvasContext.scale(resolution, resolution);
+      canvasContext.translate(transform.translateX - origin.x, transform.translateY - origin.y);
+      canvasContext.scale(transform.scale, transform.scale);
+
+      const drawObject = createObjectRenderer({
+        createPath2D,
+        // PowerPoint renderers can also draw objects of their own that aren't on the slide
+        getCurrentObject: <T extends SlideObject>(object: T) =>
+          (objectState.get(object) ?? object) as T,
+        imageById,
+        objectRenderers: canvasObjectRenderers,
+        renderScale: resolution,
+        slideSize: presentation.size,
+      });
+      drawObject(object, opacity, getUnifiedContext(canvasContext));
+      return canvas;
+    }
+
+    function renderAsImage(object: SlideObject, transform: ObjectTransform, opacity: number) {
+      // Draw the whole slide at a low resolution to find the object, and then draw just that part
+      const slideBounds = BoundingBox({ size: presentation.size });
+      const bounds = getContentBounds(
+        drawToCanvas(object, transform, opacity, slideBounds, PREVIEW_RESOLUTION),
+        PREVIEW_RESOLUTION,
+      );
+      if (bounds === null) {
         return;
       }
+
+      pptxSlide.addImage({
+        ...getPptxBounds(bounds, pixelsPerInch),
+        altText: object.description ?? object.objectType,
+        data: drawToCanvas(object, transform, opacity, bounds, 1).toDataURL("png"),
+      });
+    }
+
+    function renderObject(object: SlideObject, transform: ObjectTransform, opacity: number) {
+      const currentObject = objectState.get(object);
+      if (currentObject === undefined) {
+        return;
+      }
+
+      const objectRenderer = objectRenderers[object.objectType] ?? renderObjectAsImage;
       objectRenderer({
         ctx: context,
         imagePathById,
@@ -118,6 +200,7 @@ export class PowerPointRenderer {
         opacity,
         pixelsPerInch,
         powerpoint,
+        renderAsImage,
         renderObject,
         slide: pptxSlide,
         slideSize: presentation.size,

@@ -1,52 +1,45 @@
-import { readFile } from "fs";
-import path from "path";
-import { Image } from "skia-canvas";
-
 import { ImageType, UnifiedImage } from "../../renderer/browser-canvas/types/UnifiedImage";
+import { Presentation } from "../../types/Presentation";
+import { isRawSvg } from "../../utils/image/isRawSvg";
+import { removeXmlDeclaration } from "../../utils/image/removeXmlDeclaration";
+import { getImageUrlById } from "../../utils/presentation/getImageUrlById";
+import { getSkiaCanvas } from "./exportPackages";
+import { getImagePath } from "./getImagePath";
 
+/** Loads all of a presentation's images, from raw SVGs, files, or URLs. */
 export async function loadPresentationImages(
-  imagePathById: Record<string, string>,
-  pathPrefix: string,
+  presentation: Presentation,
+  resourcePathPrefix: string,
 ): Promise<Record<string, UnifiedImage>> {
-  if (Object.keys(imagePathById).length === 0) {
-    return {};
+  const entries = await Promise.all(
+    Object.entries(getImageUrlById(presentation)).map(async ([id, source]) => {
+      const image = await loadImageFromSource(source, resourcePathPrefix);
+      return [id, { type: ImageType.Node, image }] as const;
+    }),
+  );
+  return Object.fromEntries(entries);
+}
+
+async function loadImageFromSource(
+  source: string,
+  resourcePathPrefix: string,
+): Promise<HTMLImageElement> {
+  const { loadImage } = getSkiaCanvas();
+  if (isRawSvg(source)) {
+    const image = await loadImage(Buffer.from(removeXmlDeclaration(source)));
+    return image as unknown as HTMLImageElement;
   }
 
-  const imageById: Record<string, UnifiedImage> = {};
-
-  const loadImage = (src: string): Promise<Image> => {
-    const isSVG = src.includes("</svg>");
-    if (isSVG) {
-      return new Promise((resolve) => {
-        const sanitized = src.replace(/<\?xml[^?]*\?>\s*/g, "");
-        const img = new Image();
-        img.src = Buffer.from(sanitized);
-        resolve(img);
-      });
-    }
-
-    return new Promise((resolve, reject) => {
-      readFile(path.join(pathPrefix, src), (err, data) => {
-        if (err) {
-          reject(err);
-          return;
-        }
-        const img = new Image();
-        img.src = data;
-        resolve(img);
-      });
-    });
-  };
-
-  const loadPromises = Object.entries(imagePathById).map(async ([id, path]) => {
-    const img = await loadImage(path);
-    imageById[id] = {
-      type: ImageType.Node,
-      image: img,
-    };
-  });
-
-  await Promise.all(loadPromises);
-
-  return imageById;
+  const imagePath = getImagePath(source, resourcePathPrefix);
+  try {
+    // skia-canvas only supports some data URLs, but fetch supports all of them
+    const image = await loadImage(
+      imagePath.startsWith("data:")
+        ? Buffer.from(await (await fetch(imagePath)).arrayBuffer())
+        : imagePath,
+    );
+    return image as unknown as HTMLImageElement;
+  } catch (cause) {
+    throw new Error(`Could not load image: ${imagePath.slice(0, 200)}`, { cause });
+  }
 }

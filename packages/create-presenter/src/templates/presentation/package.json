@@ -2,6 +2,8 @@
   "name": "{{ projectName }}",
   "version": "0.1.0",
   "description": "A Presenter.js presentation",
+  "private": true,
+  "type": "module",
   "scripts": {
     "serve": "vite",
     "build": "tsc && vite build"
@@ -11,6 +13,6 @@
     "vite": "^7.3.1"
   },
   "dependencies": {
-    "presenter": "^0.10.2"
+    "presenter": "^0.11.0"
   }
 }

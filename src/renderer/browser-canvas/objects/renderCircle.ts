@@ -2,7 +2,6 @@ import { Circle } from "../../../objects/Circle";
 import { getCircleInsetFillPath } from "../../../utils/objects/circle/getCircleInsetFillPath";
 import { getCirclePath } from "../../../utils/objects/circle/getCirclePath";
 import { BrowserCanvasObjectRenderer } from "../types/BrowserCanvasObjectRenderer";
-import { clipToPath } from "../utils/clipToPath";
 import { drawStroke } from "../utils/drawStroke";
 import { fillPath } from "../utils/fillPath";
 
@@ -25,7 +24,7 @@ export const renderCircle: BrowserCanvasObjectRenderer<Circle> = ({
     const insetFillPath = getCircleInsetFillPath(circle, createPath2D);
     if (insetFillPath !== undefined) {
       ctx.context.save();
-      clipToPath(ctx, insetFillPath);
+      ctx.context.clip(insetFillPath.path);
       fillPath({ ctx, path, color: circle.fillColor, opacity: targetOpacity });
       ctx.context.restore();
     }

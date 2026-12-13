@@ -1,3 +1,4 @@
-import { getSizingFunctions } from "presenter";
+import { getSizingFunctions, Size } from "presenter";
 
-export const { position, scaleX, scaleY } = getSizingFunctions({ width: 3840, height: 2160 });
+export const size = Size({ width: 3840, height: 2160 });
+export const { position, scaleX, scaleY } = getSizingFunctions(size);

@@ -1,5 +1,3 @@
-import { type Image } from "skia-canvas";
-
 export const ImageType = {
   Browser: "browser",
   Node: "node",
@@ -14,7 +12,7 @@ export interface BrowserImage {
 
 export interface NodeImage {
   readonly type: typeof ImageType.Node;
-  readonly image: Image;
+  readonly image: HTMLImageElement;
 }
 
 /**

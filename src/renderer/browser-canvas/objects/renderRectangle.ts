@@ -2,7 +2,6 @@ import { Rectangle } from "../../../objects/Rectangle";
 import { getRectangleInsetFillPath } from "../../../utils/objects/rectangle/getRectangleInsetFillPath";
 import { getRectanglePath } from "../../../utils/objects/rectangle/getRectanglePath";
 import { BrowserCanvasObjectRenderer } from "../types/BrowserCanvasObjectRenderer";
-import { clipToPath } from "../utils/clipToPath";
 import { drawStroke } from "../utils/drawStroke";
 import { fillPath } from "../utils/fillPath";
 
@@ -24,7 +23,7 @@ export const renderRectangle: BrowserCanvasObjectRenderer<Rectangle> = ({
     const insetFillPath = getRectangleInsetFillPath(rectangle, createPath2D);
     if (insetFillPath !== undefined) {
       ctx.context.save();
-      clipToPath(ctx, insetFillPath);
+      ctx.context.clip(insetFillPath.path);
       fillPath({ ctx, path, color: rectangle.fillColor, opacity: targetOpacity });
       ctx.context.restore();
     }

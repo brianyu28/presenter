@@ -7,14 +7,12 @@
     "lib": ["es2022", "dom", "dom.iterable"],
     "module": "node16",
     "moduleResolution": "node16",
-    "noImplicitAny": true,
     "noUncheckedIndexedAccess": true,
     "outDir": "./dist/",
     "rootDir": "./src/",
     "skipLibCheck": true,
     "sourceMap": true,
-    "strictPropertyInitialization": true,
-    "strictNullChecks": true,
+    "strict": true,
     "target": "es6",
     "types": ["node", "jest"]
   },
@@ -24,9 +22,6 @@
     "./dist",
     "./eslint.config.mts",
     "./jest.config.js",
-    "./vite.config.3d.ts",
-    "./vite.config.browser-export.ts",
-    "./vite.config.ts",
-    "./vite.config.export.ts"
+    "./vite.config.ts"
   ]
 }

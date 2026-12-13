@@ -1,53 +1,52 @@
 import { Rectangle } from "../../../objects/Rectangle";
 import { Position } from "../../../types/Position";
 import { Size } from "../../../types/Size";
+import { clampCornerRadius } from "../../../utils/objects/rectangle/clampCornerRadius";
 import { PowerPointObjectRenderer } from "../types/PowerPointObjectRenderer";
+import { getPptxBounds } from "../utils/getPptxBounds";
 import { getPptxFillColor } from "../utils/getPptxFillColor";
+import { getPptxStroke } from "../utils/getPptxStroke";
 import { getTransformedBoundingBox } from "../utils/getTransformedBoundingBox";
-import { getInchesFromPixels, getPptxPixelsFromPixels } from "../utils/getUnitsFromPixels";
+import { getInchesFromPixels } from "../utils/getUnitsFromPixels";
 
 export const renderRectangle: PowerPointObjectRenderer<Rectangle> = ({
   powerpoint,
   slide,
   object: rectangle,
+  originalObject,
   opacity,
   pixelsPerInch,
+  renderAsImage,
   transform,
 }) => {
   const targetOpacity = rectangle.opacity * opacity;
-  if (rectangle.drawn === 0 || targetOpacity === 0) {
+  if (targetOpacity === 0) {
     return;
   }
 
-  const { origin, size } = getTransformedBoundingBox(
+  // PowerPoint can't draw part of an outline
+  if (rectangle.drawn > 0 && rectangle.drawn < 1) {
+    renderAsImage(originalObject, transform, opacity);
+    return;
+  }
+
+  const bounds = getTransformedBoundingBox(
     Position({ x: rectangle.x, y: rectangle.y }),
     rectangle.anchor,
     Size({ width: rectangle.width, height: rectangle.height }),
     transform,
   );
+  const cornerRadius = clampCornerRadius(rectangle.cornerRadius * transform.scale, bounds.size);
 
-  slide.addShape(
-    rectangle.cornerRadius > 0 ? powerpoint.ShapeType.roundRect : powerpoint.ShapeType.rect,
-    {
-      fill: getPptxFillColor(rectangle.fillColor, targetOpacity),
-      x: getInchesFromPixels(origin.x, pixelsPerInch),
-      y: getInchesFromPixels(origin.y, pixelsPerInch),
-      w: getInchesFromPixels(size.width, pixelsPerInch),
-      h: getInchesFromPixels(size.height, pixelsPerInch),
-      line:
-        rectangle.strokeWidth > 0
-          ? {
-              ...getPptxFillColor(rectangle.strokeColor, targetOpacity),
-              width: getPptxPixelsFromPixels(
-                rectangle.strokeWidth * transform.scale,
-                pixelsPerInch,
-              ),
-            }
-          : {},
-      rectRadius:
-        rectangle.cornerRadius > 0
-          ? (transform.scale * rectangle.cornerRadius) / rectangle.height
-          : 0,
-    },
-  );
+  slide.addShape(cornerRadius > 0 ? powerpoint.ShapeType.roundRect : powerpoint.ShapeType.rect, {
+    ...getPptxBounds(bounds, pixelsPerInch),
+    fill: getPptxFillColor(rectangle.fillColor, targetOpacity),
+    line: getPptxStroke(
+      rectangle.strokeColor,
+      targetOpacity,
+      rectangle.drawn * rectangle.strokeWidth * transform.scale,
+      pixelsPerInch,
+    ),
+    rectRadius: getInchesFromPixels(cornerRadius, pixelsPerInch),
+  });
 };

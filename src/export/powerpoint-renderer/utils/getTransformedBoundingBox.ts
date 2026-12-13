@@ -4,6 +4,7 @@ import { Position } from "../../../types/Position";
 import { Size } from "../../../types/Size";
 import { getBoundingBox } from "../../../utils/layout/getBoundingBox";
 import { ObjectTransform } from "../types/ObjectTransform";
+import { getTransformedPosition } from "./getTransformedPosition";
 
 export function getTransformedBoundingBox(
   position: Position,
@@ -12,14 +13,8 @@ export function getTransformedBoundingBox(
   transform: ObjectTransform,
 ): BoundingBox {
   return getBoundingBox(
-    {
-      x: position.x * transform.scale + transform.translateX,
-      y: position.y * transform.scale + transform.translateY,
-    },
+    getTransformedPosition(position, transform),
     anchor,
-    {
-      width: size.width * transform.scale,
-      height: size.height * transform.scale,
-    },
+    Size({ width: size.width * transform.scale, height: size.height * transform.scale }),
   );
 }

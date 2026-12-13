@@ -9,7 +9,7 @@ export default defineConfig({
       fileName: (format) => `index.${format === "es" ? "js" : "cjs"}`,
     },
     rollupOptions: {
-      external: ["presenter"],
+      external: [/^presenter(\/|$)/],
     },
   },
   plugins: [dts({ compilerOptions: { declarationMap: true } })],

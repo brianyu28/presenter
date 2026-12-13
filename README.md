@@ -42,6 +42,40 @@ export const TitleSlide = Slide({
 });
 ```
 
+## Exporting
+
+Presentations can be exported to images, PDF, PowerPoint, and speaker notes from a Node.js script. Exporting requires [skia-canvas](https://skia-canvas.org), which isn't installed by default:
+
+```bash
+npm install skia-canvas
+```
+
+PowerPoint exports also require [PptxGenJS](https://gitbrent.github.io/PptxGenJS/):
+
+```bash
+npm install skia-canvas pptxgenjs
+```
+
+```typescript
+import { PDFRenderer } from "presenter/export";
+import { presentation } from "./presentation";
+
+const renderer = new PDFRenderer({ presentation, resourcePathPrefix: "public" });
+await renderer.save("presentation.pdf");
+```
+
+## Development
+
+This repository uses [pnpm](https://pnpm.io):
+
+```bash
+pnpm install
+pnpm build
+pnpm test
+```
+
+To build `create-presenter`, run `pnpm --filter create-presenter build`.
+
 ## Notes
 
 This library is still in development and its API may change in the future.

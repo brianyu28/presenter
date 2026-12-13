@@ -1,21 +1,17 @@
-/** PowerPoint file assumes 96 pixels per inch. */
-const POWERPOINT_PIXELS_PER_INCH = 96;
-const POWERPOINT_FONT_SIZE_SCALE = 69;
+const POINTS_PER_INCH = 72;
 
-/**
- * Gets inches from pixels.
- */
+/** Slightly fewer points than an inch, so that text still fits if a font renders wider. */
+const FONT_POINTS_PER_INCH = 69;
+
 export function getInchesFromPixels(pixels: number, pixelsPerInch: number): number {
   return pixels / pixelsPerInch;
 }
 
-/**
- * Gets PowerPoint pixels from Presenter.js pixels.
- */
-export function getPptxPixelsFromPixels(pixels: number, pixelsPerInch: number): number {
-  return getInchesFromPixels(pixels, pixelsPerInch) * POWERPOINT_PIXELS_PER_INCH;
+/** Gets the width of a line, in points, from its width in pixels. */
+export function getPointsFromPixels(pixels: number, pixelsPerInch: number): number {
+  return getInchesFromPixels(pixels, pixelsPerInch) * POINTS_PER_INCH;
 }
 
 export function getPptxFontSizeFromPixels(pixels: number, pixelsPerInch: number): number {
-  return getInchesFromPixels(pixels, pixelsPerInch) * POWERPOINT_FONT_SIZE_SCALE;
+  return getInchesFromPixels(pixels, pixelsPerInch) * FONT_POINTS_PER_INCH;
 }

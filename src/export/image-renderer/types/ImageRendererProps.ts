@@ -21,6 +21,9 @@ export interface ImageRendererProps {
    */
   readonly framesPerSecond: number;
 
+  /** The number of images to render at the same time. Higher values are faster but use more memory. */
+  readonly concurrency: number;
+
   readonly getFilenameForImage: (imageIndex: number) => string;
   readonly imageFormat: "png" | "jpeg" | "webp" | "svg";
   /** How frequently to log progress frame. */

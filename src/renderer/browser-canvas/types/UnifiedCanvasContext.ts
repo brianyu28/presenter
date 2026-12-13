@@ -1,5 +1,3 @@
-import { type CanvasRenderingContext2D as SkiaCanvasRenderingContext2D } from "skia-canvas";
-
 export const CanvasContextType = {
   Browser: "browser",
   Node: "node",
@@ -12,9 +10,13 @@ export interface BrowserCanvasContext {
   readonly context: CanvasRenderingContext2D;
 }
 
+/**
+ * A context from `skia-canvas`, which follows the browser's API. Uses the browser's type so that
+ * only exports need `skia-canvas` to be installed.
+ */
 export interface NodeCanvasContext {
   readonly type: typeof CanvasContextType.Node;
-  readonly context: SkiaCanvasRenderingContext2D;
+  readonly context: CanvasRenderingContext2D & { fontVariant: string };
 }
 
 /**
