@@ -36,10 +36,22 @@ interface TimelineProps {
   readonly onMovePartToBuild: (partIndex: number, buildIndex: number | null) => void;
   readonly onChangeTiming: (partIndex: number, timing: Timing) => void;
   readonly onPlay: () => void;
+  readonly onChangeLayout: (layout: Partial<TimelineLayout>) => void;
   /** Shows the slide partway through the build, or as usual again if the time is null. */
   readonly onSeek: (time: number | null) => void;
 }
 
+export interface TimelineLayout {
+  readonly isVisible: boolean;
+  /** In pixels */
+  readonly height: number;
+}
+
+/** The smallest height that still shows something useful. Making it smaller hides it. */
+const MINIMUM_HEIGHT = 110;
+/** The most of the window that it can take up, which leaves room for the slide. */
+const MAXIMUM_PROPORTION = 0.7;
+const HEIGHT_STEP = 20;
 /** The shortest time that the timeline shows, so that short animations aren't stretched out. */
 const MINIMUM_SPAN = 1500;
 /** Times are rounded to this when they're dragged, in milliseconds. */
@@ -64,6 +76,29 @@ export class Timeline {
     this.rows,
     createElement("div", { className: "playhead-area" }, [this.playhead]),
   ]);
+  private readonly toggle = createElement("button", {
+    className: "toggle",
+    onclick: () => this.props.onChangeLayout({ isVisible: !this.layout.isVisible }),
+  });
+  private readonly summary = createElement("span", { className: "summary" });
+  private readonly resizer = createElement("div", {
+    className: "resizer",
+    role: "separator",
+    tabIndex: 0,
+    title: "Drag to resize",
+    ariaLabel: "Height of animations",
+    ariaOrientation: "horizontal",
+    onpointerdown: (event) => this.startResizing(event),
+    onkeydown: (event) => {
+      const direction = { ArrowUp: 1, ArrowDown: -1 }[event.key];
+      if (direction !== undefined) {
+        event.preventDefault();
+        event.stopPropagation();
+        this.finishResizing(this.layout.height + direction * HEIGHT_STEP);
+      }
+    },
+  });
+  private layout: TimelineLayout = { isVisible: true, height: 0 };
   private readonly empty = createElement("p", { className: "empty" });
   readonly element: HTMLElement;
 
@@ -74,7 +109,14 @@ export class Timeline {
 
   constructor(private readonly props: TimelineProps) {
     this.element = createElement("section", { className: "timeline", ariaLabel: "Animations" }, [
-      createElement("div", { className: "timeline-header" }, [this.builds, props.addBuildButton]),
+      this.resizer,
+      createElement("div", { className: "timeline-header" }, [
+        this.builds,
+        props.addBuildButton,
+        this.summary,
+        createElement("span", { className: "spacer" }),
+        this.toggle,
+      ]),
       createElement("div", { className: "timeline-header" }, [
         this.playButton,
         props.addPartButton,
@@ -91,6 +133,49 @@ export class Timeline {
     );
   }
 
+  setLayout(layout: TimelineLayout): void {
+    this.layout = layout;
+    this.element.classList.toggle("collapsed", !layout.isVisible);
+    this.element.style.height = layout.isVisible ? `${this.limitHeight(layout.height)}px` : "";
+    this.resizer.hidden = !layout.isVisible;
+    this.toggle.textContent = layout.isVisible ? "Hide" : "Show animations";
+    this.toggle.ariaExpanded = String(layout.isVisible);
+  }
+
+  private limitHeight(height: number): number {
+    return Math.max(MINIMUM_HEIGHT, Math.min(height, window.innerHeight * MAXIMUM_PROPORTION));
+  }
+
+  private startResizing(event: PointerEvent): void {
+    if (event.button !== 0) {
+      return;
+    }
+    event.preventDefault();
+    const { height } = this.element.getBoundingClientRect();
+    let newHeight = height;
+    const resize = (_: number, distance: number) => {
+      newHeight = height - distance;
+      this.element.style.height = `${this.limitHeight(newHeight)}px`;
+    };
+    this.follow(
+      event,
+      this.resizer,
+      resize,
+      (hasMoved) => hasMoved && this.finishResizing(newHeight),
+      () => this.setLayout(this.layout),
+    );
+  }
+
+  private finishResizing(height: number): void {
+    this.props.onChangeLayout(
+      height < MINIMUM_HEIGHT * 0.75
+        ? { isVisible: false }
+        : { height: Math.round(this.limitHeight(height)) },
+    );
+    // It may have been made smaller before it was hidden
+    this.setLayout(this.layout);
+  }
+
   update(
     builds: TimelineBuild[],
     buildIndex: number,
@@ -104,6 +189,8 @@ export class Timeline {
         this.createBuild(build, index, index === buildIndex),
       ),
     );
+    this.summary.textContent =
+      builds.length === 0 ? "No animations" : `Build ${buildIndex} of ${builds.length}`;
     if (buildIndex !== this.buildIndex) {
       this.buildIndex = buildIndex;
       this.builds.children[buildIndex]?.scrollIntoView({ block: "nearest", inline: "nearest" });
@@ -299,11 +386,11 @@ export class Timeline {
     this.follow(event, this.ruler, seek, stop, stop);
   }
 
-  /** Follows how far the pointer has moved from side to side, until it's let go. */
+  /** Follows how far the pointer has moved, until it's let go. */
   private follow(
-    { clientX, pointerId }: PointerEvent,
+    { clientX, clientY, pointerId }: PointerEvent,
     element: HTMLElement,
-    onMove: (distance: number) => void,
+    onMove: (x: number, y: number) => void,
     onFinish: (hasMoved: boolean) => void,
     onCancel: () => void,
   ): void {
@@ -314,9 +401,11 @@ export class Timeline {
     element.addEventListener(
       "pointermove",
       (event) => {
-        hasMoved ||= Math.abs(event.clientX - clientX) > DRAG_THRESHOLD;
+        const x = event.clientX - clientX;
+        const y = event.clientY - clientY;
+        hasMoved ||= Math.max(Math.abs(x), Math.abs(y)) > DRAG_THRESHOLD;
         if (hasMoved) {
-          onMove(event.clientX - clientX);
+          onMove(x, y);
         }
       },
       { signal },

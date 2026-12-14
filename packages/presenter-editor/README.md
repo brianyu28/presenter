@@ -51,11 +51,50 @@ The timeline below the slide has the slide's builds, and everything that happens
 - Drag a bar to delay an animation, or drag its right edge to change how long it takes. The sidebar has exact times, the easing, and whether whatever comes next waits for it to finish.
 - Drag builds, or parts of a build, to reorder them. Drag part of a build onto another build to move it there, or onto "+ Build" to give it a build of its own.
 - Press Space to play the current build, or drag along the ruler to step through it.
+- Drag the top edge of the timeline to resize it, or choose "Hide" to make room for the slide.
 - Press Delete to remove the build or the part of one that you last clicked on.
 
 While an animation that says what it changes is selected, the object's outline is purple, and moving or changing the object changes where the animation ends up. Choose "Change the slide itself" to change the object from the start instead. Changing an object that the current build doesn't animate also changes it from the start, with a note that offers to animate it.
 
 Objects that fade or draw in are hidden until they do, and are shown again if you remove the animation. Animations that the same code creates are one row, and move together. If a function creates a slide's builds, then only their timing can be changed here.
+
+### Asking for changes
+
+If you have [Claude Code](https://code.claude.com) installed, you can describe a change in the box below the slide. The editor runs your own copy of the `claude` command in the presentation's folder, so it uses the account that you've signed in to and counts toward its usage. The editor never sees how you sign in, and without Claude Code the box isn't there.
+
+- Claude Code is told which slide, build, and object you're looking at, and gets a picture of the slide.
+- The slide updates as files are saved. Afterwards, the editor goes to the first build that changed and plays it.
+- Each request is undone as one step. If you edit the presentation's files some other way while it's working, that's undone along with it.
+- Each message from below the slide starts a conversation, which opens in the sidebar. Reply there to continue it. Only one can make changes at a time, and they're forgotten when the editor's page closes.
+- The models and effort levels to choose from are whatever your version of Claude Code says it has.
+
+It can read and edit files in your presentation, and read your libraries, which it can only change while "Edit template" is on. It can't change Git's files, installed packages, or Vite's config. Your own Claude Code settings still apply, apart from MCP servers.
+
+It can also run commands in [Claude Code's sandbox](https://code.claude.com/docs/en/sandboxing), where they can't use the network or change files outside of the presentation. They let it check types, and render slides to look at them if the presentation has `skia-canvas`. You can turn this off in the settings. The sandbox needs macOS, or Linux with `bubblewrap` and `socat` installed. Anywhere else, Claude Code only reads and edits files.
+
+If you haven't installed the Presenter.js skill, the editor downloads the one that's published at presenter.js.org the first time that it's needed, and keeps it in `~/.cache/presenter-editor`.
+
+### Settings
+
+Choose "Settings" to change what keys send a message, whether builds play when you go to them, and which agent to use and how to run it. Claude Code is the only agent so far. Settings can be for every presentation, which are saved in `~/.config/presenter-editor/settings.json`, or only one, which are saved in its `presenter-editor.json` and used instead.
+
+```json
+{
+  "playBuilds": true,
+  "sendKey": "shift+enter",
+  "agent": "claude-code",
+  "agents": {
+    "claude-code": {
+      "configDirectory": "~/.claude-work",
+      "model": "opus",
+      "effort": "high",
+      "canRunCommands": false
+    }
+  }
+}
+```
+
+`configDirectory` is for using a different Claude Code profile, and does the same thing as `CLAUDE_CONFIG_DIR`. Conversations that have already started keep the profile that they started with.
 
 ### Templates
 
@@ -66,6 +105,7 @@ Anything that comes from a library outside of your presentation, like a title sl
 - `src/server` runs a presentation's own version of Vite with a plugin that traces its code. `SourceModules` wraps each function call so that when an object is created, the calls that led to it are known. `traceProperties` follows a property back through those calls, including any constants, spreads, and parameters, to find everywhere that it could be changed. `SourceEditor` makes the changes, and `SourceFiles` decides which files can be changed.
 - `src/runtime` runs in the presentation's page before its code does. It collects what the traced code reports, and how each object is drawn.
 - `ComponentCatalog` uses the presentation's own version of TypeScript to find components and their options. `SlideEditor` and `AnimationEditor` write the code for adding, removing, and reordering, which is formatted with the presentation's version of Prettier if the file was already formatted.
+- `AgentRunner` runs coding agents, and compares files from before and after so that their changes can be undone. Each agent only has to say how to run its command and what the JSON that it prints means, as in `claudeCode`, so that others can be added. `SkillStore` downloads the guide to Presenter.js for them.
 - `src/client` is the editor's page, which shows the presentation in a frame. `hitTesting` finds objects by drawing each one on its own, and `planEdit` works out which of the places that a property could be changed to use.
 
 After each edit, the editor checks that the object changed as expected once the presentation reloads, and undoes the edit if it didn't.

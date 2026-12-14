@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync, realpathSync } from "fs";
+import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "fs";
 import path from "path";
 
 import { parseSource } from "./ast";
@@ -12,6 +12,12 @@ interface Package {
 
 const SOURCE_FILE = /\.[cm]?[jt]sx?$/;
 const IGNORED_DIRECTORIES = new Set(["node_modules", "dist", "build"]);
+/** Files larger than this are videos and other things that aren't edited. */
+const MAX_FILE_SIZE = 5_000_000;
+
+export function isSourceFile(file: string): boolean {
+  return SOURCE_FILE.test(file);
+}
 
 /** Works out which files belong to a presentation, and which belong to libraries that it uses. */
 export class SourceFiles {
@@ -50,6 +56,35 @@ export class SourceFiles {
       (this.repository !== null &&
         findDirectoryWith(path.dirname(realFile), ".git") === this.repository)
     );
+  }
+
+  /** Returns where the presentation's libraries are, and whether their code can be changed. */
+  getLibraries(): { directory: string; isEditable: boolean }[] {
+    const directories = new Set<string>();
+    const addDependencies = (user: string) => {
+      for (const name of readPackage(user)?.dependencies ?? []) {
+        const link = findDirectoryWith(user, path.join("node_modules", name));
+        const directory = link && realpathSync(path.join(link, "node_modules", name));
+        const isEditable = directory && this.isEditable(path.join(directory, "package.json"));
+        if (directory && (name === "presenter" || isEditable) && !directories.has(directory)) {
+          directories.add(directory);
+          addDependencies(directory);
+        }
+      }
+    };
+    addDependencies(this.root);
+    return [...directories].map((directory) => ({
+      directory,
+      isEditable: this.isEditable(path.join(directory, "package.json")),
+    }));
+  }
+
+  /** Returns what's in all of the files in some directories, apart from very large ones. */
+  readAll(directories: string[]): Map<string, Buffer> {
+    const files = directories
+      .flatMap((directory) => findFiles(directory))
+      .filter((file) => statSync(file).size <= MAX_FILE_SIZE);
+    return new Map(files.map((file) => [file, readFileSync(file)]));
   }
 
   /** Returns the packages that use something from a library, including through other parts of it. */
@@ -117,10 +152,14 @@ function findPackages(directory: string): Package[] {
 }
 
 function findSourceFiles(directory: string): string[] {
+  return findFiles(directory).filter(isSourceFile);
+}
+
+function findFiles(directory: string): string[] {
   const files = readdirSync(directory, { withFileTypes: true })
-    .filter((entry) => entry.isFile() && SOURCE_FILE.test(entry.name))
+    .filter((entry) => entry.isFile())
     .map(({ name }) => path.join(directory, name));
-  return [...files, ...getSubdirectories(directory).flatMap(findSourceFiles)];
+  return [...files, ...getSubdirectories(directory).flatMap(findFiles)];
 }
 
 function getSubdirectories(directory: string): string[] {

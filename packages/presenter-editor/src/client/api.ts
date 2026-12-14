@@ -1,4 +1,7 @@
 import {
+  AGENT_PATH,
+  AgentEvent,
+  AgentRequest,
   Api,
   Change,
   EDITOR_PATH,
@@ -12,15 +15,19 @@ import {
 
 type Body<T extends keyof Api> = Parameters<Api[T]>[0];
 
-async function request<T extends keyof Api>(
-  method: T,
-  body: Parameters<Api[T]>[0],
-): Promise<Awaited<ReturnType<Api[T]>>> {
-  const response = await fetch(`${EDITOR_PATH}api/${method}`, {
+function post(path: string, body: unknown): Promise<Response> {
+  return fetch(`${EDITOR_PATH}${path}`, {
     method: "POST",
     headers: { [TOKEN_HEADER]: document.body.dataset["token"] ?? "" },
     body: JSON.stringify(body),
   });
+}
+
+async function request<T extends keyof Api>(
+  method: T,
+  body: Parameters<Api[T]>[0],
+): Promise<Awaited<ReturnType<Api[T]>>> {
+  const response = await post(`api/${method}`, body);
   const result = await response.json();
   if (!response.ok) {
     throw new Error(result.error);
@@ -54,6 +61,26 @@ export const api = {
   moveAnimation: (body: Body<"moveAnimation">) => request("moveAnimation", body),
   removeAnimation: (body: Body<"removeAnimation">) => request("removeAnimation", body),
   setAnimationOption: (body: Body<"setAnimationOption">) => request("setAnimationOption", body),
+
+  getSettings: () => request("getSettings", {}),
+  changeSettings: (body: Body<"changeSettings">) => request("changeSettings", body),
+
+  getAgents: () => request("getAgents", {}),
+  stopAgent: () => request("stopAgent", {}),
+  /** Runs an agent until it finishes, and reports what it does along the way. */
+  async runAgent(body: AgentRequest, onEvent: (event: AgentEvent) => void): Promise<void> {
+    const response = await post(AGENT_PATH, body);
+    if (!response.ok || response.body === null) {
+      throw new Error((await response.json()).error);
+    }
+    const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+    let text = "";
+    for (let part = await reader.read(); !part.done; part = await reader.read()) {
+      const lines = (text + part.value).split("\n");
+      text = lines.pop()!;
+      lines.forEach((line) => onEvent(JSON.parse(line)));
+    }
+  },
 
   async inspect(sites: SiteId[]): Promise<Map<SiteId, SiteInfo>> {
     const infos = await request("inspect", { sites });

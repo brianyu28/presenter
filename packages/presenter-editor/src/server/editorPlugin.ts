@@ -5,11 +5,13 @@ import path from "path";
 import { fileURLToPath } from "url";
 import type { Plugin } from "vite";
 
-import { Api, EDITOR_PATH, TOKEN_HEADER } from "../shared/protocol";
+import { AGENT_PATH, AgentRequest, Api, EDITOR_PATH, TOKEN_HEADER } from "../shared/protocol";
+import { AgentRunner } from "./agents/AgentRunner";
 import { AnimationEditor } from "./AnimationEditor";
 import { ComponentCatalog } from "./ComponentCatalog";
 import { EditorError } from "./EditorError";
 import { inspectSite } from "./inspectSite";
+import { SettingsStore } from "./SettingsStore";
 import { SlideCode } from "./SlideCode";
 import { SlideEditor } from "./SlideEditor";
 import { SourceEditor } from "./SourceEditor";
@@ -38,6 +40,8 @@ export function editorPlugin(root: string): Plugin {
   const slideCode = new SlideCode(modules, files, editor);
   const slideEditor = new SlideEditor(modules, files, slideCode, catalog);
   const animationEditor = new AnimationEditor(modules, slideCode, catalog);
+  const settings = new SettingsStore(files.root);
+  const agentRunner = new AgentRunner(files, editor, settings);
   const api: Api = {
     inspect: ({ sites }) => sites.map((site) => inspectSite(modules, files, site)),
     trace: ({ requests }) => requests.map((request) => traceProperties(modules, files, request)),
@@ -73,6 +77,15 @@ export function editorPlugin(root: string): Plugin {
     moveAnimation: (request) => animationEditor.moveAnimation(request),
     removeAnimation: (request) => animationEditor.removeAnimation(request),
     setAnimationOption: (request) => animationEditor.setAnimationOption(request),
+
+    getSettings: () => settings.getFiles(),
+    changeSettings: ({ changes, scope }) => settings.change(scope, changes),
+
+    getAgents: () => agentRunner.getAgents(),
+    stopAgent: () => {
+      agentRunner.stop();
+      return null;
+    },
   };
 
   return {
@@ -135,7 +148,11 @@ export function editorPlugin(root: string): Plugin {
             send(response, 403, "text/plain", "Not allowed");
             return;
           }
-          void handleApiRequest(api, name.slice("api/".length), request, response);
+          if (name === AGENT_PATH) {
+            void handleAgentRequest(agentRunner, request, response);
+          } else {
+            void handleApiRequest(api, name.slice("api/".length), request, response);
+          }
         } else {
           send(response, 404, "text/plain", "Not found");
         }
@@ -163,6 +180,46 @@ async function handleApiRequest(
     }
     const message = error instanceof Error ? error.message : String(error);
     send(response, 400, "application/json", JSON.stringify({ error: message }));
+  }
+}
+
+/** Responds with a line of JSON for each thing that an agent does, as it happens. */
+async function handleAgentRequest(
+  agentRunner: AgentRunner,
+  request: IncomingMessage,
+  response: ServerResponse,
+): Promise<void> {
+  try {
+    const agentRequest = JSON.parse(await readBody(request)) as AgentRequest;
+    // There's nobody to see what it does if the editor is closed
+    response.on("close", () => {
+      if (!response.writableEnded) {
+        agentRunner.stop();
+      }
+    });
+    await agentRunner.run(agentRequest, (event) => {
+      if (response.destroyed) {
+        return;
+      }
+      if (!response.headersSent) {
+        response.writeHead(200, {
+          "Content-Type": "application/x-ndjson; charset=utf-8",
+          "Cache-Control": "no-store",
+        });
+      }
+      response.write(`${JSON.stringify(event)}\n`);
+    });
+    response.end();
+  } catch (error) {
+    if (!(error instanceof EditorError)) {
+      console.error(error);
+    }
+    const message = error instanceof Error ? error.message : String(error);
+    if (response.headersSent) {
+      response.end();
+    } else {
+      send(response, 400, "application/json", JSON.stringify({ error: message }));
+    }
   }
 }
 

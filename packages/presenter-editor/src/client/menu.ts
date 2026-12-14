@@ -1,29 +1,20 @@
 import { Component } from "../shared/protocol";
 import { Child, createElement } from "./dom";
 
-/** Creates a button that opens a menu below it, whose contents are made each time that it opens. */
-export function createMenuButton(
-  label: string,
-  title: string,
-  createContents: (close: () => void) => Child[],
-): HTMLElement {
-  const menu = createElement("div", { className: "menu", popover: "auto" });
-  const button = createElement("button", { title }, [label]);
+/** Makes a button open a menu next to it, which is made or updated each time that it opens. */
+export function addMenu(button: HTMLButtonElement, menu: HTMLElement, onOpen: () => void): void {
+  menu.classList.add("menu");
+  menu.popover = "auto";
   button.popoverTargetElement = menu;
   menu.addEventListener("beforetoggle", (event) => {
     if (event.newState === "open") {
-      menu.replaceChildren(
-        ...createElement(
-          "div",
-          {},
-          createContents(() => menu.hidePopover()),
-        ).childNodes,
-      );
+      onOpen();
       const { bottom, left, top } = button.getBoundingClientRect();
       const isAbove = top > window.innerHeight / 2;
       menu.style.top = isAbove ? "auto" : `${bottom + 4}px`;
       menu.style.bottom = isAbove ? `${window.innerHeight - top + 4}px` : "auto";
       menu.style.left = `${left}px`;
+      menu.style.maxHeight = `${(isAbove ? top : window.innerHeight - bottom) - 12}px`;
     }
   });
   menu.addEventListener("toggle", (event) => {
@@ -32,9 +23,28 @@ export function createMenuButton(
       if (overflow > 0) {
         menu.style.left = `${menu.offsetLeft - overflow}px`;
       }
-      menu.querySelector("input")?.focus();
+      menu.querySelector<HTMLElement>("input:checked, input:not([type='radio'])")?.focus();
     }
   });
+}
+
+/** Creates a button that opens a menu, whose contents are made each time that it opens. */
+export function createMenuButton(
+  label: string,
+  title: string,
+  createContents: (close: () => void) => Child[],
+): HTMLElement {
+  const menu = createElement("div");
+  const button = createElement("button", { title }, [label]);
+  addMenu(button, menu, () =>
+    menu.replaceChildren(
+      ...createElement(
+        "div",
+        {},
+        createContents(() => menu.hidePopover()),
+      ).childNodes,
+    ),
+  );
   return createElement("span", { className: "menu-button" }, [button, menu]);
 }
 

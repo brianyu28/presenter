@@ -1,6 +1,10 @@
+import { SettingsChanges, SettingsFiles, SettingsScope } from "./settings";
+
 /** Where the editor's page, scripts, and API are served from. */
 export const EDITOR_PATH = "/__presenter-editor/";
 export const TOKEN_HEADER = "x-presenter-editor-token";
+/** Where to send an `AgentRequest` */
+export const AGENT_PATH = "api/runAgent";
 
 /** Identifies a call in a particular version of a source file. */
 export type SiteId = string;
@@ -240,6 +244,76 @@ export interface HistoryState {
   readonly note?: string;
 }
 
+/** An AI coding agent that's installed on this computer. */
+export interface AgentInfo {
+  readonly id: string;
+  readonly name: string;
+  /** Where it keeps its settings and sign-in unless another directory is chosen */
+  readonly defaultConfigDirectory: string;
+  /** What it says about itself, or null if it doesn't */
+  readonly details: AgentDetails | null;
+  /** Whether it can keep commands from affecting anything else on this computer */
+  readonly canSandboxCommands: boolean;
+  /** Why it can't be used, if it can't */
+  readonly problem: string | null;
+}
+
+export interface AgentDetails {
+  /** Who's signed in, if anyone is */
+  readonly account: string | null;
+  readonly models: AgentModel[];
+}
+
+export interface AgentModel {
+  readonly id: string;
+  readonly name: string;
+  readonly description: string;
+  readonly efforts: string[];
+  /** Whether this is an older model, or something else that most people won't choose */
+  readonly isMinor: boolean;
+}
+
+/** Identifies a conversation, along with where the agent saved it. */
+export interface AgentConversation {
+  readonly id: string;
+  readonly configDirectory: string;
+}
+
+export interface AgentRequest {
+  readonly agent: string;
+  readonly prompt: string;
+  readonly model: string;
+  readonly effort: string;
+  /** An earlier conversation to continue */
+  readonly conversation: AgentConversation | null;
+  /** Descriptions of what's on the screen, which say where the code for it is */
+  readonly view: {
+    readonly slide: string;
+    readonly build: string;
+    readonly selection: string | null;
+    /** Anything that's happened since the conversation's last turn */
+    readonly news: string[];
+  };
+  /** A picture of the slide, as a PNG in base 64 */
+  readonly image: string | null;
+  /** Whether libraries can be changed */
+  readonly canEditTemplates: boolean;
+}
+
+/** Something that happens while an agent works, which are sent as lines of JSON. */
+export type AgentEvent =
+  | { readonly type: "conversation"; readonly conversation: AgentConversation }
+  | { readonly type: "text"; readonly text: string }
+  | { readonly type: "activity"; readonly text: string }
+  /** Always the last event */
+  | {
+      readonly type: "finish";
+      readonly history: HistoryState;
+      /** The files that changed, relative to the project */
+      readonly files: string[];
+      readonly error: string | null;
+    };
+
 type Result<T> = T | Promise<T>;
 
 export interface Api {
@@ -318,6 +392,13 @@ export interface Api {
     text: string;
     imports: string[];
   }): Result<HistoryState>;
+
+  getSettings(request: Record<string, never>): SettingsFiles;
+  changeSettings(request: { scope: SettingsScope; changes: SettingsChanges }): SettingsFiles;
+
+  getAgents(request: Record<string, never>): Result<AgentInfo[]>;
+  /** Stops the agent that's running, which still finishes and keeps what it's changed. */
+  stopAgent(request: Record<string, never>): null;
 
   undo(request: Record<string, never>): HistoryState;
   redo(request: Record<string, never>): HistoryState;

@@ -4,6 +4,9 @@ import type { Anchor, BrowserCanvasRenderer, Presentation, Slide, SlideObject } 
 
 import type { Runtime, RuntimeHost } from "../runtime/runtime";
 import {
+  AgentEvent,
+  AgentInfo,
+  AgentRequest,
   AnimationPlace,
   BuildItem,
   Change,
@@ -20,6 +23,14 @@ import {
   SiteInfo,
 } from "../shared/protocol";
 import {
+  AgentSettings,
+  combineAgentSettings,
+  combineSettings,
+  SettingsChanges,
+  SettingsFiles,
+  SettingsScope,
+} from "../shared/settings";
+import {
   Animation,
   EASING_CHOICES,
   getAnimationName,
@@ -29,6 +40,8 @@ import {
   getSchedule,
 } from "./animations";
 import { api } from "./api";
+import { Composer } from "./Composer";
+import { Conversation, Conversations, Turn } from "./Conversations";
 import { Child, createElement, isTyping } from "./dom";
 import { Bounds, HitTester, isVisible, Point } from "./hitTesting";
 import { getGrowthInPlace, getHandles, getResize, GetValue, Handle } from "./handles";
@@ -58,6 +71,7 @@ import {
 } from "./planEdit";
 import { createPropertyInput } from "./propertyInput";
 import { getAvailableArea } from "./placement";
+import { SettingsDialog } from "./SettingsDialog";
 import { SlideList } from "./SlideList";
 import { Timeline, TimelineBuild, TimelinePart, Timing } from "./Timeline";
 import { areEqual, getValueCode, simplifyNumber } from "./values";
@@ -213,6 +227,15 @@ const MINOR_ANIMATION_KEYS = new Set(["isKey", "notes", "shortcut", "type"]);
 const MINOR_KEYS =
   /^(rotat|skew|scale|preview|drawn|lineSpacing|letterSpacing|length|font(Style|Weight|Variant))/;
 
+type AgentResult = Extract<AgentEvent, { type: "finish" }>;
+
+/** How long a reload can take to start after a file changes, in milliseconds */
+const RELOAD_DELAY = 500;
+const AGENT_IMAGE_WIDTH = 1280;
+const MAX_TITLE_LENGTH = 80;
+
+type PanelTab = "properties" | "conversations";
+
 class Editor implements RuntimeHost {
   private session: Session | null = null;
   private position = { slideIndex: 0, buildIndex: 0 };
@@ -242,6 +265,18 @@ class Editor implements RuntimeHost {
   /** Whether changes go to the slide itself, even if there's an animation that they could go to */
   private isChangingOriginal = false;
   private playFrame: number | null = null;
+  /** Whether an agent is changing the code, when nothing else should */
+  private isAgentRunning = false;
+  private agents: AgentInfo[] = [];
+  /** The last thing that an agent changed, as long as nothing else has changed since */
+  private undoableTurn: Turn | null = null;
+  private settingsFiles: SettingsFiles = {
+    global: { path: "", settings: {} },
+    project: { path: "", settings: {} },
+  };
+  private panelTab: PanelTab = "properties";
+  /** Why the presentation didn't load, if that's known */
+  private loadError: string | null = null;
 
   private readonly slideList = new SlideList({
     onSelect: (index) => this.goTo(index, 0),
@@ -256,7 +291,8 @@ class Editor implements RuntimeHost {
       "Add something that happens in the same build",
       (close) => this.createAnimationMenu(false, close),
     ),
-    onSelectBuild: (index) => this.goTo(this.position.slideIndex, index),
+    onSelectBuild: (index) =>
+      this.goToBuild(index, index !== this.position.buildIndex && this.settings.playBuilds),
     onSelectPart: (index) => this.selectPart(this.partGroups[index]!.startIndex),
     onMoveBuild: (from, to) => void this.moveBuild(from, to),
     onMovePart: (from, to) =>
@@ -266,8 +302,38 @@ class Editor implements RuntimeHost {
     onChangeTiming: (index, timing) =>
       void this.changeTiming(this.partGroups[index]!.startIndex, timing),
     onPlay: () => this.play(),
+    onChangeLayout: ({ height, isVisible }) =>
+      void this.saveSettings({
+        ...(height !== undefined && { timelineHeight: height }),
+        ...(isVisible !== undefined && { showTimeline: isVisible }),
+      }),
     onSeek: (time) => this.seek(time),
   });
+  private readonly composer = new Composer({
+    onSend: (prompt) => void this.sendPrompt(prompt),
+    onStop: () => void api.stopAgent(),
+    onChangeSettings: (changes) => void this.saveAgentSettings(changes),
+  });
+  /** Where to write a message that starts a conversation */
+  private readonly composerSlot = createElement("div", { className: "composer-slot" });
+  private readonly conversations = new Conversations({ onOpen: () => this.updateComposer() });
+  private readonly settingsDialog = new SettingsDialog({
+    getFiles: () => this.settingsFiles,
+    getAgents: () => this.agents,
+    onChange: (scope, changes) => this.changeSettings(scope, changes),
+  });
+  private readonly tabButtons: Record<PanelTab, HTMLButtonElement> = {
+    properties: createElement("button", { onclick: () => this.showTab("properties") }, [
+      "Properties",
+    ]),
+    conversations: createElement("button", { onclick: () => this.showTab("conversations") }, [
+      "Conversations",
+    ]),
+  };
+  private readonly tabs = createElement("div", { className: "tabs", hidden: true }, [
+    this.tabButtons.properties,
+    this.tabButtons.conversations,
+  ]);
   private readonly imageInput = createElement("input", {
     type: "file",
     accept: "image/*",
@@ -320,7 +386,7 @@ class Editor implements RuntimeHost {
   private readonly message = createElement("div", { className: "message", hidden: true });
   /** Says what an edit did, which can be ignored */
   private readonly note = createElement("div", { className: "message note", hidden: true });
-  private readonly panel = createElement("aside");
+  private readonly panel = createElement("div", { className: "properties" });
 
   start(): void {
     window.__presenterEditorHost = this;
@@ -347,18 +413,27 @@ class Editor implements RuntimeHost {
         this.templateButton,
         this.undoButton,
         this.redoButton,
+        createElement("button", { onclick: () => void this.openSettings() }, ["Settings"]),
       ]),
       createElement("div", { className: "columns" }, [
         this.slideList.element,
-        createElement("div", { className: "center" }, [this.workspace, this.timeline.element]),
-        this.panel,
+        createElement("div", { className: "center" }, [
+          this.workspace,
+          this.composerSlot,
+          this.timeline.element,
+        ]),
+        createElement("aside", {}, [this.tabs, this.panel, this.conversations.element]),
       ]),
       this.message,
       this.note,
       this.imageInput,
+      this.settingsDialog.element,
     );
+    this.showTab("properties");
+    this.showSettings();
     this.frame.src = document.body.dataset["presentation"] ?? "/";
     this.showMessage("Loading presentation…");
+    void this.loadSettings().then(() => this.loadAgents());
 
     new ResizeObserver(() => this.layOut()).observe(this.workspace);
     this.overlay.addEventListener("pointerdown", (event) => this.onPointerDown(event));
@@ -376,8 +451,16 @@ class Editor implements RuntimeHost {
 
   onLoad(_runtime: Runtime, window: Window): void {
     this.session = null;
+    this.loadError = null;
     // Only errors that stop the presentation from starting need explaining
     window.addEventListener("error", (event) => {
+      if (this.session === null) {
+        this.loadError = event.message;
+      }
+      if (this.isAgentRunning) {
+        // It could be partway through changing something
+        return;
+      }
       if (this.session === null && this.pendingEdit !== null) {
         this.undoAfterDelay(
           this.pendingEdit,
@@ -411,6 +494,9 @@ class Editor implements RuntimeHost {
 
     window.clearTimeout(this.snapshotTimeout);
     this.snapshotTimeout = window.setTimeout(() => {
+      if (this.isAgentRunning) {
+        return;
+      }
       if (this.pendingEdit !== null) {
         this.undoAfterDelay(
           this.pendingEdit,
@@ -574,7 +660,7 @@ class Editor implements RuntimeHost {
     const { buildIndex, slideIndex } = this.position;
     const nextBuildIndex = buildIndex + direction;
     if (nextBuildIndex >= 0 && nextBuildIndex <= slide.animations.length) {
-      this.goTo(slideIndex, nextBuildIndex);
+      this.goToBuild(nextBuildIndex, direction === 1 && this.settings.playBuilds);
       return;
     }
     const nextSlide = session.presentation.slides[slideIndex + direction];
@@ -599,6 +685,13 @@ class Editor implements RuntimeHost {
       isSameSlide ? (this.selection?.object ?? null) : null,
       isSameSlide ? (this.selection?.parents ?? []) : [],
     );
+  }
+
+  private goToBuild(buildIndex: number, shouldPlay: boolean): void {
+    this.goTo(this.position.slideIndex, buildIndex);
+    if (shouldPlay && this.position.buildIndex === buildIndex) {
+      this.play();
+    }
   }
 
   private showBuild(slideIndex: number, buildIndex: number): void {
@@ -677,6 +770,7 @@ class Editor implements RuntimeHost {
     if (child !== null) {
       this.select(child, [...parents, object]);
     } else if (object.objectType === "Text") {
+      this.showTab("properties");
       const input = this.panel.querySelector<HTMLTextAreaElement>("textarea:not(:disabled)");
       input?.focus();
       input?.select();
@@ -929,7 +1023,7 @@ class Editor implements RuntimeHost {
 
   /** Moves the selected object a little, saving it once there haven't been more movements for a while. */
   private nudge(x: number, y: number): void {
-    if (this.isBusy || this.selection === null) {
+    if (this.isBusy || this.selection === null || this.isLocked()) {
       return;
     }
     this.stopPlaying();
@@ -1016,7 +1110,8 @@ class Editor implements RuntimeHost {
       session === null ||
       slide === null ||
       Object.keys(values).length === 0 ||
-      this.isBusy
+      this.isBusy ||
+      this.isLocked()
     ) {
       return;
     }
@@ -1200,7 +1295,7 @@ class Editor implements RuntimeHost {
     request: () => Promise<HistoryState>,
     edit: Omit<PendingEdit, "timeout">,
   ): Promise<void> {
-    if (this.isBusy) {
+    if (this.isBusy || this.isLocked()) {
       return;
     }
     this.isBusy = true;
@@ -1239,7 +1334,7 @@ class Editor implements RuntimeHost {
   }
 
   private async changeHistory(method: "undo" | "redo"): Promise<void> {
-    if (!this.isBusy) {
+    if (!this.isBusy && !this.isLocked()) {
       this.hideNote();
       await this.tryRequest(api[method]());
     }
@@ -1250,6 +1345,9 @@ class Editor implements RuntimeHost {
       const history = await request;
       this.undoButton.disabled = !history.canUndo;
       this.redoButton.disabled = !history.canRedo;
+      if (history.didChange) {
+        this.onFilesChange();
+      }
       return history;
     } catch (error) {
       this.showMessage(error instanceof Error ? error.message : String(error), true);
@@ -2472,6 +2570,442 @@ class Editor implements RuntimeHost {
     return createElement("dl", {}, rows);
   }
 
+  // Settings
+
+  private get settings(): ReturnType<typeof combineSettings> {
+    return combineSettings(this.settingsFiles);
+  }
+
+  private async loadSettings(): Promise<void> {
+    try {
+      this.settingsFiles = await api.getSettings();
+    } catch (error) {
+      this.showMessage(error instanceof Error ? error.message : String(error), true);
+    }
+    this.showSettings();
+  }
+
+  /** Makes everything match the settings, besides what only looks at them when it's needed. */
+  private showSettings(): void {
+    const { showTimeline, timelineHeight } = this.settings;
+    this.timeline.setLayout({ isVisible: showTimeline, height: timelineHeight });
+    this.updateComposer();
+  }
+
+  private async openSettings(): Promise<void> {
+    // The files could have been changed by hand
+    await this.loadSettings();
+    this.settingsDialog.open();
+  }
+
+  private async changeSettings(scope: SettingsScope, changes: SettingsChanges): Promise<void> {
+    const getDirectories = () =>
+      this.agents.map(({ id }) => combineAgentSettings(this.settingsFiles, id).configDirectory);
+    const directories = getDirectories();
+    try {
+      this.settingsFiles = await api.changeSettings({ scope, changes });
+    } catch (error) {
+      this.showMessage(error instanceof Error ? error.message : String(error), true);
+    }
+    this.showSettings();
+    if (getDirectories().join("\n") !== directories.join("\n")) {
+      // Another profile can have a different account and models
+      await this.loadAgents();
+    }
+  }
+
+  /** Changes settings wherever they're already set, so that the change has an effect. */
+  private async saveSettings(changes: Omit<SettingsChanges, "agents">): Promise<void> {
+    const { settings } = this.settingsFiles.project;
+    const isInProject = Object.keys(changes).some((key) => key in settings);
+    await this.changeSettings(isInProject ? "project" : "global", changes);
+  }
+
+  private async saveAgentSettings(changes: Partial<AgentSettings>): Promise<void> {
+    const agent = this.composerAgent?.id;
+    if (agent === undefined) {
+      return;
+    }
+    const settings = this.settingsFiles.project.settings.agents?.[agent] ?? {};
+    const isInProject = Object.keys(changes).some((key) => key in settings);
+    await this.changeSettings(isInProject ? "project" : "global", {
+      agents: { [agent]: changes },
+    });
+  }
+
+  // Agents
+
+  /** Whether an agent is making changes, which explains that it is if so. */
+  private isLocked(): boolean {
+    if (this.isAgentRunning) {
+      this.showNote("Wait for the change that’s being made, or stop it first.");
+    }
+    return this.isAgentRunning;
+  }
+
+  private setAgentRunning(isAgentRunning: boolean): void {
+    this.isAgentRunning = isAgentRunning;
+    // Moving between slides and builds still works
+    this.panel.inert = isAgentRunning;
+    this.overlay.inert = isAgentRunning;
+    document.body.classList.toggle("agent-running", isAgentRunning);
+    this.updateComposer();
+  }
+
+  private async loadAgents(): Promise<void> {
+    try {
+      this.agents = await api.getAgents();
+    } catch (error) {
+      console.warn(error);
+    }
+    this.tabs.hidden = this.agents.length === 0;
+    this.updateComposer();
+    this.settingsDialog.update();
+  }
+
+  /** The agent to start conversations with. */
+  private get agent(): AgentInfo | undefined {
+    return this.agents.find(({ id }) => id === this.settings.agent) ?? this.agents[0];
+  }
+
+  /** The conversation that the composer replies to, if it doesn't start one. */
+  private get replyingTo(): Conversation | null {
+    return this.panelTab === "conversations" ? this.conversations.current : null;
+  }
+
+  /** The agent that the composer writes to, which is always the same one for a conversation. */
+  private get composerAgent(): AgentInfo | undefined {
+    const id = this.replyingTo?.agent.id;
+    return this.agents.find((agent) => agent.id === id) ?? this.agent;
+  }
+
+  /** Puts the composer with the conversation that it would reply to, or else below the slide. */
+  private updateComposer(): void {
+    const reply = this.replyingTo;
+    if (reply !== null) {
+      reply.isUnread = false;
+    }
+    const isWorking = this.conversations.all.some(({ isRunning }) => isRunning);
+    const hasUnread = this.conversations.all.some(({ isUnread }) => isUnread);
+    this.tabButtons.conversations.classList.toggle("unread", isWorking || hasUnread);
+
+    const agent = this.composerAgent;
+    if (agent === undefined) {
+      return;
+    }
+    const slot = reply === null ? this.composerSlot : this.conversations.composerSlot;
+    if (this.composer.element.parentElement !== slot) {
+      slot.append(this.composer.element);
+    }
+    this.composer.update({
+      agent,
+      settings: combineAgentSettings(this.settingsFiles, agent.id),
+      sendKey: this.settings.sendKey,
+      isReply: reply !== null,
+      isRunning: this.isAgentRunning,
+    });
+  }
+
+  /** Continues the conversation that's open, or starts one, about what's on the screen. */
+  private async sendPrompt(prompt: string): Promise<void> {
+    const { session, slide } = this;
+    if (this.finishNudge() || session === null || slide === null || this.isBusy) {
+      this.showNote("Wait for the slide to finish loading, then try again.");
+      return;
+    }
+    const agent = this.agent;
+    const reply = this.replyingTo;
+    if (reply === null && agent === undefined) {
+      return;
+    }
+    const conversation =
+      reply ?? this.conversations.add(shorten(prompt.split("\n")[0]!, MAX_TITLE_LENGTH), agent!);
+    this.stopPlaying();
+    this.hideNote();
+    this.hideMessage();
+    this.composer.clear();
+    const image = this.getImage(session);
+    await this.sendToAgent(conversation, prompt, this.getViewSummary(), async () => ({
+      view: await this.describeView(slide, conversation),
+      image,
+    }));
+  }
+
+  /** Sends a message to an agent, and then shows what's different. */
+  private async sendToAgent(
+    conversation: Conversation,
+    prompt: string,
+    place: string,
+    getContext: () => Promise<Pick<AgentRequest, "image" | "view">>,
+  ): Promise<void> {
+    const { agent } = conversation;
+    const before = this.session?.presentation.slides.map(getSlideSummary) ?? [];
+    const turn = new Turn(prompt, place);
+    turn.setStatus("Starting…");
+    this.clearUndoableTurn();
+    conversation.turns.at(-1)?.removeActions();
+    conversation.isRunning = true;
+    this.setAgentRunning(true);
+    this.conversations.addTurn(conversation, turn);
+    if (this.conversations.current !== conversation) {
+      this.conversations.open(conversation);
+    }
+    this.showTab("conversations");
+    this.composer.focus();
+
+    const { effort, modelId: model } = this.composer.getChoices();
+    let result: AgentResult | null = null;
+    let failure: string | null = null;
+    try {
+      const request: AgentRequest = {
+        ...(await getContext()),
+        agent: agent.id,
+        prompt,
+        model,
+        effort,
+        conversation: conversation.reference,
+        canEditTemplates: this.isEditingTemplate,
+      };
+      conversation.news.clear();
+      await api.runAgent(request, (event) => {
+        this.conversations.change(conversation, () => {
+          if (event.type === "conversation") {
+            conversation.reference = event.conversation;
+          } else if (event.type === "text") {
+            turn.addText(event.text);
+          } else if (event.type === "activity") {
+            turn.setStatus(`${event.text}…`);
+          } else {
+            result = event;
+          }
+        });
+      });
+    } catch (error) {
+      failure = error instanceof Error ? error.message : String(error);
+    }
+    await this.finishAgent(conversation, turn, before, result, failure);
+  }
+
+  private async finishAgent(
+    conversation: Conversation,
+    turn: Turn,
+    before: SlideSummary[],
+    result: AgentResult | null,
+    failure: string | null,
+  ): Promise<void> {
+    const files = result?.files ?? [];
+    const didLoad = files.length === 0 || (await this.waitForReload());
+    conversation.isRunning = false;
+    conversation.isUnread = !this.isOpen(conversation);
+    this.setAgentRunning(false);
+    this.conversations.update();
+    if (result !== null) {
+      this.undoButton.disabled = !result.history.canUndo;
+      this.redoButton.disabled = !result.history.canRedo;
+    }
+    if (files.length > 0) {
+      this.onFilesChange(conversation);
+      this.undoableTurn = turn;
+    }
+
+    const error =
+      result === null ? (failure ?? `${conversation.agent.name} stopped.`) : result.error;
+    const undoButton =
+      files.length > 0 &&
+      createElement("button", { onclick: () => void this.undoTurn(conversation, turn) }, ["Undo"]);
+    if (!didLoad) {
+      const reason = this.loadError ?? this.getBuildError() ?? "it didn’t say why";
+      const fixButton = createElement(
+        "button",
+        {
+          onclick: () =>
+            void this.sendToAgent(
+              conversation,
+              `The presentation doesn’t load now: ${reason}`,
+              "",
+              async () => ({
+                view: {
+                  slide: "Nothing, since it doesn't load",
+                  build: "",
+                  selection: null,
+                  news: [...conversation.news],
+                },
+                image: null,
+              }),
+            ),
+        },
+        ["Ask to fix it"],
+      );
+      this.conversations.change(conversation, () =>
+        turn.setStatus(`The presentation doesn’t load any more: ${reason}`, fixButton, undoButton),
+      );
+      return;
+    }
+    const names = files.map((file) => file.split("/").at(-1)).join(", ");
+    const summary = files.length === 0 ? "No files changed." : `Changed ${names}.`;
+    this.conversations.change(conversation, () =>
+      turn.setStatus(error === null ? summary : `${error} ${summary}`, undoButton),
+    );
+    if (files.length > 0) {
+      this.showChanges(before);
+    }
+  }
+
+  private async undoTurn(conversation: Conversation, turn: Turn): Promise<void> {
+    if (this.undoableTurn !== turn) {
+      return;
+    }
+    await this.changeHistory("undo");
+    // This is only still the turn to undo if undoing it didn't work
+    if (this.undoableTurn !== turn) {
+      turn.setStatus("Undone.");
+      conversation.news.add("The person undid your last change.");
+    }
+  }
+
+  private clearUndoableTurn(): void {
+    this.undoableTurn?.removeActions();
+    this.undoableTurn = null;
+  }
+
+  /** Keeps track of changes that conversations don't know about, besides one that made them. */
+  private onFilesChange(source?: Conversation): void {
+    this.clearUndoableTurn();
+    for (const conversation of this.conversations.all) {
+      if (conversation !== source) {
+        conversation.news.add(
+          "Some of the presentation's files have changed since your last message, so read them again before you edit them.",
+        );
+      }
+    }
+  }
+
+  private isOpen(conversation: Conversation): boolean {
+    return this.panelTab === "conversations" && this.conversations.current === conversation;
+  }
+
+  private showTab(tab: PanelTab): void {
+    this.panelTab = tab;
+    this.panel.hidden = tab !== "properties";
+    this.conversations.element.hidden = tab !== "conversations";
+    for (const [name, button] of Object.entries(this.tabButtons)) {
+      button.ariaPressed = String(name === tab);
+    }
+    this.updateComposer();
+    this.conversations.update();
+  }
+
+  /** Returns a short description of what's on the screen, to show next to a message about it. */
+  private getViewSummary(): string {
+    const { buildIndex, slideIndex } = this.position;
+    return [
+      `Slide ${slideIndex + 1}`,
+      buildIndex > 0 && `build ${buildIndex}`,
+      this.selection && this.getLabel(this.selection.object),
+    ]
+      .filter(Boolean)
+      .join(" · ");
+  }
+
+  /** Waits for the presentation to load after its code changes, and returns whether it does. */
+  private async waitForReload(): Promise<boolean> {
+    const endTime = performance.now() + RELOAD_TIMEOUT;
+    do {
+      await new Promise((resolve) => window.setTimeout(resolve, RELOAD_DELAY));
+    } while (
+      this.session === null &&
+      this.loadError === null &&
+      this.getBuildError() === null &&
+      performance.now() < endTime
+    );
+    return this.session !== null;
+  }
+
+  /** Returns the error that Vite shows on top of the presentation, if there is one. */
+  private getBuildError(): string | null {
+    const overlay = this.frame.contentDocument?.querySelector("vite-error-overlay");
+    const message = overlay?.shadowRoot?.querySelector(".message-body")?.textContent;
+    return message?.trim() || null;
+  }
+
+  /** Goes to the first slide or build that's different, and plays it if it's animated. */
+  private showChanges(before: SlideSummary[]): void {
+    const { session, slide } = this;
+    if (session === null || slide === null || before.length === 0) {
+      return;
+    }
+    const { slideIndex } = this.position;
+    const { slides } = session.presentation;
+    if (slides.length > before.length) {
+      const titles = before.map(({ title }) => title);
+      const newIndex = slides.findIndex(({ title }, index) => title !== titles[index]);
+      this.goTo(newIndex === -1 ? slides.length - 1 : newIndex, 0);
+      return;
+    }
+    const oldBuilds = before[slideIndex]?.builds ?? [];
+    const buildIndex = getSlideSummary(slide).builds.findIndex(
+      (build, index) => build !== oldBuilds[index],
+    );
+    if (slides.length === before.length && buildIndex !== -1) {
+      this.goTo(slideIndex, buildIndex + 1);
+      this.play();
+    }
+  }
+
+  /** Describes what's on the screen, and where the code for it is. */
+  private async describeView(slide: Slide, { news }: Conversation): Promise<AgentRequest["view"]> {
+    const { position, selection, session } = this;
+    const { size, slides } = session!.presentation;
+    const { buildIndex, slideIndex } = position;
+    const [slideCall] = await this.loadSlideCalls(slide);
+    if (selection !== null) {
+      await this.loadInfos(selection.object);
+    }
+    const describeLocation = (location: SiteInfo | undefined) =>
+      location === undefined ? "" : `, ${location.displayPath}:${location.line}`;
+    const title = slide.title ? ` “${slide.title}”` : "";
+    const { parts } = this;
+    const objects = parts.map((part) =>
+      `${getAnimationName(part)} ${"object" in part ? this.getLabel(part.object) : ""}`.trim(),
+    );
+    const build = parts.length === 0 ? "before any animations" : [...new Set(objects)].join("; ");
+    const buildLocation = parts
+      .flatMap((part) => this.getLocations(part))
+      .find(({ library }) => library === null);
+    return {
+      slide:
+        `Slide ${slideIndex + 1} of ${slides.length}${title}${describeLocation(slideCall)} ` +
+        `(${size.width} × ${size.height})`,
+      build: `Build ${buildIndex} of ${slide.animations.length}: ${build}${describeLocation(buildLocation)}`,
+      selection:
+        selection &&
+        this.getLabel(selection.object) +
+          describeLocation(
+            this.getLocations(selection.object).find(({ library }) => library === null),
+          ),
+      news: [...news],
+    };
+  }
+
+  /** Returns a picture of the slide, unless it has something that the browser won't share. */
+  private getImage({ renderer }: Session): string | null {
+    const { canvas } = renderer.state;
+    if (!canvas) {
+      return null;
+    }
+    const scale = Math.min(1, AGENT_IMAGE_WIDTH / canvas.width);
+    const copy = createElement("canvas", {
+      width: Math.round(canvas.width * scale),
+      height: Math.round(canvas.height * scale),
+    });
+    copy.getContext("2d")?.drawImage(canvas, 0, 0, copy.width, copy.height);
+    try {
+      return copy.toDataURL("image/png").split(",")[1] ?? null;
+    } catch {
+      return null;
+    }
+  }
+
   // Playback
 
   /** Plays the current build from its beginning. */
@@ -3202,6 +3736,26 @@ async function readAsBase64(file: File): Promise<string> {
     reader.readAsDataURL(file);
   });
   return url.slice(url.indexOf(",") + 1);
+}
+
+/** Enough about a slide to tell what's changed later on. */
+interface SlideSummary {
+  readonly title: string;
+  readonly builds: string[];
+}
+
+function getSlideSummary({ animations, title }: Slide): SlideSummary {
+  return {
+    title,
+    // Changes to an object aren't changes to the builds that animate it
+    builds: animations.map((build) =>
+      JSON.stringify(build, (key, value) => (key === "object" ? undefined : value)),
+    ),
+  };
+}
+
+function shorten(text: string, length: number): string {
+  return text.length <= length ? text : `${text.slice(0, length - 1).trimEnd()}…`;
 }
 
 /** Puts a property back to how it was, or removes it if it wasn't there. */

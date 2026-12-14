@@ -7,7 +7,7 @@ import { Change, HistoryState } from "../shared/protocol";
 import { applyChange, ImportEditor } from "./codeEdits";
 import { EditorError } from "./EditorError";
 import { Formatter } from "./formatCode";
-import { SourceFiles } from "./SourceFiles";
+import { isSourceFile, SourceFiles } from "./SourceFiles";
 import { SourceModule, SourceModules } from "./SourceModules";
 
 /** What's in a file, or null if there isn't one. Anything that isn't code is a buffer. */
@@ -51,6 +51,35 @@ export class SourceEditor {
       this.redoStack.length = 0;
     }
     return this.getState(edits.length > 0);
+  }
+
+  /** Keeps track of changes that something else has made to files, so that they can be undone. */
+  async recordChanges(before: Map<string, Buffer>, after: Map<string, Buffer>) {
+    const edits: FileEdit[] = [];
+    for (const file of new Set([...before.keys(), ...after.keys()])) {
+      const oldContents = before.get(file) ?? null;
+      const newContents = after.get(file) ?? null;
+      if (oldContents === null || newContents === null || !oldContents.equals(newContents)) {
+        edits.push({
+          file,
+          before: oldContents,
+          after:
+            newContents === null || !isSourceFile(file)
+              ? newContents
+              : await this.formatter.format(
+                  file,
+                  oldContents?.toString() ?? null,
+                  newContents.toString(),
+                ),
+        });
+      }
+    }
+    if (edits.length > 0) {
+      writeEdits(edits.map((edit) => ({ ...edit, before: after.get(edit.file) ?? null })));
+      this.undoStack.push(edits);
+      this.redoStack.length = 0;
+    }
+    return { history: this.getState(edits.length > 0), files: edits.map(({ file }) => file) };
   }
 
   async replaceEdit(changes: Change[]): Promise<HistoryState> {
@@ -172,6 +201,9 @@ function writeEdits(edits: FileChange[]): void {
   const getOrder = ({ after, before }: FileChange) =>
     before === null ? 0 : after === null ? 2 : 1;
   for (const { after, file } of edits.toSorted((a, b) => getOrder(a) - getOrder(b))) {
+    if (isUnchanged(file, after)) {
+      continue;
+    }
     if (after === null) {
       rmSync(file);
     } else {
