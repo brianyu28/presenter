@@ -1,0 +1,25 @@
+{
+  "name": "presenter-editor",
+  "version": "0.0.0",
+  "private": true,
+  "description": "A visual editor for Presenter.js presentations",
+  "type": "module",
+  "scripts": {
+    "build": "tsc && vite build --mode cli && vite build --mode runtime && vite build --mode client"
+  },
+  "bin": {
+    "presenter-editor": "dist/cli.mjs"
+  },
+  "author": "Brian Yu <brian@brianyu.me>",
+  "license": "GPL-3.0-or-later",
+  "files": [
+    "./dist/"
+  ],
+  "devDependencies": {
+    "@babel/parser": "^7.28.0",
+    "@babel/types": "^7.28.0",
+    "magic-string": "^0.30.17",
+    "typescript": "^6.0.2",
+    "vite": "^6.4.3"
+  }
+}

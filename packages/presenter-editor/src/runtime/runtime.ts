@@ -1,0 +1,194 @@
+import type { BrowserCanvasRenderer, SlideObject } from "presenter";
+
+import { SiteId } from "../shared/protocol";
+
+/**
+ * Runs in the presentation's page before its code does. Records which calls create each object, and
+ * how each object is drawn, for the editor to use.
+ */
+
+type ObjectRenderer = BrowserCanvasRenderer["props"]["objectRenderers"][string];
+export type DrawArgs = Parameters<ObjectRenderer>[0];
+
+/** A call that was in progress when an object was created. */
+export interface Frame {
+  readonly site: SiteId;
+  /**
+   * Where the object is in what the call returned: an empty string if it's the object itself, a
+   * property name if it's part of a component, or null if it's somewhere else.
+   */
+  result: string | null;
+}
+
+/** How an object was last drawn. */
+export interface Drawing {
+  readonly args: DrawArgs;
+  readonly draw: ObjectRenderer;
+  readonly parent: SlideObject | null;
+  /** From the object's coordinates to the canvas's */
+  readonly transform: DOMMatrix;
+}
+
+export interface HelperCall {
+  readonly result: unknown;
+  readonly call: (...args: number[]) => unknown;
+}
+
+/** The editor's page, which this page is inside. */
+export interface RuntimeHost {
+  onLoad(runtime: Runtime, window: Window): void;
+  onRender(runtime: Runtime): void;
+  onUnload(runtime: Runtime): void;
+}
+
+const MAX_RESULT_SIZE = 5000;
+
+export class Runtime {
+  renderer: BrowserCanvasRenderer | null = null;
+
+  /** The calls that led to each object and animation, starting with the innermost. */
+  readonly framesByObject = new WeakMap<object, Frame[]>();
+
+  readonly callCounts = new Map<SiteId, number>();
+  readonly helperCalls = new Map<SiteId, HelperCall>();
+
+  /** Every object in the current slide, in the order they were drawn. */
+  drawings = new Map<SlideObject, Drawing>();
+
+  private readonly activeCalls: SiteId[] = [];
+  private readonly activeObjects: SlideObject[] = [];
+  private isRecording = false;
+
+  constructor(private readonly host: RuntimeHost | null) {}
+
+  start(site: SiteId): void {
+    this.activeCalls.push(site);
+    this.callCounts.set(site, (this.callCounts.get(site) ?? 0) + 1);
+  }
+
+  /** Takes what `start` returns so that a call can start, run, and end in a single expression. */
+  end<T>(site: SiteId, _started: void, result: T, call?: HelperCall["call"]): T {
+    if (call !== undefined) {
+      this.helperCalls.set(site, { result, call });
+    }
+    for (const [name, object] of getCreatedObjects(result)) {
+      const frames = this.framesByObject.get(object);
+      if (frames === undefined) {
+        this.framesByObject.set(
+          object,
+          this.activeCalls.map((id) => ({ site: id, result: id === site ? name : null })).reverse(),
+        );
+      } else {
+        const frame = frames.find((other) => other.site === site && other.result === null);
+        if (frame !== undefined) {
+          frame.result = name;
+        }
+      }
+    }
+
+    // Calls that threw an error are still active, so stop those too
+    const index = this.activeCalls.lastIndexOf(site);
+    if (index !== -1) {
+      this.activeCalls.length = index;
+    }
+    return result;
+  }
+
+  addRenderer(renderer: BrowserCanvasRenderer): BrowserCanvasRenderer {
+    this.renderer = renderer;
+
+    const objectRenderers = Object.fromEntries(
+      Object.entries(renderer.props.objectRenderers).map(([type, draw]) => [
+        type,
+        (args: DrawArgs) => this.drawObject(draw, args),
+      ]),
+    );
+    renderer.props = { ...renderer.props, objectRenderers };
+
+    const renderCanvas = renderer.renderCanvas.bind(renderer);
+    renderer.renderCanvas = (canvas, ...args) => {
+      // Other canvases are for previews in the navigator
+      if (canvas !== renderer.state.canvas) {
+        renderCanvas(canvas, ...args);
+        return;
+      }
+
+      this.isRecording = true;
+      this.drawings = new Map();
+      try {
+        renderCanvas(canvas, ...args);
+      } finally {
+        this.isRecording = false;
+      }
+      this.host?.onRender(this);
+    };
+    return renderer;
+  }
+
+  private drawObject(draw: ObjectRenderer, args: DrawArgs): void {
+    if (!this.isRecording) {
+      draw(args);
+      return;
+    }
+
+    const object = args.originalObject;
+    const transform = args.ctx.context.getTransform() as DOMMatrix;
+    const parent = this.activeObjects.at(-1) ?? null;
+    this.drawings.set(object, { args, draw, parent, transform });
+    this.activeObjects.push(object);
+    try {
+      draw(args);
+    } finally {
+      this.activeObjects.pop();
+    }
+  }
+}
+
+/** Returns the slide objects, animations, and slides in what a call returned, and where they are. */
+function getCreatedObjects(result: unknown): [string | null, object][] {
+  if (isCreatedObject(result)) {
+    return [["", result]];
+  }
+  if (!isPlain(result)) {
+    return [];
+  }
+  return Object.entries(result)
+    .slice(0, MAX_RESULT_SIZE)
+    .flatMap(([key, value]): [string | null, object][] => {
+      if (isCreatedObject(value)) {
+        return [[Array.isArray(result) ? null : key, value]];
+      }
+      const values: unknown[] = Array.isArray(value) ? value.slice(0, MAX_RESULT_SIZE).flat(2) : [];
+      return values.filter(isCreatedObject).map((object) => [null, object]);
+    });
+}
+
+function isCreatedObject(value: unknown): value is object {
+  return (
+    isPlain(value) &&
+    ("objectType" in value ||
+      ("type" in value && "isKey" in value) ||
+      ("objects" in value && "animations" in value))
+  );
+}
+
+function isPlain(value: unknown): value is object {
+  if (typeof value !== "object" || value === null) {
+    return false;
+  }
+  const prototype = Object.getPrototypeOf(value);
+  return prototype === Object.prototype || prototype === Array.prototype || prototype === null;
+}
+
+declare global {
+  interface Window {
+    __presenterEditor?: Runtime;
+    __presenterEditorHost?: RuntimeHost;
+  }
+}
+
+const host = window.parent === window ? null : (window.parent.__presenterEditorHost ?? null);
+const runtime = new Runtime(host);
+window.__presenterEditor = runtime;
+host?.onLoad(runtime, window);
+window.addEventListener("pagehide", () => host?.onUnload(runtime));

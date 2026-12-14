@@ -1,0 +1,148 @@
+import type { SlideObject } from "presenter";
+
+import type { Drawing, Runtime } from "../runtime/runtime";
+
+export interface Point {
+  readonly x: number;
+  readonly y: number;
+}
+
+/** A rectangle on the canvas, in the canvas's pixels. */
+export interface Bounds extends Point {
+  readonly width: number;
+  readonly height: number;
+}
+
+/** Width of the canvas used to measure objects, which trades accuracy for speed. */
+const MEASURING_WIDTH = 960;
+/** Distance from an object that still counts as pointing at it, in measuring canvas pixels. */
+const HIT_RADIUS = 2;
+
+/**
+ * Finds where objects are by drawing each one on its own and looking at which pixels it covers, so
+ * that it works for any kind of object.
+ */
+export class HitTester {
+  private readonly boundsByObject = new Map<SlideObject, Bounds | null>();
+  private readonly context: CanvasRenderingContext2D;
+
+  constructor(
+    private readonly runtime: Runtime,
+    document: Document,
+  ) {
+    // Canvases can only use fonts from their own page, so this needs to be in the presentation's
+    this.context = document.createElement("canvas").getContext("2d", { willReadFrequently: true })!;
+  }
+
+  /** Forgets where objects are, which is needed after they change. */
+  reset(): void {
+    this.boundsByObject.clear();
+  }
+
+  /** Returns the frontmost of some siblings at a point, given in the order they're drawn. */
+  pick(objects: SlideObject[], point: Point): SlideObject | null {
+    return (
+      objects.findLast((object) => {
+        const drawing = this.runtime.drawings.get(object);
+        const bounds = this.getBounds(object);
+        if (drawing === undefined || bounds === null || !isVisible(drawing)) {
+          return false;
+        }
+        const isInside =
+          point.x >= bounds.x &&
+          point.x <= bounds.x + bounds.width &&
+          point.y >= bounds.y &&
+          point.y <= bounds.y + bounds.height;
+        // Text is mostly gaps, which are awkward to avoid
+        return isInside && (object.objectType === "Text" || this.isDrawnAt(drawing, point));
+      }) ?? null
+    );
+  }
+
+  /** Returns the area that an object covers, or null if it isn't on the slide. */
+  getBounds(object: SlideObject): Bounds | null {
+    const cached = this.boundsByObject.get(object);
+    if (cached !== undefined) {
+      return cached;
+    }
+    const drawing = this.runtime.drawings.get(object);
+    const bounds = drawing === undefined ? null : this.measure(drawing);
+    this.boundsByObject.set(object, bounds);
+    return bounds;
+  }
+
+  private measure(drawing: Drawing): Bounds | null {
+    const canvas = drawing.args.ctx.context.canvas;
+    const scale = MEASURING_WIDTH / canvas.width;
+    const width = MEASURING_WIDTH;
+    const height = Math.ceil(canvas.height * scale);
+    const data = this.drawAlone(drawing, width, height, scale, { x: 0, y: 0 });
+    if (data === null) {
+      return null;
+    }
+
+    let [left, top, right, bottom] = [width, height, -1, -1];
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        if (data[(y * width + x) * 4 + 3] !== 0) {
+          left = Math.min(left, x);
+          right = Math.max(right, x);
+          top = Math.min(top, y);
+          bottom = y;
+        }
+      }
+    }
+    return right === -1
+      ? null
+      : {
+          x: left / scale,
+          y: top / scale,
+          width: (right - left + 1) / scale,
+          height: (bottom - top + 1) / scale,
+        };
+  }
+
+  private isDrawnAt(drawing: Drawing, { x, y }: Point): boolean {
+    const size = HIT_RADIUS * 2 + 1;
+    const scale = MEASURING_WIDTH / drawing.args.ctx.context.canvas.width;
+    const origin = { x: x - HIT_RADIUS / scale, y: y - HIT_RADIUS / scale };
+    const data = this.drawAlone(drawing, size, size, scale, origin);
+    return data !== null && data.some((value, index) => index % 4 === 3 && value !== 0);
+  }
+
+  /** Draws an object on an empty canvas, and returns the canvas's pixels. */
+  private drawAlone(
+    { args, draw, transform }: Drawing,
+    width: number,
+    height: number,
+    scale: number,
+    origin: Point,
+  ): Uint8ClampedArray | null {
+    const { context } = this;
+    context.canvas.width = width;
+    context.canvas.height = height;
+    context.scale(scale, scale);
+    context.translate(-origin.x, -origin.y);
+    context.transform(transform.a, transform.b, transform.c, transform.d, transform.e, transform.f);
+
+    const ctx = { type: args.ctx.type, context } as typeof args.ctx;
+    try {
+      draw({
+        ...args,
+        ctx,
+        // Objects that haven't faded in yet can still be selected from the list of objects
+        object: args.object.opacity === 0 ? { ...args.object, opacity: 1 } : args.object,
+        opacity: 1,
+        renderObject: (child, opacity, childCtx = ctx) =>
+          args.renderObject(child, opacity, childCtx),
+      });
+      return context.getImageData(0, 0, width, height).data;
+    } catch {
+      return null;
+    }
+  }
+}
+
+export function isVisible({ args }: Drawing): boolean {
+  return args.opacity * args.object.opacity > 0;
+}
