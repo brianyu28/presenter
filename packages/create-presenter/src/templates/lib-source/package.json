@@ -15,7 +15,7 @@
     "check": "tsc"
   },
   "devDependencies": {
-    "presenter": "^0.11.0",
+    "presenter": "^0.12.0",
     "typescript": "^6.0.2",
     "vite": "^7.3.1"
   },
