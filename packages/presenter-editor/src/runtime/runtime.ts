@@ -1,6 +1,6 @@
 import type { BrowserCanvasRenderer, SlideObject } from "presenter";
 
-import { SiteId } from "../shared/protocol";
+import { ListSite, SiteId } from "../shared/protocol";
 
 /**
  * Runs in the presentation's page before its code does. Records which calls create each object, and
@@ -31,7 +31,15 @@ export interface Drawing {
 
 export interface HelperCall {
   readonly result: unknown;
+  readonly args: number[];
   readonly call: (...args: number[]) => unknown;
+}
+
+/** A list of objects or slides that the code made. */
+export interface RecordedList {
+  readonly site: ListSite;
+  /** What each of the list's elements added to it, which can be any number of things if it's spread */
+  readonly elements: object[][];
 }
 
 /** The editor's page, which this page is inside. */
@@ -51,6 +59,7 @@ export class Runtime {
 
   readonly callCounts = new Map<SiteId, number>();
   readonly helperCalls = new Map<SiteId, HelperCall>();
+  readonly lists: RecordedList[] = [];
 
   /** Every object in the current slide, in the order they were drawn. */
   drawings = new Map<SlideObject, Drawing>();
@@ -67,9 +76,9 @@ export class Runtime {
   }
 
   /** Takes what `start` returns so that a call can start, run, and end in a single expression. */
-  end<T>(site: SiteId, _started: void, result: T, call?: HelperCall["call"]): T {
-    if (call !== undefined) {
-      this.helperCalls.set(site, { result, call });
+  end<T>(site: SiteId, _started: void, result: T, call?: HelperCall["call"], args?: unknown[]): T {
+    if (call !== undefined && args?.every((arg) => typeof arg === "number")) {
+      this.helperCalls.set(site, { result, args, call });
     }
     for (const [name, object] of getCreatedObjects(result)) {
       const frames = this.framesByObject.get(object);
@@ -92,6 +101,15 @@ export class Runtime {
       this.activeCalls.length = index;
     }
     return result;
+  }
+
+  /** Puts together a list from what each of its elements adds to it. */
+  list(site: ListSite, elements: unknown[][]): unknown[] {
+    const items = elements.flat();
+    if (items.length > 0 && items.every(isSlideOrObject)) {
+      this.lists.push({ site, elements: elements as object[][] });
+    }
+    return items;
   }
 
   addRenderer(renderer: BrowserCanvasRenderer): BrowserCanvasRenderer {
@@ -170,6 +188,10 @@ function isCreatedObject(value: unknown): value is object {
       ("type" in value && "isKey" in value) ||
       ("objects" in value && "animations" in value))
   );
+}
+
+function isSlideOrObject(value: unknown): value is object {
+  return isCreatedObject(value) && !("isKey" in value);
 }
 
 function isPlain(value: unknown): value is object {

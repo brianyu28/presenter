@@ -1,4 +1,4 @@
-type Child = Node | string | null | false;
+export type Child = Node | string | null | false;
 
 /** Creates an element, with properties to set on it and what to put inside it. */
 export function createElement<K extends keyof HTMLElementTagNameMap>(

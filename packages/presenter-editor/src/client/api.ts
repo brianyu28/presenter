@@ -1,9 +1,21 @@
-import { Api, EDITOR_PATH, SiteId, SiteInfo, TOKEN_HEADER } from "../shared/protocol";
+import {
+  Api,
+  Change,
+  EDITOR_PATH,
+  ListItem,
+  ModuleKey,
+  SiteId,
+  SiteInfo,
+  TOKEN_HEADER,
+  TraceRequest,
+} from "../shared/protocol";
+
+type Body<T extends keyof Api> = Parameters<Api[T]>[0];
 
 async function request<T extends keyof Api>(
   method: T,
   body: Parameters<Api[T]>[0],
-): Promise<ReturnType<Api[T]>> {
+): Promise<Awaited<ReturnType<Api[T]>>> {
   const response = await fetch(`${EDITOR_PATH}api/${method}`, {
     method: "POST",
     headers: { [TOKEN_HEADER]: document.body.dataset["token"] ?? "" },
@@ -17,9 +29,25 @@ async function request<T extends keyof Api>(
 }
 
 export const api = {
-  edit: (changes: Parameters<Api["edit"]>[0]["changes"]) => request("edit", { changes }),
+  edit: (changes: Change[]) => request("edit", { changes, isAmending: false }),
+  /** Makes an edit that's undone along with the one before it. */
+  amendEdit: (changes: Change[]) => request("edit", { changes, isAmending: true }),
+  replaceEdit: (changes: Change[]) => request("replaceEdit", { changes }),
   undo: () => request("undo", {}),
   redo: () => request("redo", {}),
+  trace: (requests: TraceRequest[]) => request("trace", { requests }),
+  getUsers: (module: ModuleKey, name: string) => request("getUsers", { module, name }),
+
+  getComponents: () => request("getComponents", {}),
+  getComponentCalls: (sites: SiteId[]) => request("getComponentCalls", { sites }),
+  setOption: (body: Body<"setOption">) => request("setOption", body),
+  addObject: (body: Body<"addObject">) => request("addObject", body),
+  addImage: (body: Body<"addImage">) => request("addImage", body),
+  duplicateObject: (item: ListItem) => request("duplicateObject", { item }),
+  addSlide: (body: Body<"addSlide">) => request("addSlide", body),
+  duplicateSlide: (item: ListItem) => request("duplicateSlide", { item }),
+  removeItem: (item: ListItem) => request("removeItem", { item }),
+  moveItem: (item: ListItem, index: number) => request("moveItem", { item, index }),
 
   async inspect(sites: SiteId[]): Promise<Map<SiteId, SiteInfo>> {
     const infos = await request("inspect", { sites });

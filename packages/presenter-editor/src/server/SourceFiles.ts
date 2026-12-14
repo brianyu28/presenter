@@ -1,0 +1,164 @@
+import { existsSync, readdirSync, readFileSync, realpathSync } from "fs";
+import path from "path";
+
+import { parseSource } from "./ast";
+import { getDeclaredNames } from "./bindings";
+
+interface Package {
+  readonly directory: string;
+  readonly name: string;
+  readonly dependencies: string[];
+}
+
+const SOURCE_FILE = /\.[cm]?[jt]sx?$/;
+const IGNORED_DIRECTORIES = new Set(["node_modules", "dist", "build"]);
+
+/** Works out which files belong to a presentation, and which belong to libraries that it uses. */
+export class SourceFiles {
+  /** The presentation's directory, without any links */
+  readonly root: string;
+  private readonly repository: string | null;
+
+  constructor(root: string) {
+    this.root = realpathSync(root);
+    this.repository = findDirectoryWith(this.root, ".git");
+  }
+
+  /** Returns the name of the library that a file is in, or null if it's in the presentation. */
+  getLibraryName(file: string): string | null {
+    if (contains(this.root, file)) {
+      return null;
+    }
+    const directory = findDirectoryWith(path.dirname(file), "package.json");
+    return (directory && readPackage(directory)?.name) ?? path.basename(path.dirname(file));
+  }
+
+  /**
+   * Whether a file can be changed. Libraries can only be changed if they're in the same repository
+   * as the presentation, so that its history has every change that's been made.
+   */
+  isEditable(file: string): boolean {
+    if (!existsSync(file)) {
+      return false;
+    }
+    const realFile = realpathSync(file);
+    if (realFile.split(path.sep).includes("node_modules")) {
+      return false;
+    }
+    return (
+      contains(this.root, realFile) ||
+      (this.repository !== null &&
+        findDirectoryWith(path.dirname(realFile), ".git") === this.repository)
+    );
+  }
+
+  /** Returns the packages that use something from a library, including through other parts of it. */
+  getUsers(file: string, name: string): string[] {
+    const directory = findDirectoryWith(path.dirname(file), "package.json");
+    const library = directory && readPackage(directory);
+    if (!library || this.repository === null) {
+      return [];
+    }
+
+    const pattern = createNamePattern(getDependentNames(library.directory, name));
+    return findPackages(this.repository)
+      .filter(({ dependencies }) => dependencies.includes(library.name))
+      .filter((user) =>
+        findSourceFiles(user.directory).some((sourceFile) => {
+          const code = readFileSync(sourceFile, "utf8");
+          const isImported = code.includes(`"${library.name}`) || code.includes(`'${library.name}`);
+          return isImported && pattern.test(code);
+        }),
+      )
+      .map((user) => path.basename(user.directory))
+      .sort();
+  }
+}
+
+/** Returns a name along with the names of everything in a library that uses it. */
+function getDependentNames(directory: string, name: string): Set<string> {
+  const declarations = findSourceFiles(directory).flatMap((file) => {
+    const code = readFileSync(file, "utf8");
+    try {
+      return parseSource(code, file).program.body.map((statement) => ({
+        names: getDeclaredNames(statement),
+        code: code.slice(statement.start ?? 0, statement.end ?? 0),
+      }));
+    } catch {
+      return [];
+    }
+  });
+
+  const names = new Set([name]);
+  let size = 0;
+  while (names.size > size) {
+    size = names.size;
+    const pattern = createNamePattern(names);
+    for (const declaration of declarations) {
+      if (pattern.test(declaration.code)) {
+        declaration.names.forEach((declaredName) => names.add(declaredName));
+      }
+    }
+  }
+  return names;
+}
+
+function createNamePattern(names: Set<string>): RegExp {
+  const escapedNames = [...names].map((name) => name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  return new RegExp(`(?<![\\w$])(${escapedNames.join("|")})(?![\\w$])`);
+}
+
+function findPackages(directory: string): Package[] {
+  const ownPackage = readPackage(directory);
+  return [
+    ...(ownPackage === null ? [] : [ownPackage]),
+    ...getSubdirectories(directory).flatMap(findPackages),
+  ];
+}
+
+function findSourceFiles(directory: string): string[] {
+  const files = readdirSync(directory, { withFileTypes: true })
+    .filter((entry) => entry.isFile() && SOURCE_FILE.test(entry.name))
+    .map(({ name }) => path.join(directory, name));
+  return [...files, ...getSubdirectories(directory).flatMap(findSourceFiles)];
+}
+
+function getSubdirectories(directory: string): string[] {
+  return readdirSync(directory, { withFileTypes: true })
+    .filter(
+      (entry) =>
+        entry.isDirectory() && !entry.name.startsWith(".") && !IGNORED_DIRECTORIES.has(entry.name),
+    )
+    .map(({ name }) => path.join(directory, name));
+}
+
+function readPackage(directory: string): Package | null {
+  try {
+    const contents = JSON.parse(readFileSync(path.join(directory, "package.json"), "utf8")) as {
+      name?: string;
+      dependencies?: Record<string, string>;
+      devDependencies?: Record<string, string>;
+    };
+    return {
+      directory,
+      name: contents.name ?? path.basename(directory),
+      dependencies: Object.keys({ ...contents.dependencies, ...contents.devDependencies }),
+    };
+  } catch {
+    return null;
+  }
+}
+
+/** Returns the closest directory, starting with the one given, that contains something. */
+function findDirectoryWith(directory: string, name: string): string | null {
+  if (existsSync(path.join(directory, name))) {
+    return directory;
+  }
+  const parent = path.dirname(directory);
+  return parent === directory ? null : findDirectoryWith(parent, name);
+}
+
+function contains(directory: string, file: string): boolean {
+  const relativePath = path.relative(directory, file);
+  return !relativePath.startsWith("..") && !path.isAbsolute(relativePath);
+}

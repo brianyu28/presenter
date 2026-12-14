@@ -10,7 +10,7 @@ interface ValueCode {
 
 /** Properties whose values are written as constants, like `Anchor.CENTER`. */
 export const ENUMS: Record<string, { readonly name: string; readonly values: string[] }> = {
-  alignment: { name: "Alignment", values: ["Left", "Center", "Right"] },
+  alignment: { name: "Alignment", values: ["left", "center", "right"] },
   anchor: {
     name: "Anchor",
     values: [

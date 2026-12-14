@@ -6,6 +6,7 @@
   --text: light-dark(#1d1f22, #e8e9eb);
   --muted: light-dark(#62666c, #a0a4aa);
   --accent: #2f7de1;
+  --template: #c2610c;
   font:
     13px/1.4 system-ui,
     sans-serif;
@@ -62,8 +63,102 @@ header {
   padding: 8px 12px;
 }
 
-header select {
-  max-width: 320px;
+.separator {
+  border-left: 1px solid var(--border);
+  height: 20px;
+}
+
+.primary {
+  background: var(--accent);
+  border-color: transparent;
+  color: white;
+}
+
+.menu {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 4px 20px rgb(0 0 0 / 25%);
+  color: inherit;
+  inset: auto;
+  margin: 0;
+  max-height: 70vh;
+  overflow-y: auto;
+  padding: 10px;
+  position: fixed;
+  width: 260px;
+}
+
+.menu input {
+  width: 100%;
+}
+
+.menu form {
+  display: grid;
+  gap: 8px;
+}
+
+h3 {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+  margin: 12px 0 4px;
+}
+
+.slides {
+  background: var(--surface);
+  border-right: 1px solid var(--border);
+  flex: none;
+  list-style: none;
+  margin: 0;
+  overflow-y: auto;
+  padding: 8px;
+  width: 188px;
+}
+
+.slides li {
+  border-block: 2px solid transparent;
+}
+
+.slides li.drop-before {
+  border-top-color: var(--accent);
+}
+
+.slides li.drop-after {
+  border-bottom-color: var(--accent);
+}
+
+.slides button {
+  display: grid;
+  gap: 4px;
+  padding: 6px;
+}
+
+.slides button[aria-current] {
+  background: color-mix(in srgb, var(--accent) 16%, var(--surface));
+  border-color: var(--accent);
+}
+
+.slides canvas {
+  border: 1px solid var(--border);
+  width: 100%;
+}
+
+.slides span {
+  font-size: 11px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 8px 0;
+}
+
+.actions button {
+  padding: 2px 8px;
 }
 
 .build {
@@ -110,6 +205,59 @@ main {
   outline: 2px solid var(--accent);
   pointer-events: none;
   position: absolute;
+}
+
+.outline.line {
+  outline: none;
+}
+
+.handle {
+  background: white;
+  border: 2px solid var(--accent);
+  border-radius: 50%;
+  height: 11px;
+  left: 50%;
+  pointer-events: auto;
+  position: absolute;
+  top: 50%;
+  translate: -50% -50%;
+  width: 11px;
+}
+
+.handle:is(.nw, .w, .sw) {
+  left: 0;
+}
+
+.handle:is(.ne, .e, .se) {
+  left: 100%;
+}
+
+.handle:is(.nw, .n, .ne) {
+  top: 0;
+}
+
+.handle:is(.sw, .s, .se) {
+  top: 100%;
+}
+
+.handle:is(.nw, .se) {
+  cursor: nwse-resize;
+}
+
+.handle:is(.ne, .sw) {
+  cursor: nesw-resize;
+}
+
+.handle:is(.n, .s) {
+  cursor: ns-resize;
+}
+
+.handle:is(.e, .w) {
+  cursor: ew-resize;
+}
+
+.handle:is(.start, .end) {
+  cursor: move;
 }
 
 .outline.hover {
@@ -188,6 +336,15 @@ dd textarea {
   width: 100%;
 }
 
+dd textarea {
+  display: block;
+  resize: vertical;
+}
+
+dd input.unset {
+  opacity: 0.4;
+}
+
 dd input[type="color"] {
   height: 28px;
   padding: 2px;
@@ -221,13 +378,6 @@ summary {
   white-space: nowrap;
 }
 
-.message span {
-  flex-basis: 100%;
-  font-family: ui-monospace, monospace;
-  font-size: 12px;
-  overflow-wrap: anywhere;
-}
-
 .message {
   align-items: center;
   background: var(--surface);
@@ -243,4 +393,20 @@ summary {
   padding: 10px 14px;
   position: fixed;
   transform: translateX(-50%);
+}
+
+.lock {
+  color: var(--muted);
+  display: grid;
+  gap: 6px;
+  justify-items: start;
+  margin: 8px 0;
+}
+
+.editing-template header {
+  box-shadow: inset 0 3px var(--template);
+}
+
+.editing-template .outline {
+  outline-color: var(--template);
 }

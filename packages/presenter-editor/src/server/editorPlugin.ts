@@ -1,59 +1,78 @@
 import { randomUUID } from "crypto";
-import { existsSync, readFileSync, realpathSync } from "fs";
+import { existsSync, readFileSync } from "fs";
 import type { IncomingMessage, ServerResponse } from "http";
 import path from "path";
 import { fileURLToPath } from "url";
 import type { Plugin } from "vite";
 
 import { Api, EDITOR_PATH, TOKEN_HEADER } from "../shared/protocol";
+import { ComponentCatalog } from "./ComponentCatalog";
 import { EditorError } from "./EditorError";
 import { inspectSite } from "./inspectSite";
+import { SlideEditor } from "./SlideEditor";
 import { SourceEditor } from "./SourceEditor";
+import { SourceFiles } from "./SourceFiles";
 import { SourceModules } from "./SourceModules";
+import { traceProperties } from "./traceProperties";
 
 const ASSETS: Record<string, string> = {
   "client.css": "text/css",
   "client.js": "text/javascript",
   "runtime.js": "text/javascript",
 };
-const MAX_REQUEST_LENGTH = 1_000_000;
+/** Large enough for images */
+const MAX_REQUEST_LENGTH = 50_000_000;
 
 /** A Vite plugin that traces a presentation's code as it's loaded, and serves its editor. */
 export function editorPlugin(root: string): Plugin {
-  const realRoot = realpathSync(root);
   const assetsDirectory = path.dirname(fileURLToPath(import.meta.url));
   // Other websites could otherwise send requests that edit files
   const token = randomUUID();
 
-  const isEditable = (file: string) => {
-    if (!existsSync(file)) {
-      return false;
-    }
-    const relativePath = path.relative(realRoot, realpathSync(file));
-    return (
-      !relativePath.startsWith("..") &&
-      !path.isAbsolute(relativePath) &&
-      !relativePath.split(path.sep).includes("node_modules")
-    );
-  };
+  const files = new SourceFiles(root);
   const modules = new SourceModules();
-  const editor = new SourceEditor(modules, isEditable);
+  const editor = new SourceEditor(modules, files);
+  const catalog = new ComponentCatalog(files);
+  const slideEditor = new SlideEditor(modules, files, editor, catalog);
   const api: Api = {
-    inspect: ({ sites }) => sites.map((site) => inspectSite(modules, site, realRoot, isEditable)),
-    edit: ({ changes }) => editor.edit(changes),
+    inspect: ({ sites }) => sites.map((site) => inspectSite(modules, files, site)),
+    trace: ({ requests }) => requests.map((request) => traceProperties(modules, files, request)),
+    getUsers: ({ module, name }) => {
+      const file = modules.getModule(module)?.file;
+      return file === undefined ? [] : files.getUsers(file, name);
+    },
+    edit: ({ changes, isAmending }) => editor.edit(changes, isAmending),
+    replaceEdit: ({ changes }) => editor.replaceEdit(changes),
     undo: () => editor.undo(),
     redo: () => editor.redo(),
+
+    getComponents: () =>
+      catalog.getComponents().map(({ description, id, kind, library, name }) => ({
+        description,
+        id,
+        kind,
+        library,
+        name,
+      })),
+    getComponentCalls: (request) => slideEditor.getComponentCalls(request),
+    setOption: (request) => slideEditor.setOption(request),
+    addObject: (request) => slideEditor.addObject(request),
+    addImage: (request) => slideEditor.addImage(request),
+    duplicateObject: (request) => slideEditor.duplicateObject(request),
+    addSlide: (request) => slideEditor.addSlide(request),
+    duplicateSlide: (request) => slideEditor.duplicateSlide(request),
+    removeItem: (request) => slideEditor.removeItem(request),
+    moveItem: (request) => slideEditor.moveItem(request),
   };
 
   return {
     name: "presenter-editor",
     enforce: "pre",
 
-    transform(code, id) {
-      const isSource = /\.[cm]?[jt]sx?$/.test(id) && !id.includes("/node_modules/");
+    async transform(code, id) {
       // Positions need to match the file, which they won't if something else has changed the code
       if (
-        !isSource ||
+        !isSourceFile(id) ||
         !path.isAbsolute(id) ||
         !existsSync(id) ||
         readFileSync(id, "utf8") !== code
@@ -61,7 +80,15 @@ export function editorPlugin(root: string): Plugin {
         return null;
       }
       try {
-        return modules.instrument(id, code);
+        return await modules.instrument(
+          id,
+          code,
+          files.getLibraryName(id) === null,
+          async (source) => {
+            const importedId = (await this.resolve(source, id))?.id;
+            return importedId !== undefined && isSourceFile(importedId) ? importedId : null;
+          },
+        );
       } catch {
         // Vite reports syntax errors
         return null;
@@ -117,7 +144,8 @@ async function handleApiRequest(
     if (!Object.hasOwn(api, method)) {
       throw new EditorError(`Unknown method: ${method}`);
     }
-    const result = api[method as keyof Api](JSON.parse(await readBody(request)));
+    const handler = api[method as keyof Api] as (body: unknown) => unknown;
+    const result = await handler(JSON.parse(await readBody(request)));
     send(response, 200, "application/json", JSON.stringify(result));
   } catch (error) {
     if (!(error instanceof EditorError)) {
@@ -146,6 +174,10 @@ function send(response: ServerResponse, status: number, contentType: string, bod
     "Cache-Control": "no-store",
   });
   response.end(body);
+}
+
+function isSourceFile(id: string): boolean {
+  return /\.[cm]?[jt]sx?$/.test(id) && !id.includes("/node_modules/");
 }
 
 function isLocalHost(host: string | undefined): boolean {

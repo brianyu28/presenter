@@ -1,51 +1,108 @@
-import { readFileSync, writeFileSync } from "fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "fs";
+import path from "path";
 
-import type { ImportSpecifier } from "@babel/types";
 import MagicString from "magic-string";
 
 import { Change, HistoryState } from "../shared/protocol";
-import { Located } from "./ast";
+import { addProperties, ImportEditor } from "./codeEdits";
 import { EditorError } from "./EditorError";
-import { getNestedObjects, getPropertiesObject } from "./inspectSite";
+import { Formatter } from "./formatCode";
+import { SourceFiles } from "./SourceFiles";
 import { SourceModule, SourceModules } from "./SourceModules";
 
-interface FileEdit {
+/** What's in a file, or null if there isn't one. Anything that isn't code is a buffer. */
+type Contents = string | Buffer | null;
+
+export interface FileChange {
   readonly file: string;
-  readonly before: string;
-  readonly after: string;
+  readonly before: Contents;
+  readonly after: Contents;
+}
+
+interface FileEdit extends FileChange {
+  /** The file as it was before the edit, if it was already part of the presentation */
+  readonly module?: SourceModule;
 }
 
 /** Changes a presentation's source code, and keeps track of changes so they can be undone. */
 export class SourceEditor {
   private readonly undoStack: FileEdit[][] = [];
   private readonly redoStack: FileEdit[][] = [];
+  private readonly formatter: Formatter;
 
   constructor(
     private readonly modules: SourceModules,
-    private readonly isEditable: (file: string) => boolean,
-  ) {}
+    private readonly files: SourceFiles,
+  ) {
+    this.formatter = new Formatter(files.root);
+  }
 
-  edit(changes: Change[]): HistoryState {
+  edit(changes: Change[], isAmending: boolean): Promise<HistoryState> {
+    return this.applyEdits(this.getEdits(changes, []), isAmending);
+  }
+
+  /** Writes new versions of files, as a single step that can be undone. */
+  async applyEdits(newEdits: FileEdit[], isAmending = false): Promise<HistoryState> {
+    const edits = await this.format(newEdits);
+    if (edits.length > 0) {
+      writeEdits(edits);
+      const previousEdits = (isAmending && this.undoStack.pop()) || [];
+      this.undoStack.push(combineEdits(previousEdits, edits));
+      this.redoStack.length = 0;
+    }
+    return this.getState(edits.length > 0);
+  }
+
+  async replaceEdit(changes: Change[]): Promise<HistoryState> {
+    const previousEdits = this.undoStack.at(-1) ?? [];
+    const edits = await this.format(this.getEdits(changes, previousEdits));
+    const files = new Set([...previousEdits, ...edits].map(({ file }) => file));
+    const transitions = Array.from(files, (file) => {
+      const previousEdit = previousEdits.find((edit) => edit.file === file);
+      const edit = edits.find((other) => other.file === file);
+      const original = (previousEdit ?? edit)!.before;
+      return { file, before: previousEdit?.after ?? original, after: edit?.after ?? original };
+    }).filter(({ after, before }) => before !== after);
+
+    writeEdits(transitions);
+    this.undoStack.pop();
+    if (edits.length > 0) {
+      this.undoStack.push(edits);
+    }
+    this.redoStack.length = 0;
+    return this.getState(transitions.length > 0);
+  }
+
+  /** Returns what changes do to each file, which can be as it was before some other edits. */
+  private getEdits(changes: Change[], laterEdits: FileEdit[]): FileEdit[] {
     const changesByModule = new Map<SourceModule, Change[]>();
     for (const change of changes) {
-      const module = this.modules.getCall(change.site)?.module;
-      if (module === undefined) {
+      const module =
+        laterEdits.find((edit) => edit.module?.key === change.module)?.module ??
+        this.modules.getModule(change.module);
+      if (module === null) {
         throw new EditorError("The code has changed since this was selected. Try again.");
       }
       changesByModule.set(module, [...(changesByModule.get(module) ?? []), change]);
     }
-
-    const edits = Array.from(changesByModule, ([module, moduleChanges]): FileEdit => ({
+    return Array.from(changesByModule, ([module, moduleChanges]) => ({
+      module,
       file: module.file,
       before: module.code,
       after: this.getEditedCode(module, moduleChanges),
     })).filter(({ before, after }) => before !== after);
-    if (edits.length > 0) {
-      writeEdits(edits);
-      this.undoStack.push(edits);
-      this.redoStack.length = 0;
-    }
-    return this.getState(edits.length > 0);
+  }
+
+  private async format(edits: FileEdit[]): Promise<FileEdit[]> {
+    const formattedEdits = await Promise.all(
+      edits.map(async (edit) => {
+        const { after, before, file } = edit;
+        return typeof after !== "string" || Buffer.isBuffer(before)
+          ? edit
+          : { ...edit, after: await this.formatter.format(file, before, after) };
+      }),
+    );
+    return formattedEdits.filter(({ before, after }) => before !== after);
   }
 
   undo(): HistoryState {
@@ -73,11 +130,12 @@ export class SourceEditor {
   }
 
   private getEditedCode(module: SourceModule, changes: Change[]): string {
-    if (!this.isEditable(module.file)) {
-      throw new EditorError("This code is in a library, so it can't be edited here.");
+    if (!this.files.isEditable(module.file)) {
+      throw new EditorError("This code is in a library that can't be edited here.");
     }
 
     const output = new MagicString(module.code);
+    const imports = new ImportEditor(module);
     for (const change of changes) {
       switch (change.type) {
         case "replace":
@@ -87,102 +145,53 @@ export class SourceEditor {
           addProperties(output, module, change);
           break;
         case "import":
-          addImport(output, module, change.name);
+          imports.add("presenter", change.name);
           break;
       }
     }
+    imports.apply(output);
     return output.toString();
   }
 }
 
+/** Returns edits that do the same thing as making some edits and then some others. */
+function combineEdits(firstEdits: FileEdit[], secondEdits: FileEdit[]): FileEdit[] {
+  const edits = new Map(firstEdits.map((edit) => [edit.file, edit]));
+  for (const edit of secondEdits) {
+    const firstEdit = edits.get(edit.file);
+    edits.set(edit.file, firstEdit ? { ...firstEdit, after: edit.after } : edit);
+  }
+  return [...edits.values()];
+}
+
 /** Writes to files, as long as none of them have been changed by something else. */
-function writeEdits(edits: FileEdit[]): void {
+function writeEdits(edits: FileChange[]): void {
   for (const { before, file } of edits) {
-    if (readFileSync(file, "utf8") !== before) {
+    if (!isUnchanged(file, before)) {
       throw new EditorError(
-        "This file has been changed outside of the editor, so it was left alone.",
+        `${path.basename(file)} has been changed outside of the editor, so it was left alone.`,
       );
     }
   }
-  for (const { after, file } of edits) {
-    writeFileSync(file, after);
-  }
-}
 
-function addProperties(
-  output: MagicString,
-  module: SourceModule,
-  { path, properties, site }: Extract<Change, { type: "add-properties" }>,
-): void {
-  const call = module.calls[Number(site.split(":")[1])];
-  if (call === undefined) {
-    return;
-  }
-
-  let object = getPropertiesObject(call);
-  for (const name of path) {
-    const nested = object && getNestedObjects(object).find(([key]) => key === name);
-    object = nested?.[1] ?? null;
-    if (object === null) {
-      throw new EditorError("There's nowhere in this call to add a property.");
+  // Files are added before anything uses them, and removed after nothing does
+  const getOrder = ({ after, before }: FileChange) =>
+    before === null ? 0 : after === null ? 2 : 1;
+  for (const { after, file } of edits.toSorted((a, b) => getOrder(a) - getOrder(b))) {
+    if (after === null) {
+      rmSync(file);
+    } else {
+      mkdirSync(path.dirname(file), { recursive: true });
+      writeFileSync(file, after);
     }
   }
-
-  const items = properties.map(({ key, text }) => `${key}: ${text}`);
-  if (object !== null) {
-    insertIntoList(output, module.code, object.properties as Located[], items, object.start + 1);
-    return;
-  }
-  const lastArgument = call.arguments.at(-1) as Located | undefined;
-  output.appendLeft(
-    lastArgument?.end ?? call.end - 1,
-    `${lastArgument === undefined ? "" : ", "}{ ${items.join(", ")} }`,
-  );
 }
 
-function addImport(output: MagicString, module: SourceModule, name: string): void {
-  const imports = module.ast.program.body.filter(
-    (statement) => statement.type === "ImportDeclaration" && statement.importKind !== "type",
-  ) as Located<
-    Extract<SourceModule["ast"]["program"]["body"][number], { type: "ImportDeclaration" }>
-  >[];
-
-  const isImported = imports.some(({ specifiers }) =>
-    specifiers.some((specifier) => specifier.local.name === name),
-  );
-  if (isImported) {
-    return;
+function isUnchanged(file: string, contents: Contents): boolean {
+  if (contents === null || !existsSync(file)) {
+    return contents === null && !existsSync(file);
   }
-
-  const specifiers = imports
-    .find(({ source }) => source.value === "presenter")
-    ?.specifiers.filter(
-      (specifier): specifier is ImportSpecifier => specifier.type === "ImportSpecifier",
-    );
-  if (specifiers !== undefined && specifiers.length > 0) {
-    insertIntoList(output, module.code, specifiers as Located[], [name], 0);
-  } else {
-    output.prependLeft(imports[0]?.start ?? 0, `import { ${name} } from "presenter";\n`);
-  }
-}
-
-/** Adds to the end of a list, like an object's properties, using new lines if the list does. */
-function insertIntoList(
-  output: MagicString,
-  code: string,
-  existingItems: Located[],
-  newItems: string[],
-  emptyPosition: number,
-): void {
-  const lastItem = existingItems.at(-1);
-  if (lastItem === undefined) {
-    output.appendLeft(emptyPosition, ` ${newItems.join(", ")} `);
-    return;
-  }
-
-  // Adding straight after the last item keeps any trailing comma at the end
-  const lineStart = code.lastIndexOf("\n", lastItem.start) + 1;
-  const indent = code.slice(lineStart, lastItem.start);
-  const separator = /^\s*$/.test(indent) ? `,\n${indent}` : ", ";
-  output.appendLeft(lastItem.end, newItems.map((item) => separator + item).join(""));
+  return Buffer.isBuffer(contents)
+    ? contents.equals(readFileSync(file))
+    : contents === readFileSync(file, "utf8");
 }
