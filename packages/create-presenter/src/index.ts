@@ -103,6 +103,10 @@ async function main() {
     }
   }
 
+  if (!isLib) {
+    addEditorScript(packageManager, projectDirectory);
+  }
+
   console.log(
     `\n\x1b[32mSuccess! Created ${projectType} "${projectName}" at ${projectDirectory}\x1b[0m`,
   );
@@ -117,7 +121,26 @@ async function main() {
     console.log("\nTo run your presentation, run:");
     console.log(`\n  $ cd ${projectName}`);
     console.log(`\n  $ ${packageManager} run serve\n`);
+    console.log("To edit it in the visual editor instead, run:");
+    console.log(`\n  $ ${packageManager} run editor\n`);
   }
+}
+
+/**
+ * Adds a script that opens the visual editor. It runs the latest version without installing it,
+ * since the editor is downloaded once for everyone's presentations and updates itself.
+ */
+function addEditorScript(packageManager: string, projectDirectory: string): void {
+  const commands: Record<string, string> = {
+    bun: "bunx presenter-editor",
+    pnpm: "pnpm dlx presenter-editor",
+  };
+  const packagePath = path.join(projectDirectory, "package.json");
+  const projectPackage = JSON.parse(fs.readFileSync(packagePath, "utf8"));
+  // Without --yes, npx asks before it downloads, which is what running the script asked for
+  const command = commands[packageManager] ?? "npx --yes presenter-editor";
+  projectPackage.scripts = { ...projectPackage.scripts, editor: command };
+  fs.writeFileSync(packagePath, `${JSON.stringify(projectPackage, null, 2)}\n`);
 }
 
 function addPrettier(projectDirectory: string): void {

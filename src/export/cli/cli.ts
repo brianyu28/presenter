@@ -3,11 +3,17 @@ import path from "path";
 import { parseArgs } from "util";
 
 import { ExportConfig } from "../types/ExportConfig";
+import { runEdit } from "./runEdit";
 import { EXPORT_TYPES, ExportType, runExport } from "./runExport";
 
 const IMAGE_FORMATS = ["png", "jpeg", "webp", "svg"] as const;
 
 const HELP = `Usage: presenter export <type> [options]
+       presenter edit [directory] [options]
+
+Commands:
+  export       Export the presentation in this directory
+  edit         Open the visual editor, from the presenter-editor package
 
 Types:
   pdf          A PDF with a page for each key build
@@ -27,6 +33,13 @@ Options:
 Defaults can be set in presenter.config.ts.`;
 
 async function main(): Promise<void> {
+  const args = process.argv.slice(2).filter((arg) => arg !== "--");
+  // The editor has its own options
+  if (args[0] === "edit") {
+    await runEdit(args.slice(1));
+    return;
+  }
+
   const { positionals, values } = parseArgs({
     // Some package managers pass along the `--` that separates their own options
     args: process.argv.slice(2).filter((arg) => arg !== "--"),

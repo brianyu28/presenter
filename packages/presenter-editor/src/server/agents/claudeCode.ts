@@ -1,0 +1,262 @@
+import path from "path";
+
+import { AgentDetails } from "../../shared/protocol";
+import { DEFAULT_CHOICE } from "../../shared/settings";
+import { AgentOutput, CommandAgent } from "./Agent";
+
+/** The parts of Claude Code's events that matter here. */
+interface ClaudeEvent {
+  readonly type: string;
+  readonly subtype?: string;
+  readonly session_id?: string;
+  readonly message?: { readonly content?: ContentBlock[] };
+  /** Why a reply failed, like "authentication_failed", which comes with a message that says so */
+  readonly error?: string;
+  readonly event?: {
+    readonly type: string;
+    readonly content_block?: ContentBlock;
+    readonly delta?: { readonly type: string; readonly text?: string };
+  };
+  readonly is_error?: boolean;
+  readonly result?: string;
+  readonly errors?: string[];
+}
+
+interface ContentBlock {
+  readonly type: string;
+  readonly text?: string;
+  readonly name?: string;
+  readonly input?: Record<string, unknown>;
+}
+
+/** What Claude Code says about itself when an app that runs it connects. */
+interface ConnectionEvent {
+  readonly type: string;
+  readonly response?: {
+    readonly response?: {
+      readonly account?: {
+        readonly email?: string;
+        readonly tokenSource?: string;
+      };
+      readonly models?: {
+        readonly value: string;
+        readonly displayName: string;
+        readonly description?: string;
+        readonly overflow?: boolean;
+        readonly supportedEffortLevels?: string[];
+      }[];
+    };
+  };
+}
+
+const TOOLS = ["Read", "Edit", "Write", "Glob", "Grep", "Skill"];
+/**
+ * Only lets commands change files that could be edited anyway, and keeps them from using the
+ * network. If that's not possible on this computer, then Claude Code doesn't start.
+ */
+const COMMAND_SETTINGS = {
+  sandbox: {
+    enabled: true,
+    autoAllowBashIfSandboxed: true,
+    allowUnsandboxedCommands: false,
+    failIfUnavailable: true,
+  },
+};
+const COMMON_ARGUMENTS = [
+  "--print",
+  "--input-format=stream-json",
+  "--output-format=stream-json",
+  "--verbose",
+  "--strict-mcp-config",
+];
+
+export const claudeCode: CommandAgent = {
+  kind: "command",
+  id: "claude-code",
+  name: "Claude Code",
+  command: "claude",
+  installUrl: "https://claude.com/claude-code",
+  accountName: "Claude account",
+  apiKey: {
+    provider: "anthropic",
+    variable: "ANTHROPIC_API_KEY",
+    overridingVariables: [
+      "ANTHROPIC_AUTH_TOKEN",
+      "CLAUDE_CODE_USE_BEDROCK",
+      "CLAUDE_CODE_USE_VERTEX",
+      "CLAUDE_CODE_USE_FOUNDRY",
+    ],
+  },
+
+  configVariable: "CLAUDE_CONFIG_DIR",
+  defaultConfigDirectory: ".claude",
+
+  detailsCommand: {
+    arguments: [...COMMON_ARGUMENTS, "--no-session-persistence"],
+    input: `${JSON.stringify({
+      type: "control_request",
+      request_id: "details",
+      request: { subtype: "initialize" },
+    })}\n`,
+    parseEvent(event): AgentDetails | null {
+      const { response, type } = event as ConnectionEvent;
+      if (type !== "control_response") {
+        return null;
+      }
+      const { account, models = [] } = response?.response ?? {};
+      return {
+        // It also says what plan this is, but that can be from before the plan was changed
+        account: account?.email ?? (account?.tokenSource === "none" ? null : "Signed in"),
+        models: models.map((model) => ({
+          id: model.value,
+          name: model.value === DEFAULT_CHOICE ? "Default" : model.displayName,
+          description: model.description ?? "",
+          efforts: model.supportedEffortLevels ?? [],
+          isMinor: model.overflow === true,
+        })),
+      };
+    },
+  },
+
+  canSandboxCommands: (hasCommand) =>
+    process.platform === "darwin" ||
+    (process.platform === "linux" && hasCommand("bwrap") && hasCommand("socat")),
+
+  getArguments: ({
+    canRunCommands,
+    conversation,
+    editableDirectories,
+    effort,
+    guidance,
+    model,
+    protectedFiles,
+    readableDirectories,
+  }) => [
+    ...COMMON_ARGUMENTS,
+    "--include-partial-messages",
+    "--permission-mode=acceptEdits",
+    `--tools=${[...TOOLS, ...(canRunCommands ? ["Bash"] : [])].join(",")}`,
+    ...(canRunCommands ? [`--settings=${JSON.stringify(COMMAND_SETTINGS)}`] : []),
+    `--append-system-prompt=${guidance}`,
+    ...(conversation === null ? [] : [`--resume=${conversation}`]),
+    ...(model === null ? [] : [`--model=${model}`]),
+    ...(effort === null ? [] : [`--effort=${effort}`]),
+    ...editableDirectories.map((directory) => `--add-dir=${directory}`),
+    "--allowed-tools=Read(node_modules/**)",
+    ...readableDirectories.flatMap((directory) => [
+      `--allowed-tools=Read(${getRulePath(directory)})`,
+      `--disallowed-tools=Edit(${getRulePath(directory)})`,
+    ]),
+    ...protectedFiles.map((pattern) => `--disallowed-tools=Edit(${pattern})`),
+  ],
+
+  getInput: ({ attachments, image, prompt }) => {
+    const content = [
+      { type: "text", text: prompt },
+      ...(image === null
+        ? []
+        : [{ type: "image", source: { type: "base64", media_type: "image/png", data: image } }]),
+      ...attachments.map(({ data, mediaType }) => ({
+        type: "image",
+        source: { type: "base64", media_type: mediaType, data },
+      })),
+    ];
+    return `${JSON.stringify({ type: "user", message: { role: "user", content } })}\n`;
+  },
+
+  parseEvent(event) {
+    const {
+      error,
+      errors,
+      event: part,
+      is_error,
+      message,
+      result,
+      session_id,
+      subtype,
+      type,
+    } = event as ClaudeEvent;
+    if (type === "system" && subtype === "init" && session_id !== undefined) {
+      return [{ type: "conversation", id: session_id }];
+    }
+    if (type === "stream_event") {
+      if (part?.type === "content_block_start" && part.content_block?.type === "text") {
+        return [{ type: "text", text: "\n\n" }];
+      }
+      return part?.delta?.type === "text_delta"
+        ? [{ type: "text", text: part.delta.text ?? "" }]
+        : [];
+    }
+    if (type === "assistant" && error !== undefined) {
+      const text = (message?.content ?? []).map((block) => block.text ?? "").join(" ");
+      return [{ type: "error", message: describeError(error, text.trim()) }];
+    }
+    if (type === "assistant") {
+      return (message?.content ?? [])
+        .filter((block) => block.type === "tool_use")
+        .map((block): AgentOutput => ({ type: "activity", text: describeTool(block) }));
+    }
+    if (type === "result" && (is_error || subtype !== "success")) {
+      const reason = result || errors?.join(" ") || "";
+      return [{ type: "error", message: describeError(null, reason) }];
+    }
+    return [];
+  },
+};
+
+/**
+ * Explains why Claude Code couldn't reply, from what kind of problem it says that it was and its
+ * own short message, like "Not logged in · Please run /login", which is about its own commands.
+ */
+export function describeError(kind: string | null, text: string): string {
+  const said = text === "" ? "" : ` Claude Code said “${text}”.`;
+  if (kind === "authentication_failed" || /not logged in|invalid api key/i.test(text)) {
+    return /api key/i.test(text)
+      ? "Claude Code didn’t accept the API key. Check it in the settings."
+      : "Claude Code isn’t signed in. Run claude in a terminal to sign in, then try again.";
+  }
+  if (kind === "billing_error" || /credit balance/i.test(text)) {
+    return `This account doesn’t have enough credits.${said}`;
+  }
+  if (kind === "rate_limit" || /hit your .*limit/i.test(text)) {
+    return /hit your .*limit|usage limit/i.test(text)
+      ? `You’ve reached a usage limit for Claude.${said}`
+      : "Claude is getting too many requests right now. Try again in a moment.";
+  }
+  if (/prompt is too long/i.test(text)) {
+    return "This conversation is too long to continue. Start a new conversation instead.";
+  }
+  if (kind === "max_output_tokens") {
+    return "The reply was too long, so it was cut off. Try asking for less at once.";
+  }
+  if (/connection error|fetch failed|ENOTFOUND|ECONNREFUSED/i.test(text)) {
+    return "Claude Code couldn’t reach Claude. Check your internet connection, then try again.";
+  }
+  if (kind === "server_error") {
+    return `Claude is having problems right now. Try again in a moment.${said}`;
+  }
+  return text === "" ? "Claude Code stopped before it finished." : text;
+}
+
+/** Returns everything in a directory as it's written in a rule, where `/` isn't the root. */
+function getRulePath(directory: string): string {
+  return `/${directory.split(path.sep).join("/")}/**`;
+}
+
+function describeTool({ input, name }: ContentBlock): string {
+  const file = input?.["file_path"];
+  const fileName = typeof file === "string" ? path.basename(file) : "a file";
+  switch (name) {
+    case "Read":
+      return `Reading ${fileName}`;
+    case "Edit":
+    case "Write":
+      return `Editing ${fileName}`;
+    case "Bash":
+      return String(input?.["description"] ?? "Running a command");
+    case "Skill":
+      return `Using the ${String(input?.["skill"])} skill`;
+    default:
+      return "Searching the code";
+  }
+}

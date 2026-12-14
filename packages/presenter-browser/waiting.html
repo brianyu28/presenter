@@ -18,11 +18,16 @@
     </style>
   </head>
   <body>
-    <p>Waiting for a presentation at <strong id="address"></strong></p>
-    <p>To use a different port, choose File &gt; Change Port…</p>
+    <p>Waiting for <span id="kind">a presentation</span> at <strong id="address"></strong></p>
+    <p>To use a different port, choose File &gt; <span id="menu-item">Open Presentation…</span></p>
     <script>
-      const address = new URLSearchParams(location.search).get("address");
+      const query = new URLSearchParams(location.search);
+      const address = query.get("address");
       document.getElementById("address").textContent = address;
+      if (query.get("kind") === "editor") {
+        document.getElementById("kind").textContent = "the editor";
+        document.getElementById("menu-item").textContent = "Open Editor…";
+      }
 
       // Open the presentation once it starts running
       setInterval(async () => {

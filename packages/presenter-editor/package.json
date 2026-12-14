@@ -1,0 +1,57 @@
+{
+  "name": "presenter-editor",
+  "version": "0.1.0",
+  "description": "A visual editor for Presenter.js presentations",
+  "keywords": [
+    "presenter",
+    "presentation",
+    "slides",
+    "editor"
+  ],
+  "type": "module",
+  "scripts": {
+    "build": "tsc && vite build --mode cli && vite build --mode runtime && vite build --mode client"
+  },
+  "bin": {
+    "presenter-editor": "dist/cli.mjs"
+  },
+  "exports": {
+    ".": "./dist/cli.mjs"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/brianyu28/presenter.git",
+    "directory": "packages/presenter-editor"
+  },
+  "bugs": {
+    "url": "https://github.com/brianyu28/presenter/issues"
+  },
+  "homepage": "https://github.com/brianyu28/presenter/tree/main/packages/presenter-editor#readme",
+  "author": "Brian Yu <brian@brianyu.me>",
+  "license": "GPL-3.0-or-later",
+  "files": [
+    "./dist/"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "peerDependencies": {
+    "presenter": ">=0.11.0",
+    "vite": ">=6"
+  },
+  "peerDependenciesMeta": {
+    "presenter": {
+      "optional": true
+    },
+    "vite": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@babel/parser": "^7.28.0",
+    "@babel/types": "^7.28.0",
+    "magic-string": "^0.30.17",
+    "typescript": "^6.0.2",
+    "vite": "^6.4.3"
+  }
+}

@@ -22,6 +22,8 @@ Add `--prettier` to set up [Prettier](https://prettier.io) for formatting code.
 
 With npm, options need an extra `--` before them, as in `npm create presenter my-presentation -- --prettier`. Other package managers don't need it.
 
+The presentation has scripts to run it (`npm run serve`), export it, and open it in the [visual editor](https://www.npmjs.com/package/presenter-editor) (`npm run editor`). The editor isn't installed with the presentation: the first time you open it, it's downloaded once for all of your presentations, and after that it updates itself when there's a new version.
+
 ## Create a Presenter.js Library
 
 To share themes, objects, and slides between presentations, create a library by running
