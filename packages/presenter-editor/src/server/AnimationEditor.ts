@@ -225,7 +225,7 @@ export class AnimationEditor {
     const props = properties === "" ? "{}" : `{ ${properties} }`;
     const options =
       this.findUsualOptions(module, call) ??
-      `{ duration: 800, easing: ${draft.imports.add("presenter", "Easing")}.CUBIC }`;
+      `{ duration: 1000, easing: ${draft.imports.add("presenter", "Easing")}.CUBIC }`;
     return `${this.importAnimation(draft, "Animate")}(${objectText}, ${props}, ${options})`;
   }
 

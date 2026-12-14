@@ -39,6 +39,34 @@ export class SourceFiles {
     return (directory && readPackage(directory)?.name) ?? path.basename(path.dirname(file));
   }
 
+  /** Whether a file can be changed, or made if it doesn't exist yet, by the same rules. */
+  canCreateOrEdit(file: string): boolean {
+    if (existsSync(file)) {
+      return this.isEditable(file);
+    }
+    // Goes by the closest folder that exists, and what's in the rest of the path
+    let directory = path.dirname(file);
+    while (!existsSync(directory) && path.dirname(directory) !== directory) {
+      directory = path.dirname(directory);
+    }
+    const rest = path.relative(directory, file).split(path.sep);
+    return (
+      !rest.some((part) => part === "node_modules" || part === ".git" || part === "..") &&
+      this.isEditable(directory)
+    );
+  }
+
+  /** Whether a file is part of the presentation or something that it uses, so it can be shown. */
+  isReadable(file: string): boolean {
+    const realFile = realpathSync(file);
+    return (
+      contains(this.root, file) ||
+      contains(this.root, realFile) ||
+      this.isEditable(file) ||
+      this.getLibraries().some(({ directory }) => contains(directory, realFile))
+    );
+  }
+
   /**
    * Whether a file can be changed. Libraries can only be changed if they're in the same repository
    * as the presentation, so that its history has every change that's been made.
@@ -48,7 +76,8 @@ export class SourceFiles {
       return false;
     }
     const realFile = realpathSync(file);
-    if (realFile.split(path.sep).includes("node_modules")) {
+    const parts = realFile.split(path.sep);
+    if (parts.includes("node_modules") || parts.includes(".git")) {
       return false;
     }
     return (

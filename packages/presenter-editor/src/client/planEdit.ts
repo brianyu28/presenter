@@ -101,14 +101,14 @@ const REPLACEABLE_CODE = /^(Color\(|Color\.[A-Z]+$|Anchor\.[A-Z_]+$|Alignment\.[
 
 /**
  * Works out how a property could be changed, given the code that its value comes from. Libraries
- * are only changed if `isEditingTemplate` is set, and otherwise lock what comes from them.
+ * are only changed if `isEditingSharedCode` is set, and otherwise lock what comes from them.
  */
 export function getPropertySource(
   runtime: Runtime,
   trace: PropertyTrace | undefined,
   holder: Holder,
   key: string,
-  isEditingTemplate: boolean,
+  isEditingSharedCode: boolean,
 ): PropertySource {
   const found = trace && findValue(runtime, trace, holder.props[key]);
   // An animation sets properties that aren't in its code by itself, such as when fading in
@@ -146,7 +146,7 @@ export function getPropertySource(
     site: (textStep ?? ownSteps[0] ?? steps.at(-1))?.site ?? null,
   };
 
-  if (isEditingTemplate) {
+  if (isEditingSharedCode) {
     const choices = getLibraryChoices(steps, value, isNumber);
     if (choices.length > 0) {
       return { ...base, choice: choices[0]!, alternative: choices[1] ?? null };

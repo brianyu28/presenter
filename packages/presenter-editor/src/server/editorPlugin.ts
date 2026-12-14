@@ -6,16 +6,19 @@ import { fileURLToPath } from "url";
 import type { Plugin } from "vite";
 
 import { AGENT_PATH, AgentRequest, Api, EDITOR_PATH, TOKEN_HEADER } from "../shared/protocol";
-import { AgentRunner } from "./agents/AgentRunner";
+import { AgentRunner, getFileChange } from "./agents/AgentRunner";
 import { AnimationEditor } from "./AnimationEditor";
 import { ComponentCatalog } from "./ComponentCatalog";
+import { ConversationStore } from "./ConversationStore";
+import { DeckTools } from "./DeckTools";
 import { EditorError } from "./EditorError";
+import { parseSource } from "./ast";
 import { inspectSite } from "./inspectSite";
 import { SettingsStore } from "./SettingsStore";
 import { SlideCode } from "./SlideCode";
 import { SlideEditor } from "./SlideEditor";
 import { SourceEditor } from "./SourceEditor";
-import { SourceFiles } from "./SourceFiles";
+import { isSourceFile as isCodeFile, SourceFiles } from "./SourceFiles";
 import { SourceModules } from "./SourceModules";
 import { traceProperties } from "./traceProperties";
 
@@ -42,6 +45,8 @@ export function editorPlugin(root: string): Plugin {
   const animationEditor = new AnimationEditor(modules, slideCode, catalog);
   const settings = new SettingsStore(files.root);
   const agentRunner = new AgentRunner(files, editor, settings);
+  const conversationStore = new ConversationStore(files.root);
+  const deckTools = new DeckTools(files, editor);
   const api: Api = {
     inspect: ({ sites }) => sites.map((site) => inspectSite(modules, files, site)),
     trace: ({ requests }) => requests.map((request) => traceProperties(modules, files, request)),
@@ -67,10 +72,17 @@ export function editorPlugin(root: string): Plugin {
     addObject: (request) => slideEditor.addObject(request),
     addImage: (request) => slideEditor.addImage(request),
     duplicateObject: (request) => slideEditor.duplicateObject(request),
+    copyObject: (request) => slideEditor.copyObject(request),
+    pasteObject: (request) => slideEditor.pasteObject(request),
     addSlide: (request) => slideEditor.addSlide(request),
     duplicateSlide: (request) => slideEditor.duplicateSlide(request),
     removeItem: (request) => slideEditor.removeItem(request),
     moveItem: (request) => slideEditor.moveItem(request),
+    groupItems: (request) => slideEditor.groupItems(request),
+    ungroupItem: (request) => slideEditor.ungroupItem(request),
+    getGroupOptions: (request) => slideEditor.getGroupOptions(request),
+    getItemName: (request) => slideEditor.getItemName(request),
+    renameItem: (request) => slideEditor.renameItem(request),
 
     getAnimationMethods: (request) => animationEditor.getAnimationMethods(request),
     addAnimation: (request) => animationEditor.addAnimation(request),
@@ -81,9 +93,74 @@ export function editorPlugin(root: string): Plugin {
     getSettings: () => settings.getFiles(),
     changeSettings: ({ changes, scope }) => settings.change(scope, changes),
 
+    readCode: ({ file }) => {
+      const realFile = path.resolve(files.root, file);
+      if (!isCodeFile(realFile) || !existsSync(realFile) || !files.isReadable(realFile)) {
+        throw new EditorError("That file can't be shown here.");
+      }
+      return {
+        file: realFile,
+        displayPath: path.relative(files.root, realFile),
+        code: readFileSync(realFile, "utf8"),
+        isEditable: files.isEditable(realFile),
+      };
+    },
+    saveCode: ({ before, code, file }) => {
+      if (!isCodeFile(file) || !files.isEditable(file)) {
+        throw new EditorError("This file can't be changed here.");
+      }
+      try {
+        parseSource(code, file);
+      } catch (error) {
+        const { loc, message } = error as { loc?: { line: number }; message: string };
+        return {
+          history: null,
+          error: message.replace(/ \(\d+:\d+\)$/, ""),
+          line: loc?.line ?? null,
+        };
+      }
+      return { history: editor.saveTypedCode(file, before, code), error: null };
+    },
+    getImages: () => deckTools.getImages(),
+    getTheme: () => deckTools.getTheme(),
+    setThemeValue: ({ file, text, value }) => deckTools.setThemeValue(file, value, text),
+    exportDeck: async ({ kind }) => ({ file: await deckTools.export(kind) }),
+    revealFile: ({ file }) => {
+      deckTools.reveal(file);
+      return null;
+    },
     getAgents: () => agentRunner.getAgents(),
+    setApiKey: async ({ key, provider }) => {
+      await agentRunner.keys.set(provider, key);
+      return null;
+    },
+    removeApiKey: async ({ provider }) => {
+      await agentRunner.keys.remove(provider);
+      return null;
+    },
     stopAgent: () => {
       agentRunner.stop();
+      return null;
+    },
+    revertChanges: ({ changes }) => {
+      const fileChanges = changes.map((change) => getFileChange(files.root, change));
+      // Only files that the editor could have changed in the first place can be put back
+      const outside = fileChanges.find(({ file }) => !files.canCreateOrEdit(file));
+      if (outside !== undefined) {
+        throw new EditorError(`${path.basename(outside.file)} can't be changed here.`);
+      }
+      return editor.revert(fileChanges);
+    },
+    getConversations: () => conversationStore.getAll(),
+    saveConversation: ({ conversation }) => {
+      conversationStore.save(conversation);
+      return null;
+    },
+    deleteConversation: ({ id }) => {
+      const deleted = conversationStore.delete(id);
+      if (deleted?.reference) {
+        agentRunner.forget(deleted.agent, deleted.reference.id);
+      }
       return null;
     },
   };

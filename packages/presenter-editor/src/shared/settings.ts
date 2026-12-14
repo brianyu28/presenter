@@ -1,21 +1,48 @@
+/** How an agent signs in: with the person's account for it, or with an API key from the editor. */
+export type SignIn = "account" | "apiKey";
+
 /** What to use an agent with. */
 export interface AgentSettings {
   /** Where the agent keeps its own settings and sign-in, or empty for where it usually does */
   readonly configDirectory: string;
+  /** Only for agents that can use either */
+  readonly signIn: SignIn;
   readonly model: string;
   readonly effort: string;
   readonly canRunCommands: boolean;
 }
 
+/** Whether the editor is light or dark, or follows the system. */
+export type Appearance = "system" | "light" | "dark";
+
+/** The agent setting that means not to use one, which is also what an empty one means. */
+export const NO_AGENT = "none";
+
 export interface Settings {
+  readonly appearance: Appearance;
   /** Whether builds play when they're gone to, instead of only showing how they end */
   readonly playBuilds: boolean;
+  /** Whether the Code panel uses Vim's keys */
+  readonly vimKeys: boolean;
+  /**
+   * How many of a conversation's latest turns that changed files keep what they changed, so that
+   * they can be undone. Older turns only say which files they changed, which keeps saving small.
+   */
+  readonly keepChanges: number | "all";
   /** Which key sends a message. The other one starts a new line. */
   readonly sendKey: "enter" | "shift+enter";
   readonly showTimeline: boolean;
   /** In pixels */
   readonly timelineHeight: number;
-  /** The ID of the agent to start conversations with, or empty for the first that's installed */
+  /** Whether the list of slides is shown */
+  readonly showSlides: boolean;
+  /** Whether the panel next to the slide, with properties, prompts, and code, is shown */
+  readonly showPanel: boolean;
+  /** In pixels */
+  readonly panelWidth: number;
+  /** Whether the box to ask for a change is shown over the slide */
+  readonly showComposer: boolean;
+  /** The ID of the agent to start conversations with, or empty or `NO_AGENT` for none */
   readonly agent: string;
   /** Settings for each agent, by its ID */
   readonly agents: Readonly<Record<string, Partial<AgentSettings>>>;
@@ -44,14 +71,22 @@ export type SettingsFiles = Readonly<
 export const DEFAULT_CHOICE = "default";
 
 const DEFAULT_SETTINGS: Omit<Settings, "agents"> = {
+  appearance: "system",
   playBuilds: true,
+  vimKeys: false,
+  keepChanges: 1,
   sendKey: "enter",
   showTimeline: true,
   timelineHeight: 212,
+  showSlides: true,
+  showPanel: true,
+  panelWidth: 320,
+  showComposer: true,
   agent: "",
 };
 const DEFAULT_AGENT_SETTINGS: AgentSettings = {
   configDirectory: "",
+  signIn: "account",
   model: DEFAULT_CHOICE,
   effort: DEFAULT_CHOICE,
   canRunCommands: true,
@@ -72,11 +107,26 @@ export function combineAgentSettings(files: SettingsFiles, agent: string): Agent
 
 /** Leaves out anything that isn't a setting, since people can edit the files themselves. */
 export function parseSettings(value: unknown): SavedSettings {
-  const { agent, agents, playBuilds, sendKey, showTimeline, timelineHeight } = toRecord(value);
+  const { agent, agents, keepChanges, playBuilds, sendKey, showTimeline, timelineHeight } =
+    toRecord(value);
+  const layout = toRecord(value);
+  const { appearance } = layout;
   return {
+    ...((appearance === "system" || appearance === "light" || appearance === "dark") && {
+      appearance,
+    }),
     ...(typeof playBuilds === "boolean" && { playBuilds }),
+    ...(typeof layout.vimKeys === "boolean" && { vimKeys: layout.vimKeys }),
+    ...((keepChanges === "all" ||
+      (typeof keepChanges === "number" && Number.isInteger(keepChanges) && keepChanges >= 0)) && {
+      keepChanges,
+    }),
     ...((sendKey === "enter" || sendKey === "shift+enter") && { sendKey }),
     ...(typeof showTimeline === "boolean" && { showTimeline }),
+    ...(typeof layout.showSlides === "boolean" && { showSlides: layout.showSlides }),
+    ...(typeof layout.showPanel === "boolean" && { showPanel: layout.showPanel }),
+    ...(typeof layout.panelWidth === "number" && { panelWidth: layout.panelWidth }),
+    ...(typeof layout.showComposer === "boolean" && { showComposer: layout.showComposer }),
     ...(typeof timelineHeight === "number" && { timelineHeight }),
     ...(typeof agent === "string" && { agent }),
     agents: Object.fromEntries(
@@ -86,9 +136,10 @@ export function parseSettings(value: unknown): SavedSettings {
 }
 
 function parseAgentSettings(value: unknown): Partial<AgentSettings> {
-  const { canRunCommands, configDirectory, effort, model } = toRecord(value);
+  const { canRunCommands, configDirectory, effort, model, signIn } = toRecord(value);
   return {
     ...(typeof configDirectory === "string" && { configDirectory }),
+    ...((signIn === "account" || signIn === "apiKey") && { signIn }),
     ...(typeof model === "string" && { model }),
     ...(typeof effort === "string" && { effort }),
     ...(typeof canRunCommands === "boolean" && { canRunCommands }),

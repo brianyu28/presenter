@@ -3,7 +3,14 @@ import { createRequire } from "module";
 import path from "path";
 import type ts from "typescript";
 
-import { AnimationMethod, Component, OptionPath, OptionType, Placement } from "../shared/protocol";
+import {
+  AnimationMethod,
+  Component,
+  ListItemType,
+  OptionPath,
+  OptionType,
+  Placement,
+} from "../shared/protocol";
 import { EditorError } from "./EditorError";
 import { SourceFiles } from "./SourceFiles";
 
@@ -135,7 +142,10 @@ export class ComponentCatalog {
     const result = signature.getReturnType();
     const isSlide = this.isAssignable(project, result, project.slideType);
     const isFromPresenter = /\/presenter\/(dist|src)\//.test(declaration.getSourceFile().fileName);
-    if (isFromPresenter && !isSlide) {
+    // The presentation's options, like its title, are only set where it's created
+    const isPresentation =
+      this.ts.isFunctionDeclaration(declaration) && declaration.name?.text === "Presentation";
+    if (isFromPresenter && !isSlide && !isPresentation) {
       // These are configured by changing the object's own properties
       return null;
     }
@@ -685,8 +695,17 @@ class DefaultCode {
   }
 }
 
-function getOptionType(ts: TypeScript, { checker, constants }: Project, type: ts.Type): OptionType {
+function getOptionType(ts: TypeScript, project: Project, type: ts.Type): OptionType {
+  const { checker, constants } = project;
   const { BooleanLike, NumberLike, StringLike } = ts.TypeFlags;
+  if (checker.isArrayType(type)) {
+    const item = getListItemType(
+      ts,
+      project,
+      checker.getTypeArguments(type as ts.TypeReference)[0],
+    );
+    return item === null ? { kind: "other" } : { kind: "list", item };
+  }
   if (type.aliasSymbol?.name === "TextContent") {
     return { kind: "text" };
   }
@@ -718,6 +737,42 @@ function getOptionType(ts: TypeScript, { checker, constants }: Project, type: ts
     !checker.isArrayLikeType(type) &&
     ["red", "green", "blue", "alpha"].every((key) => type.getProperty(key) !== undefined);
   return { kind: isColor ? "color" : "other" };
+}
+
+/** The most fields that a list's records can have to be edited as a table. */
+const MAX_RECORD_FIELDS = 6;
+
+/** Returns what a list's items are, if they're simple enough to edit in a table. */
+function getListItemType(
+  ts: TypeScript,
+  project: Project,
+  type: ts.Type | undefined,
+): ListItemType | null {
+  const getPlainKind = (candidate: ts.Type) => {
+    const { kind } = getOptionType(ts, project, project.checker.getNonNullableType(candidate));
+    return kind === "string" || kind === "number" || kind === "boolean" ? kind : null;
+  };
+  if (type === undefined) {
+    return null;
+  }
+  const kind = getPlainKind(type);
+  if (kind !== null) {
+    return { kind };
+  }
+  const { checker } = project;
+  if (!isOptionsObject(ts, checker, type)) {
+    return null;
+  }
+  const fields = checker.getPropertiesOfType(type).map((property) => ({
+    name: property.name,
+    kind: getPlainKind(checker.getTypeOfSymbolAtLocation(property, project.mainFile)),
+  }));
+  return fields.length <= MAX_RECORD_FIELDS && fields.every((field) => field.kind !== null)
+    ? {
+        kind: "record",
+        fields: fields as { name: string; kind: "string" | "number" | "boolean" }[],
+      }
+    : null;
 }
 
 /** Whether a type is for an object that has options in it, as opposed to a list or a function. */

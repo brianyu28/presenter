@@ -2,7 +2,7 @@ import path from "path";
 
 import { AgentDetails } from "../../shared/protocol";
 import { DEFAULT_CHOICE } from "../../shared/settings";
-import { Agent, AgentOutput } from "./Agent";
+import { AgentOutput, CommandAgent } from "./Agent";
 
 /** The parts of Claude Code's events that matter here. */
 interface ClaudeEvent {
@@ -10,6 +10,8 @@ interface ClaudeEvent {
   readonly subtype?: string;
   readonly session_id?: string;
   readonly message?: { readonly content?: ContentBlock[] };
+  /** Why a reply failed, like "authentication_failed", which comes with a message that says so */
+  readonly error?: string;
   readonly event?: {
     readonly type: string;
     readonly content_block?: ContentBlock;
@@ -22,6 +24,7 @@ interface ClaudeEvent {
 
 interface ContentBlock {
   readonly type: string;
+  readonly text?: string;
   readonly name?: string;
   readonly input?: Record<string, unknown>;
 }
@@ -67,10 +70,23 @@ const COMMON_ARGUMENTS = [
   "--strict-mcp-config",
 ];
 
-export const claudeCode: Agent = {
+export const claudeCode: CommandAgent = {
+  kind: "command",
   id: "claude-code",
   name: "Claude Code",
   command: "claude",
+  installUrl: "https://claude.com/claude-code",
+  accountName: "Claude account",
+  apiKey: {
+    provider: "anthropic",
+    variable: "ANTHROPIC_API_KEY",
+    overridingVariables: [
+      "ANTHROPIC_AUTH_TOKEN",
+      "CLAUDE_CODE_USE_BEDROCK",
+      "CLAUDE_CODE_USE_VERTEX",
+      "CLAUDE_CODE_USE_FOUNDRY",
+    ],
+  },
 
   configVariable: "CLAUDE_CONFIG_DIR",
   defaultConfigDirectory: ".claude",
@@ -134,18 +150,23 @@ export const claudeCode: Agent = {
     ...protectedFiles.map((pattern) => `--disallowed-tools=Edit(${pattern})`),
   ],
 
-  getInput: ({ image, prompt }) => {
+  getInput: ({ attachments, image, prompt }) => {
     const content = [
       { type: "text", text: prompt },
       ...(image === null
         ? []
         : [{ type: "image", source: { type: "base64", media_type: "image/png", data: image } }]),
+      ...attachments.map(({ data, mediaType }) => ({
+        type: "image",
+        source: { type: "base64", media_type: mediaType, data },
+      })),
     ];
     return `${JSON.stringify({ type: "user", message: { role: "user", content } })}\n`;
   },
 
   parseEvent(event) {
     const {
+      error,
       errors,
       event: part,
       is_error,
@@ -166,18 +187,56 @@ export const claudeCode: Agent = {
         ? [{ type: "text", text: part.delta.text ?? "" }]
         : [];
     }
+    if (type === "assistant" && error !== undefined) {
+      const text = (message?.content ?? []).map((block) => block.text ?? "").join(" ");
+      return [{ type: "error", message: describeError(error, text.trim()) }];
+    }
     if (type === "assistant") {
       return (message?.content ?? [])
         .filter((block) => block.type === "tool_use")
         .map((block): AgentOutput => ({ type: "activity", text: describeTool(block) }));
     }
     if (type === "result" && (is_error || subtype !== "success")) {
-      const reason = result || errors?.join(" ") || "Claude Code stopped before it finished.";
-      return [{ type: "error", message: reason }];
+      const reason = result || errors?.join(" ") || "";
+      return [{ type: "error", message: describeError(null, reason) }];
     }
     return [];
   },
 };
+
+/**
+ * Explains why Claude Code couldn't reply, from what kind of problem it says that it was and its
+ * own short message, like "Not logged in · Please run /login", which is about its own commands.
+ */
+export function describeError(kind: string | null, text: string): string {
+  const said = text === "" ? "" : ` Claude Code said “${text}”.`;
+  if (kind === "authentication_failed" || /not logged in|invalid api key/i.test(text)) {
+    return /api key/i.test(text)
+      ? "Claude Code didn’t accept the API key. Check it in the settings."
+      : "Claude Code isn’t signed in. Run claude in a terminal to sign in, then try again.";
+  }
+  if (kind === "billing_error" || /credit balance/i.test(text)) {
+    return `This account doesn’t have enough credits.${said}`;
+  }
+  if (kind === "rate_limit" || /hit your .*limit/i.test(text)) {
+    return /hit your .*limit|usage limit/i.test(text)
+      ? `You’ve reached a usage limit for Claude.${said}`
+      : "Claude is getting too many requests right now. Try again in a moment.";
+  }
+  if (/prompt is too long/i.test(text)) {
+    return "This conversation is too long to continue. Start a new conversation instead.";
+  }
+  if (kind === "max_output_tokens") {
+    return "The reply was too long, so it was cut off. Try asking for less at once.";
+  }
+  if (/connection error|fetch failed|ENOTFOUND|ECONNREFUSED/i.test(text)) {
+    return "Claude Code couldn’t reach Claude. Check your internet connection, then try again.";
+  }
+  if (kind === "server_error") {
+    return `Claude is having problems right now. Try again in a moment.${said}`;
+  }
+  return text === "" ? "Claude Code stopped before it finished." : text;
+}
 
 /** Returns everything in a directory as it's written in a rule, where `/` isn't the root. */
 function getRulePath(directory: string): string {

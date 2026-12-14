@@ -51,10 +51,17 @@ export const api = {
   addObject: (body: Body<"addObject">) => request("addObject", body),
   addImage: (body: Body<"addImage">) => request("addImage", body),
   duplicateObject: (item: ListItem) => request("duplicateObject", { item }),
+  copyObject: (item: ListItem) => request("copyObject", { item }),
+  pasteObject: (body: Body<"pasteObject">) => request("pasteObject", body),
   addSlide: (body: Body<"addSlide">) => request("addSlide", body),
   duplicateSlide: (item: ListItem) => request("duplicateSlide", { item }),
   removeItem: (item: ListItem) => request("removeItem", { item }),
   moveItem: (item: ListItem, index: number) => request("moveItem", { item, index }),
+  groupItems: (body: Body<"groupItems">) => request("groupItems", body),
+  ungroupItem: (item: ListItem) => request("ungroupItem", { item }),
+  getGroupOptions: (item: ListItem) => request("getGroupOptions", { item }),
+  getItemName: (item: ListItem) => request("getItemName", { item }),
+  renameItem: (item: ListItem, name: string) => request("renameItem", { item, name }),
 
   getAnimationMethods: (body: Body<"getAnimationMethods">) => request("getAnimationMethods", body),
   addAnimation: (body: Body<"addAnimation">) => request("addAnimation", body),
@@ -66,7 +73,20 @@ export const api = {
   changeSettings: (body: Body<"changeSettings">) => request("changeSettings", body),
 
   getAgents: () => request("getAgents", {}),
+  setApiKey: (body: Body<"setApiKey">) => request("setApiKey", body),
+  removeApiKey: (body: Body<"removeApiKey">) => request("removeApiKey", body),
   stopAgent: () => request("stopAgent", {}),
+  getImages: () => request("getImages", {}),
+  getTheme: () => request("getTheme", {}),
+  setThemeValue: (body: Body<"setThemeValue">) => request("setThemeValue", body),
+  exportDeck: (body: Body<"exportDeck">) => request("exportDeck", body),
+  revealFile: (body: Body<"revealFile">) => request("revealFile", body),
+  readCode: (body: Body<"readCode">) => request("readCode", body),
+  saveCode: (body: Body<"saveCode">) => request("saveCode", body),
+  revertChanges: (body: Body<"revertChanges">) => request("revertChanges", body),
+  getConversations: () => request("getConversations", {}),
+  saveConversation: (body: Body<"saveConversation">) => request("saveConversation", body),
+  deleteConversation: (body: Body<"deleteConversation">) => request("deleteConversation", body),
   /** Runs an agent until it finishes, and reports what it does along the way. */
   async runAgent(body: AgentRequest, onEvent: (event: AgentEvent) => void): Promise<void> {
     const response = await post(AGENT_PATH, body);
@@ -88,7 +108,11 @@ export const api = {
   },
 
   /** Opens a call in a code editor, using Vite's support for finding one that's running. */
-  async openInEditor({ column, file, line }: SiteInfo): Promise<void> {
+  async openInEditor({
+    column,
+    file,
+    line,
+  }: Pick<SiteInfo, "column" | "file" | "line">): Promise<void> {
     await fetch(`/__open-in-editor?file=${encodeURIComponent(`${file}:${line}:${column}`)}`);
   },
 };

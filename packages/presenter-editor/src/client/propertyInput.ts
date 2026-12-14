@@ -1,13 +1,21 @@
+import { createColorInput, PaletteColor } from "./colorInput";
 import { createElement } from "./dom";
-import {
-  areEqual,
-  ENUMS,
-  getColorFromHex,
-  getHexString,
-  getPlainText,
-  getTextContent,
-  isColor,
-} from "./values";
+import { areEqual, ENUMS, getPlainText, getTextContent, isColor } from "./values";
+
+/** The ID of a list of fonts that the presentation uses, for suggestions */
+export const FONT_LIST_ID = "font-families";
+
+const FONT_WEIGHTS = new Map([
+  [100, "Thin"],
+  [200, "Extra light"],
+  [300, "Light"],
+  [400, "Regular"],
+  [500, "Medium"],
+  [600, "Semibold"],
+  [700, "Bold"],
+  [800, "Extra bold"],
+  [900, "Black"],
+]);
 
 /**
  * Creates an input for a property's value, or returns null if it's a kind of value that can't be
@@ -17,6 +25,7 @@ export function createPropertyInput(
   key: string,
   value: unknown,
   onChange: (value: unknown) => void,
+  getPalette: () => PaletteColor[] = () => [],
 ): HTMLElement | null {
   const submit = (newValue: unknown) => {
     if (!areEqual(newValue, value)) {
@@ -37,12 +46,20 @@ export function createPropertyInput(
   }
 
   if (isColor(value)) {
-    const input = createElement("input", {
-      type: "color",
-      value: getHexString({ ...value, alpha: 1 }),
-      onchange: () => submit(getColorFromHex(input.value, value.alpha)),
-    });
-    return input;
+    return createColorInput(value, getPalette, submit);
+  }
+
+  if (key === "fontWeight" && typeof value === "number" && FONT_WEIGHTS.has(value)) {
+    const select = createElement(
+      "select",
+      { onchange: () => submit(Number(select.value)) },
+      [...FONT_WEIGHTS].map(([weight, name]) =>
+        createElement("option", { value: String(weight), selected: weight === value }, [
+          `${name} (${weight})`,
+        ]),
+      ),
+    );
+    return select;
   }
 
   if (typeof value === "boolean") {
@@ -74,6 +91,9 @@ export function createPropertyInput(
   }
   if (key !== "text") {
     const input = createElement("input", { value: text, onchange: () => submit(input.value) });
+    if (key === "fontFamily") {
+      input.setAttribute("list", FONT_LIST_ID);
+    }
     return input;
   }
   const textarea = createElement("textarea", {

@@ -6,15 +6,53 @@ const {
   Menu,
   MenuItem,
   session,
+  shell,
 } = require("electron");
 const prompt = require("electron-prompt");
 
-// An address can be given by opening the app with one, like `vite --open` does
-let address = process.argv.find(isLocalAddress) ?? "http://localhost:8080";
-let window = null;
+/** Where the editor's page is, on the server that `presenter edit` starts */
+const EDITOR_PATH = "/__presenter-editor/";
 
 /**
- * Only presentations running on this computer can be opened, since pages in this app are allowed to
+ * Presentations fill a window without a frame, while the editor has a title bar and menus like
+ * any other app. Each kind has a window of its own, which shows the last address opened in it.
+ */
+const KINDS = {
+  presentation: {
+    name: "presentation",
+    menuLabel: "Open Presentation…",
+    accelerator: "Shift+CmdOrCtrl+P",
+    defaultPort: 8080,
+    getAddress: (port) => `http://localhost:${port}`,
+    windowOptions: { width: 1280, height: 720, frame: false },
+  },
+  editor: {
+    name: "editor",
+    menuLabel: "Open Editor…",
+    accelerator: "Shift+CmdOrCtrl+E",
+    defaultPort: 8090,
+    getAddress: (port) => `http://localhost:${port}${EDITOR_PATH}`,
+    windowOptions: { width: 1440, height: 900 },
+  },
+};
+
+const addresses = {
+  presentation: KINDS.presentation.getAddress(KINDS.presentation.defaultPort),
+  editor: KINDS.editor.getAddress(KINDS.editor.defaultPort),
+};
+const windows = { presentation: null, editor: null };
+
+// An address can be given by opening the app with one, like `vite --open` does
+const initialAddress = process.argv.find(isLocalAddress);
+/** Which kind of page to show first, which is a presentation unless the app is given an address */
+let initialKind = "presentation";
+if (initialAddress !== undefined) {
+  initialKind = getKind(initialAddress);
+  addresses[initialKind] = initialAddress;
+}
+
+/**
+ * Only pages running on this computer can be opened, since pages in this app are allowed to
  * capture the screen.
  */
 function isLocalAddress(value) {
@@ -26,40 +64,63 @@ function isLocalAddress(value) {
   );
 }
 
-function openWindow() {
-  if (window === null) {
-    window = new BrowserWindow({
-      width: 1280,
-      height: 720,
-      frame: false,
-    });
-    window.on("closed", () => {
-      window = null;
-    });
-
-    // If the presentation isn't running yet, show a page that waits for it
-    window.webContents.on("did-fail-load", (_event, _code, description, url, isMainFrame) => {
-      if (isMainFrame && description === "ERR_CONNECTION_REFUSED") {
-        window.loadFile("waiting.html", { query: { address: url } });
-      }
-    });
-  }
-  // Failures are handled by the listener above
-  window.loadURL(address).catch(() => {});
+function getKind(address) {
+  return URL.parse(address)?.pathname.startsWith(EDITOR_PATH) ? "editor" : "presentation";
 }
 
-async function changePort() {
+function openAddress(address) {
+  const kind = getKind(address);
+  addresses[kind] = address;
+  openWindow(kind);
+}
+
+function openWindow(kind) {
+  let window = windows[kind];
+  if (window === null) {
+    window = new BrowserWindow(KINDS[kind].windowOptions);
+    windows[kind] = window;
+    window.on("closed", () => {
+      windows[kind] = null;
+    });
+
+    // If the page isn't running yet, show a page that waits for it
+    window.webContents.on("did-fail-load", (_event, _code, description, url, isMainFrame) => {
+      if (isMainFrame && description === "ERR_CONNECTION_REFUSED") {
+        window.loadFile("waiting.html", { query: { address: url, kind } });
+      }
+    });
+
+    if (kind === "editor") {
+      // The editor's "Present" opens the presentation, which is shown the way it usually is, and
+      // other pages open in the usual browser
+      window.webContents.setWindowOpenHandler(({ url }) => {
+        if (isLocalAddress(url)) {
+          openAddress(url);
+        } else if (["http:", "https:"].includes(URL.parse(url)?.protocol)) {
+          shell.openExternal(url);
+        }
+        return { action: "deny" };
+      });
+    }
+  }
+  // Failures are handled by the listener above
+  window.loadURL(addresses[kind]).catch(() => {});
+  window.show();
+}
+
+async function askForPort(kind) {
+  const { defaultPort, getAddress, name } = KINDS[kind];
   const port = await prompt(
     {
-      label: "Show the presentation running on port:",
-      value: new URL(address).port,
+      title: KINDS[kind].menuLabel.replace("…", ""),
+      label: `Open the ${name} running on port:`,
+      value: URL.parse(addresses[kind])?.port || String(defaultPort),
       inputAttrs: { type: "number", min: 1, max: 65535, required: true },
     },
-    window,
+    BrowserWindow.getFocusedWindow() ?? undefined,
   );
   if (port !== null) {
-    address = `http://localhost:${port}`;
-    openWindow();
+    openAddress(getAddress(port));
   }
 }
 
@@ -67,9 +128,11 @@ async function changePort() {
 app.on("open-url", (event, url) => {
   event.preventDefault();
   if (isLocalAddress(url)) {
-    address = url;
     if (app.isReady()) {
-      openWindow();
+      openAddress(url);
+    } else {
+      initialKind = getKind(url);
+      addresses[initialKind] = url;
     }
   }
 });
@@ -79,14 +142,16 @@ app.whenReady().then(() => {
   const menu = Menu.getApplicationMenu();
   const fileMenu = menu.items.find((item) => item.label === "File");
   if (fileMenu) {
-    fileMenu.submenu.insert(
-      0,
-      new MenuItem({
-        label: "Change Port…",
-        accelerator: "Shift+CmdOrCtrl+P",
-        click: changePort,
-      }),
-    );
+    for (const [index, kind] of ["presentation", "editor"].entries()) {
+      fileMenu.submenu.insert(
+        index,
+        new MenuItem({
+          label: KINDS[kind].menuLabel,
+          accelerator: KINDS[kind].accelerator,
+          click: () => askForPort(kind),
+        }),
+      );
+    }
   }
   Menu.setApplicationMenu(menu);
 
@@ -107,5 +172,5 @@ app.whenReady().then(() => {
     { useSystemPicker: true },
   );
 
-  openWindow();
+  openWindow(initialKind);
 });

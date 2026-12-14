@@ -6,10 +6,12 @@ import MagicString from "magic-string";
 
 import {
   Api,
+  Clip,
   ColorValue,
   ComponentCall,
   ComponentOption,
   HistoryState,
+  ListValue,
   ListItem,
   OptionPath,
   OptionType,
@@ -27,11 +29,15 @@ import {
   insertIntoList,
   addProperties,
   removeFromList,
+  removeWithLine,
 } from "./codeEdits";
+import { copyItem, pasteItem } from "./clipboard";
 import { ComponentCatalog, ComponentSource, Option } from "./ComponentCatalog";
 import { EditorError } from "./EditorError";
 import { findDeclaration, getRootIdentifier } from "./declarations";
-import { removeUnused } from "./removeUnused";
+import { findReferences, removeAnimations, removeImports, removeUnused } from "./removeUnused";
+import { getListCode, getListValue, isListValue } from "./listOptions";
+import { findRenamableVariable, renameVariable } from "./renaming";
 import {
   addSlideProperty,
   Draft,
@@ -85,7 +91,13 @@ export class SlideEditor {
     const args = call.arguments as Located[];
     const argument = args[index];
     const existing = findOptionValue(call, option.path);
-    const text = getOptionCode(draft, option.type, value, existing);
+    const text = getOptionCode(
+      draft,
+      option.type,
+      value,
+      existing,
+      existing?.node.start ?? argument?.start ?? call.start,
+    );
     if (existing !== null) {
       const shorthand = existing.shorthand === null ? "" : `${existing.shorthand}: `;
       draft.output.update(existing.node.start, existing.node.end, shorthand + text);
@@ -133,8 +145,23 @@ export class SlideEditor {
     if (!IMAGE_FILE.test(name)) {
       throw new EditorError("This kind of image can't be added.");
     }
-    const contents = Buffer.from(data, "base64");
-    const { file, isNew } = this.getImageFile(path.basename(name), contents);
+    let file: string;
+    let isNew = false;
+    let contents: Buffer | null = null;
+    if (data === null) {
+      const publicDirectory = path.join(this.files.root, "public");
+      file = path.resolve(publicDirectory, name);
+      if (path.relative(publicDirectory, file).startsWith("..") || !existsSync(file)) {
+        throw new EditorError(`There isn't an image called ${name}.`);
+      }
+    } else {
+      contents = Buffer.from(data, "base64");
+      ({ file, isNew } = this.getImageFile(path.basename(name), contents));
+    }
+    const imagePath = path
+      .relative(path.join(this.files.root, "public"), file)
+      .split(path.sep)
+      .join("/");
     const { height, width, x, y } = placement;
     return this.insertObject(
       slide,
@@ -142,11 +169,11 @@ export class SlideEditor {
       null,
       ({ imports }) =>
         `${imports.add("presenter", "Image")}({
-          imagePath: ${JSON.stringify(path.basename(file))},
+          imagePath: ${JSON.stringify(imagePath)},
           anchor: ${imports.add("presenter", "Anchor")}.CENTER,
           x: ${x}, y: ${y}, width: ${width}, height: ${height},
         })`,
-      isNew ? [{ file, before: null, after: contents }] : [],
+      isNew && contents !== null ? [{ file, before: null, after: contents }] : [],
     );
   }
 
@@ -162,6 +189,20 @@ export class SlideEditor {
     const isLast = element === elements.at(-1);
     insertAfterItem(draft.output, module.code, isLast ? elements.at(-1)! : element, [itemText]);
     return this.slideCode.apply(draft);
+  }
+
+  copyObject({ item }: Request<"copyObject">): Promise<Clip> {
+    const { element, module } = this.slideCode.getItem(item);
+    return Promise.resolve(copyItem(module, element));
+  }
+
+  pasteObject({ clip, slide }: Request<"pasteObject">): Promise<HistoryState> {
+    const { module } = this.slideCode.getCall(slide);
+    // Checks that it can be pasted before anything is changed
+    pasteItem(module, clip, (_, name) => name);
+    return this.insertObject(slide, clip.label, null, (draft) =>
+      pasteItem(module, clip, (source, name) => draft.imports.add(source, name)),
+    );
   }
 
   // Slides
@@ -247,6 +288,142 @@ export class SlideEditor {
           ...history,
           note: `Removed the slide. Its code is still in ${this.getDisplayPath(slideFile.module.file)}.`,
         };
+  }
+
+  /** Puts objects that are next to each other in a group, where the frontmost one was. */
+  groupItems({ items }: Request<"groupItems">): Promise<HistoryState> {
+    const [first] = items;
+    if (first === undefined || items.some(({ list }) => list !== first.list)) {
+      throw new EditorError("Only objects in the same group can be grouped together.");
+    }
+    const { elements, module } = this.slideCode.getItem(first);
+    const grouped = [...new Set(items.map(({ index }) => index))]
+      .sort((a, b) => a - b)
+      .map((index) => elements[index]);
+    if (grouped.some((element) => element === undefined)) {
+      throw new EditorError("The code has changed since this was selected. Try again.");
+    }
+    if (grouped.some((element) => element!.type === "SpreadElement")) {
+      throw new EditorError("Objects that are made in a loop can't be grouped yet.");
+    }
+    const draft = this.slideCode.createDraft(module);
+    const group = draft.imports.add("presenter", "Group");
+    const texts = grouped.map((element) => module.code.slice(element!.start, element!.end));
+    const last = grouped.at(-1)!;
+    draft.output.update(last.start, last.end, `${group}([${texts.join(", ")}])`);
+    removeFromList(draft.output, module.code, elements, grouped.slice(0, -1) as Located[]);
+    return this.slideCode.apply(draft);
+  }
+
+  /** Returns the name of the variable that an object is kept in, if it can be renamed here. */
+  getItemName({ item }: Request<"getItemName">): { name: string | null } {
+    const { element, module } = this.slideCode.getItem(item);
+    return { name: findRenamableVariable(module, element)?.variable.name ?? null };
+  }
+
+  /** Renames the variable that an object is kept in, everywhere in its file. */
+  renameItem({ item, name }: Request<"renameItem">): Promise<HistoryState> {
+    const { element, module } = this.slideCode.getItem(item);
+    const found = findRenamableVariable(module, element);
+    if (found === null) {
+      throw new EditorError("This object isn't kept in a variable that can be renamed here.");
+    }
+    const draft = this.slideCode.createDraft(module);
+    renameVariable(draft.output, module, found, name);
+    return this.slideCode.apply(draft);
+  }
+
+  /**
+   * Puts what's in a group in its place, as long as the group doesn't change how they look. The
+   * group's own animations go with it.
+   */
+  /** Returns the names of the options that a group sets, which ungrouping removes. */
+  getGroupOptions({ item }: Request<"getGroupOptions">): ReturnType<Api["getGroupOptions"]> {
+    const { props } = this.findGroup(item);
+    if (props === null) {
+      return { hasOptions: false, names: [] };
+    }
+    const names =
+      props.type === "ObjectExpression"
+        ? props.properties.map((property) =>
+            property.type === "ObjectProperty" && !property.computed ? getName(property.key) : null,
+          )
+        : [null];
+    return { hasOptions: true, names: names.every((name) => name !== null) ? names : [] };
+  }
+
+  /** Finds the call that makes a group, along with the variable that it's kept in, if any. */
+  private findGroup(item: ListItem) {
+    const { element, module } = this.slideCode.getItem(item);
+    const expression = withoutTypes(element);
+    const variable = expression.type === "Identifier" ? expression : null;
+    const declaration = variable === null ? null : findDeclaration(module, variable);
+    const call = withoutTypes(
+      (variable === null ? expression : declaration?.declarator.init) ?? element,
+    ) as Located;
+    const [objects, props] = (call.type === "CallExpression" ? call.arguments : []) as Located[];
+    if (call.type !== "CallExpression" || objects?.type !== "ArrayExpression") {
+      throw new EditorError("Only groups made with Group([…]) can be ungrouped here.");
+    }
+    const hasProps =
+      props !== undefined &&
+      props.type !== "NullLiteral" &&
+      !(props.type === "ObjectExpression" && props.properties.length === 0);
+    return {
+      element,
+      module,
+      variable,
+      declaration,
+      call: call as Located<CallExpression>,
+      objects,
+      props: hasProps ? props : null,
+    };
+  }
+
+  /** Puts a group's objects in its place, without the options that the group set. */
+  ungroupItem({ item }: Request<"ungroupItem">): Promise<HistoryState> {
+    const { call, declaration, element, module, objects, props, variable } = this.findGroup(item);
+    const draft = this.slideCode.createDraft(module);
+    const removed: Located[] = [];
+    if (variable !== null) {
+      if (declaration === null || declaration.declaration.declarations.length !== 1) {
+        throw new EditorError("Only groups made with Group([…]) can be ungrouped here.");
+      }
+      const otherUses = findReferences(module, variable).filter(
+        ({ start }) => start !== variable.start,
+      );
+      removed.push(...removeAnimations(draft.output, module, otherUses));
+      const isUsed = otherUses.some(
+        ({ end, start }) => !removed.some((node) => node.start <= start && node.end >= end),
+      );
+      if (isUsed) {
+        throw new EditorError(
+          "Other code uses this group, like to place something next to it, so ungrouping it would break that.",
+        );
+      }
+    }
+    const children = objects.elements as Located[];
+    const texts = children.map((child) => module.code.slice(child.start, child.end));
+    if (texts.length === 0) {
+      removeFromList(draft.output, module.code, this.slideCode.getItem(item).elements, [element]);
+    } else {
+      draft.output.update(element.start, element.end, texts.join(", "));
+    }
+    if (declaration !== null) {
+      removeWithLine(
+        draft.output,
+        module.code,
+        declaration.statement.start,
+        declaration.statement.end,
+      );
+    }
+    // Only `Group` and the group's animations are gone, since what was in it is still used
+    removeImports(draft.output, module, [
+      call.callee as Located,
+      ...(props === null ? [] : [props]),
+      ...removed,
+    ]);
+    return this.slideCode.apply(draft);
   }
 
   moveItem({ index, item }: Request<"moveItem">): Promise<HistoryState> {
@@ -473,7 +650,9 @@ function describeOption(
       ? getColor(node)
       : option.type.kind === "choice"
         ? getChoice(node, option.type)
-        : (getStaticValue(node) ?? null);
+        : option.type.kind === "list"
+          ? getListValue(node, option.type.item)
+          : (getStaticValue(node) ?? null);
   const isIndented = typeof value === "string" && getIndentedText(node, value) !== null;
   return {
     ...option,
@@ -486,9 +665,20 @@ function describeOption(
 function getOptionCode(
   { imports, module }: Draft,
   type: OptionType,
-  value: StaticValue | ColorValue,
+  value: StaticValue | ColorValue | ListValue,
   existing: OptionValueNode | null,
+  at: number,
 ): string {
+  if (type.kind === "list") {
+    if (!isListValue(value, type.item)) {
+      throw new EditorError("This list can only have the values that its type allows.");
+    }
+    const lineStart = module.code.lastIndexOf("\n", at) + 1;
+    return getListCode(value, type.item, /^\s*/.exec(module.code.slice(lineStart))![0]);
+  }
+  if (Array.isArray(value) && value.some((part) => typeof part === "object" && part !== null)) {
+    throw new EditorError("This can't be changed here.");
+  }
   if (typeof value === "object" && value !== null && "red" in value) {
     const { alpha, blue, green, red } = value;
     const channels = [red, green, blue, ...(alpha === 1 ? [] : [alpha * 255])];

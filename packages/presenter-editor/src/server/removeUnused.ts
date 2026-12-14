@@ -52,7 +52,7 @@ export function removeUnused(
 }
 
 /** Removes the animations of an object, given where it's used. Returns what was removed. */
-function removeAnimations(
+export function removeAnimations(
   output: MagicString,
   module: SourceModule,
   references: Located[],
@@ -110,7 +110,7 @@ function removeAnimations(
   return [...removedByList.values()].flatMap((items) => [...items]);
 }
 
-function removeImports(output: MagicString, module: SourceModule, removed: Located[]): void {
+export function removeImports(output: MagicString, module: SourceModule, removed: Located[]): void {
   const names = new Set(removed.flatMap((node) => getVariables(node).map(({ name }) => name)));
   const isRemoved = ({ end, start }: Located) =>
     removed.some((node) => node.start <= start && node.end >= end);
@@ -170,7 +170,7 @@ function getVariables(root: Node): Variable[] {
 }
 
 /** Returns everywhere that a variable could be used, other than where it's defined. */
-function findReferences(module: SourceModule, variable: Variable): Located[] {
+export function findReferences(module: SourceModule, variable: Variable): Located[] {
   const definition = findDeclaration(module, variable)?.declarator.id as Located | undefined;
   return getVariables(module.ast.program).filter(
     ({ name, start }) => name === variable.name && start !== definition?.start,

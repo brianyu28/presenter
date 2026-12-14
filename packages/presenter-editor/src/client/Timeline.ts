@@ -1,5 +1,6 @@
 import { getTimeText } from "./animations";
 import { Child, createElement } from "./dom";
+import { createIcon } from "./icons";
 
 /** A change to when part of a build happens. */
 export interface Timing {
@@ -65,8 +66,13 @@ export class Timeline {
   private readonly builds = createElement("ol", { className: "builds" });
   private readonly playButton = createElement(
     "button",
-    { title: "Play this build (Space)", onclick: () => this.props.onPlay() },
-    ["▶ Play"],
+    {
+      className: "icon-button play-build",
+      title: "Play this build (R)",
+      ariaLabel: "Play this build",
+      onclick: () => this.props.onPlay(),
+    },
+    [createIcon("play")],
   );
   private readonly ruler = createElement("div", { className: "ruler" });
   private readonly rows = createElement("ol", { className: "parts" });
@@ -76,10 +82,14 @@ export class Timeline {
     this.rows,
     createElement("div", { className: "playhead-area" }, [this.playhead]),
   ]);
-  private readonly toggle = createElement("button", {
-    className: "toggle",
-    onclick: () => this.props.onChangeLayout({ isVisible: !this.layout.isVisible }),
-  });
+  private readonly toggle = createElement(
+    "button",
+    {
+      className: "icon-button toggle",
+      onclick: () => this.props.onChangeLayout({ isVisible: !this.layout.isVisible }),
+    },
+    [createIcon("chevronDown")],
+  );
   private readonly summary = createElement("span", { className: "summary" });
   private readonly resizer = createElement("div", {
     className: "resizer",
@@ -111,15 +121,13 @@ export class Timeline {
     this.element = createElement("section", { className: "timeline", ariaLabel: "Animations" }, [
       this.resizer,
       createElement("div", { className: "timeline-header" }, [
-        this.builds,
-        props.addBuildButton,
-        this.summary,
-        createElement("span", { className: "spacer" }),
-        this.toggle,
-      ]),
-      createElement("div", { className: "timeline-header" }, [
         this.playButton,
+        this.builds,
+        this.summary,
+        props.addBuildButton,
+        createElement("span", { className: "spacer" }),
         props.addPartButton,
+        this.toggle,
       ]),
       this.empty,
       this.tracks,
@@ -138,7 +146,8 @@ export class Timeline {
     this.element.classList.toggle("collapsed", !layout.isVisible);
     this.element.style.height = layout.isVisible ? `${this.limitHeight(layout.height)}px` : "";
     this.resizer.hidden = !layout.isVisible;
-    this.toggle.textContent = layout.isVisible ? "Hide" : "Show animations";
+    this.toggle.title = layout.isVisible ? "Hide the timeline (A)" : "Show the timeline (A)";
+    this.toggle.ariaLabel = layout.isVisible ? "Hide the timeline" : "Show the timeline";
     this.toggle.ariaExpanded = String(layout.isVisible);
   }
 
@@ -189,8 +198,9 @@ export class Timeline {
         this.createBuild(build, index, index === buildIndex),
       ),
     );
-    this.summary.textContent =
-      builds.length === 0 ? "No animations" : `Build ${buildIndex} of ${builds.length}`;
+    this.builds.hidden = builds.length === 0;
+    this.summary.hidden = builds.length > 0;
+    this.summary.textContent = "No animations";
     if (buildIndex !== this.buildIndex) {
       this.buildIndex = buildIndex;
       this.builds.children[buildIndex]?.scrollIntoView({ block: "nearest", inline: "nearest" });
@@ -203,7 +213,7 @@ export class Timeline {
     this.empty.textContent =
       builds.length === 0
         ? "This slide doesn’t have any animations. Select an object, then add a build to animate it."
-        : "This is how the slide starts, before any builds.";
+        : "";
     const end = Math.max(...parts.map((part) => part.end), 0);
     this.span = Math.max(MINIMUM_SPAN, end * 1.15);
     this.ruler.replaceChildren(...this.createTicks());
@@ -251,10 +261,10 @@ export class Timeline {
       {
         ariaCurrent: isCurrent ? "true" : null,
         draggable: canMove,
-        title: label,
+        title: index === 0 ? "Before any builds" : `Build ${index}: ${label}`,
         onclick: () => this.props.onSelectBuild(index),
       },
-      [index > 0 && createElement("b", {}, [String(index)]), label],
+      [index === 0 ? "Start" : String(index)],
     );
     const element = createElement("li", {}, [button]);
     this.addDragging(button, { type: "build", index }, label);

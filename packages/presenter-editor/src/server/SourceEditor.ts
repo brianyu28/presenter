@@ -29,12 +29,34 @@ export class SourceEditor {
   private readonly undoStack: FileEdit[][] = [];
   private readonly redoStack: FileEdit[][] = [];
   private readonly formatter: Formatter;
+  /** A file that was saved as it was typed, which can be saved again in the same step */
+  private typedFile: { file: string; time: number } | null = null;
 
   constructor(
     private readonly modules: SourceModules,
     private readonly files: SourceFiles,
   ) {
     this.formatter = new Formatter(files.root);
+  }
+
+  /**
+   * Saves code that was typed, as long as nothing else has changed the file. Saves soon after
+   * each other are one step, so that undoing doesn't take away a letter at a time.
+   */
+  saveTypedCode(file: string, before: string, after: string): HistoryState {
+    if (!isUnchanged(file, before)) {
+      throw new EditorError(`${path.basename(file)} has been changed by something else.`);
+    }
+    const isAmending =
+      this.typedFile?.file === file && Date.now() - this.typedFile.time < TYPING_STEP_TIME;
+    const edit: FileEdit = { file, before, after };
+    writeEdits([edit]);
+    const previousEdits = (isAmending && this.undoStack.pop()) || [];
+    this.undoStack.push(combineEdits(previousEdits, [edit]));
+    this.redoStack.length = 0;
+    const state = this.getState(true);
+    this.typedFile = { file, time: Date.now() };
+    return state;
   }
 
   edit(changes: Change[], isAmending: boolean): Promise<HistoryState> {
@@ -79,7 +101,31 @@ export class SourceEditor {
       this.undoStack.push(edits);
       this.redoStack.length = 0;
     }
-    return { history: this.getState(edits.length > 0), files: edits.map(({ file }) => file) };
+    return {
+      history: this.getState(edits.length > 0),
+      files: edits.map(({ file }) => file),
+      edits: edits.map(({ after, before, file }): FileChange => ({ file, before, after })),
+    };
+  }
+
+  /** Puts files back to how they were, as a step that can be undone, if they haven't changed. */
+  revert(changes: FileChange[]): HistoryState {
+    const edits = changes.map(({ after, before, file }) => ({
+      file,
+      before: after,
+      after: before,
+    }));
+    for (const { before, file } of edits) {
+      if (!isUnchanged(file, before)) {
+        throw new EditorError(
+          `${path.basename(file)} has changed since then, so this can’t be undone on its own.`,
+        );
+      }
+    }
+    writeEdits(edits);
+    this.undoStack.push(edits);
+    this.redoStack.length = 0;
+    return this.getState(edits.length > 0);
   }
 
   async replaceEdit(changes: Change[]): Promise<HistoryState> {
@@ -155,6 +201,8 @@ export class SourceEditor {
   }
 
   private getState(didChange: boolean): HistoryState {
+    // Anything besides typing ends a step of typing
+    this.typedFile = null;
     return { canUndo: this.undoStack.length > 0, canRedo: this.redoStack.length > 0, didChange };
   }
 
@@ -176,6 +224,9 @@ export class SourceEditor {
     return output.toString();
   }
 }
+
+/** How long after typing is saved that more typing is part of the same step, in milliseconds */
+const TYPING_STEP_TIME = 10_000;
 
 /** Returns edits that do the same thing as making some edits and then some others. */
 function combineEdits(firstEdits: FileEdit[], secondEdits: FileEdit[]): FileEdit[] {

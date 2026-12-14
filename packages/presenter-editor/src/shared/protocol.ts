@@ -130,6 +130,36 @@ export interface ListItem {
   readonly index: number;
 }
 
+/** A name that copied code uses, by where it is in the code. */
+export interface ClipName extends Range {
+  readonly name: string;
+  /** Whether it's both a property's name and its value, like `{ x }` */
+  readonly isShorthand: boolean;
+}
+
+/** Something that copied code imports. */
+export interface ClipImport {
+  readonly local: string;
+  /** What the other file calls it: a name, "default", or "*" for everything */
+  readonly imported: string;
+  /** A package, or the full path of a file */
+  readonly source: string;
+}
+
+/** Code for an object that's been copied, which can be pasted on any slide. */
+export interface Clip {
+  readonly text: string;
+  /** Where the code uses what it imports, so that they can be renamed */
+  readonly names: ClipName[];
+  readonly imports: ClipImport[];
+  /** The file that it came from */
+  readonly file: string;
+  /** Names from the file that it came from, which it can only be pasted in */
+  readonly localNames: string[];
+  /** What kind of object it is, like `Text` */
+  readonly label: string;
+}
+
 /** A function that creates an object or a slide, like `CodeBlock` or `TitleSlide`. */
 export interface Component {
   readonly id: string;
@@ -148,8 +178,22 @@ export interface ColorValue {
   readonly alpha: number;
 }
 
+/** What a list's items are: plain values, or records of them like `{ label: "A", value: 3 }`. */
+export type ListItemType =
+  | { readonly kind: "string" | "number" | "boolean" }
+  | {
+      readonly kind: "record";
+      readonly fields: { readonly name: string; readonly kind: "string" | "number" | "boolean" }[];
+    };
+
+/** A list option's value, whose records' keys are in the same order as the type's fields. */
+export type ListValue = (
+  string | number | boolean | Readonly<Record<string, string | number | boolean>>
+)[];
+
 export type OptionType =
   | { readonly kind: "string" | "text" | "number" | "boolean" | "color" | "other" }
+  | { readonly kind: "list"; readonly item: ListItemType }
   | {
       readonly kind: "choice";
       readonly choices: {
@@ -174,7 +218,7 @@ export interface ComponentOption {
   /** The code that sets the option, or null if it isn't set */
   readonly text: string | null;
   /** The option's value, or null if it isn't set or it's calculated */
-  readonly value: StaticValue | ColorValue;
+  readonly value: StaticValue | ColorValue | ListValue;
 }
 
 /** Somewhere in the code that creates a component. */
@@ -244,18 +288,46 @@ export interface HistoryState {
   readonly note?: string;
 }
 
-/** An AI coding agent that's installed on this computer. */
+/** An AI coding agent that's installed on this computer, or that the editor runs itself. */
 export interface AgentInfo {
   readonly id: string;
   readonly name: string;
-  /** Where it keeps its settings and sign-in unless another directory is chosen */
-  readonly defaultConfigDirectory: string;
+  /**
+   * Where it keeps its settings and sign-in unless another directory is chosen, or null if the
+   * editor runs it, and so keeps those itself
+   */
+  readonly defaultConfigDirectory: string | null;
   /** What it says about itself, or null if it doesn't */
   readonly details: AgentDetails | null;
-  /** Whether it can keep commands from affecting anything else on this computer */
-  readonly canSandboxCommands: boolean;
+  /** Why it can't run commands, if it can't, since it only runs them where they're kept apart */
+  readonly commandsProblem: string | null;
+  /** What it calls the accounts that people sign in to it with, if it has any */
+  readonly accountName: string | null;
+  /** The API key that it can use instead, if it can use one */
+  readonly apiKey: ApiKeyInfo | null;
   /** Why it can't be used, if it can't */
   readonly problem: string | null;
+  /** Whether it's on this computer, since agents that people install are listed either way */
+  readonly isInstalled: boolean;
+}
+
+/** Whose API a key is for. */
+export type ApiKeyProvider = "anthropic" | "openai";
+
+export const PROVIDER_NAMES: Readonly<Record<ApiKeyProvider, string>> = {
+  anthropic: "Anthropic",
+  openai: "OpenAI",
+};
+
+/** What the editor shows about an API key, which never includes the key itself. */
+export interface ApiKeyInfo {
+  readonly provider: ApiKeyProvider;
+  /** The last few characters of the key that's saved, or null if there isn't one */
+  readonly ending: string | null;
+  /** The environment variable that a key is used from when none is saved, if it's set */
+  readonly variable: string | null;
+  /** Where saved keys are kept, like "the macOS keychain" */
+  readonly storage: string;
 }
 
 export interface AgentDetails {
@@ -293,11 +365,118 @@ export interface AgentRequest {
     readonly selection: string | null;
     /** Anything that's happened since the conversation's last turn */
     readonly news: string[];
+    /** Part of the slide that the person pointed to, if they did */
+    readonly area: string | null;
   };
   /** A picture of the slide, as a PNG in base 64 */
   readonly image: string | null;
+  /** Images that the person added to their message */
+  readonly attachments: Attachment[];
   /** Whether libraries can be changed */
-  readonly canEditTemplates: boolean;
+  readonly canEditSharedCode: boolean;
+}
+
+/** An image in the presentation's public folder. */
+export interface DeckImage {
+  /** Relative to the public folder, which is how objects refer to it */
+  readonly name: string;
+  /** In bytes */
+  readonly size: number;
+  /** Whether any code mentions it */
+  readonly isUsed: boolean;
+}
+
+/** A color or font in a theme. */
+export interface ThemeValue {
+  /** The names that lead to it, like ["Color", "PRIMARY"] */
+  readonly path: string[];
+  readonly start: number;
+  readonly end: number;
+  readonly code: string;
+  readonly color: { red: number; green: number; blue: number; alpha: number } | null;
+  readonly font: string | null;
+}
+
+/** Colors and fonts that are kept together in a constant. */
+export interface ThemeGroup {
+  readonly file: string;
+  readonly displayPath: string;
+  /** The constant's name, or empty for colors that are each their own constant */
+  readonly name: string;
+  readonly values: ThemeValue[];
+  readonly isEditable: boolean;
+  /** Whether it's in a library, which other presentations may use too */
+  readonly isLibrary: boolean;
+}
+
+export type ExportKind = "pdf" | "powerpoint" | "images" | "notes";
+
+export interface CodeFile {
+  readonly file: string;
+  readonly displayPath: string;
+  readonly code: string;
+  readonly isEditable: boolean;
+}
+
+export type CodeSaveResult =
+  | { readonly history: HistoryState; readonly error: null }
+  /** Where the code stops making sense, which is from 1 */
+  | { readonly history: null; readonly error: string; readonly line: number | null };
+
+/** An image added to a message. */
+export interface Attachment {
+  readonly name: string;
+  readonly mediaType: "image/png" | "image/jpeg" | "image/gif" | "image/webp";
+  /** In base 64 */
+  readonly data: string;
+}
+
+/** How a file changed, with what was in it before and after. */
+export interface TurnChange {
+  /** Relative to the project */
+  readonly file: string;
+  /** Null if there wasn't a file */
+  readonly before: string | null;
+  readonly after: string | null;
+  /** How the contents are written, which is base 64 for anything that isn't text */
+  readonly encoding: "utf8" | "base64";
+}
+
+/** How much of a file a turn changed, which is kept after its contents are forgotten. */
+export interface ChangedFile {
+  /** Relative to the project */
+  readonly file: string;
+  /** "Added", "Removed", or "Changed" for a file whose lines aren't counted */
+  readonly label: string | null;
+  readonly added: number;
+  readonly removed: number;
+}
+
+/** A message to an agent, and what came of it, as it's saved. */
+export interface SavedTurn {
+  readonly prompt: string;
+  /** What was on the screen, like "Slide 3 · Text" */
+  readonly place: string;
+  readonly reply: string;
+  readonly status: string;
+  /** What changed, which is only kept for the last turns that changed anything */
+  readonly changes: TurnChange[];
+  readonly files: ChangedFile[];
+  readonly isUndone: boolean;
+  /** Small pictures of the slide before and after, as data URLs, kept along with the changes */
+  readonly before: string | null;
+  readonly after: string | null;
+  readonly time: number;
+}
+
+/** A conversation with an agent, as it's saved. */
+export interface SavedConversation {
+  readonly id: string;
+  readonly title: string;
+  readonly agent: string;
+  readonly reference: AgentConversation | null;
+  readonly created: number;
+  readonly turns: SavedTurn[];
 }
 
 /** Something that happens while an agent works, which are sent as lines of JSON. */
@@ -311,6 +490,7 @@ export type AgentEvent =
       readonly history: HistoryState;
       /** The files that changed, relative to the project */
       readonly files: string[];
+      readonly changes: TurnChange[];
       readonly error: string | null;
     };
 
@@ -335,7 +515,7 @@ export interface Api {
   setOption(request: {
     site: SiteId;
     path: OptionPath;
-    value: StaticValue | ColorValue;
+    value: StaticValue | ColorValue | ListValue;
   }): Result<HistoryState>;
 
   /** Adds an object to the slide that a call creates. */
@@ -346,12 +526,17 @@ export interface Api {
   }): Result<HistoryState>;
   addImage(request: {
     slide: SiteId;
+    /** The file's name, or where it is in the public folder if it's already there */
     name: string;
-    /** The image's contents in base 64 */
-    data: string;
+    /** The image's contents in base 64, or null to use one that's already in the public folder */
+    data: string | null;
     placement: Placement;
   }): Result<HistoryState>;
   duplicateObject(request: { item: ListItem }): Result<HistoryState>;
+  /** Returns code for an object that can be pasted on other slides. */
+  copyObject(request: { item: ListItem }): Result<Clip>;
+  /** Adds an object that was copied to the slide that a call creates. */
+  pasteObject(request: { slide: SiteId; clip: Clip }): Result<HistoryState>;
 
   /** Adds a slide after another one, which is empty unless there's a component to create it. */
   addSlide(request: {
@@ -363,6 +548,14 @@ export interface Api {
 
   removeItem(request: { item: ListItem }): Result<HistoryState>;
   moveItem(request: { item: ListItem; index: number }): Result<HistoryState>;
+  /** Puts objects that are in the same list into a group */
+  groupItems(request: { items: ListItem[] }): Result<HistoryState>;
+  ungroupItem(request: { item: ListItem }): Result<HistoryState>;
+  /** The options that a group sets, with their names if they're all known */
+  getGroupOptions(request: { item: ListItem }): { hasOptions: boolean; names: string[] };
+  /** The name of the variable that an object is kept in, if it can be renamed */
+  getItemName(request: { item: ListItem }): { name: string | null };
+  renameItem(request: { item: ListItem; name: string }): Result<HistoryState>;
 
   /** Returns the animations that an object's component has for it. */
   getAnimationMethods(request: { slide: SiteId; object: ObjectReference }): AnimationMethod[];
@@ -396,7 +589,28 @@ export interface Api {
   getSettings(request: Record<string, never>): SettingsFiles;
   changeSettings(request: { scope: SettingsScope; changes: SettingsChanges }): SettingsFiles;
 
+  /** Returns a file's code, to show and edit next to the slide */
+  readCode(request: { file: string }): Result<CodeFile>;
+  /** Saves code that's been edited, unless the file has changed or the code can't be read */
+  saveCode(request: { file: string; before: string; code: string }): Result<CodeSaveResult>;
+
+  getImages(request: Record<string, never>): DeckImage[];
+  getTheme(request: Record<string, never>): ThemeGroup[];
+  setThemeValue(request: { file: string; value: ThemeValue; text: string }): Result<HistoryState>;
+  /** Returns the file that it's exported to */
+  exportDeck(request: { kind: ExportKind }): Result<{ file: string }>;
+  /** Shows a file in the system's file browser */
+  revealFile(request: { file: string }): null;
+
   getAgents(request: Record<string, never>): Result<AgentInfo[]>;
+  /** Saves an API key for every presentation, outside of the settings, where only agents use it. */
+  setApiKey(request: { provider: ApiKeyProvider; key: string }): Result<null>;
+  removeApiKey(request: { provider: ApiKeyProvider }): Result<null>;
+  /** Puts files back to how they were before an agent changed them, if nothing's changed since. */
+  revertChanges(request: { changes: TurnChange[] }): Result<HistoryState>;
+  getConversations(request: Record<string, never>): Result<SavedConversation[]>;
+  saveConversation(request: { conversation: SavedConversation }): Result<null>;
+  deleteConversation(request: { id: string }): Result<null>;
   /** Stops the agent that's running, which still finishes and keeps what it's changed. */
   stopAgent(request: Record<string, never>): null;
 

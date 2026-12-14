@@ -5,6 +5,7 @@ import { createElement } from "./dom";
 interface SlideListProps {
   readonly onSelect: (index: number) => void;
   readonly onMove: (from: number, to: number) => void;
+  readonly onContextMenu: (index: number, event: MouseEvent) => void;
 }
 
 interface Item {
@@ -72,7 +73,11 @@ export class SlideList {
     const title = createElement("span");
     const button = createElement(
       "button",
-      { draggable: true, onclick: () => this.props.onSelect(index) },
+      {
+        draggable: true,
+        onclick: () => this.props.onSelect(index),
+        oncontextmenu: (event) => this.props.onContextMenu(index, event),
+      },
       [canvas, title],
     );
     const element = createElement("li", {}, [button]);

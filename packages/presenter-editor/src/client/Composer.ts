@@ -1,10 +1,21 @@
-import { AgentInfo, AgentModel } from "../shared/protocol";
+import { AgentInfo, AgentModel, Attachment } from "../shared/protocol";
 import { AgentSettings, DEFAULT_CHOICE, Settings } from "../shared/settings";
 import { createElement } from "./dom";
+import { createIcon } from "./icons";
 import { addMenu } from "./menu";
 
+/** The kinds of images that agents can see */
+const IMAGE_TYPES: readonly string[] = ["image/png", "image/jpeg", "image/gif", "image/webp"];
+/** The largest image that can be added, in bytes, which is about what agents take */
+const MAX_IMAGE_SIZE = 5_000_000;
+const MAX_ATTACHMENTS = 4;
+
 interface ComposerProps {
-  readonly onSend: (prompt: string) => void;
+  readonly onSend: (prompt: string, attachments: Attachment[]) => void;
+  /** Starts or stops pointing to part of the slide */
+  readonly onPoint: () => void;
+  readonly onClearArea: () => void;
+  readonly onError: (message: string) => void;
   readonly onStop: () => void;
   readonly onChangeSettings: (changes: Partial<AgentSettings>) => void;
 }
@@ -16,18 +27,26 @@ interface ComposerState {
   /** Whether this continues a conversation */
   readonly isReply: boolean;
   readonly isRunning: boolean;
+  /** Describes the part of the slide that's pointed to, if any */
+  readonly area: string | null;
+  readonly isPointing: boolean;
 }
 
 /** Where to write a message to an agent, and choose how it answers. */
 export class Composer {
   private state: ComposerState | null = null;
+  private attachments: (Attachment & { url: string })[] = [];
 
   private readonly input = createElement("textarea", {
     rows: 1,
     oninput: () => this.updateInput(),
     onkeydown: (event) => {
       // Enter also chooses a word when typing in some languages
-      if (event.key === "Enter" && !event.isComposing) {
+      if (event.key === "Enter" && !event.isComposing && event.altKey) {
+        // Option-Enter always starts a new line, whichever key sends
+        event.preventDefault();
+        document.execCommand("insertText", false, "\n");
+      } else if (event.key === "Enter" && !event.isComposing) {
         if (event.shiftKey === (this.state?.sendKey === "shift+enter")) {
           event.preventDefault();
           this.send();
@@ -36,7 +55,27 @@ export class Composer {
         this.input.blur();
       }
     },
+    onpaste: (event) => {
+      const files = [...(event.clipboardData?.files ?? [])].filter(({ type }) =>
+        type.startsWith("image/"),
+      );
+      if (files.length > 0) {
+        event.preventDefault();
+        void this.addFiles(files);
+      }
+    },
   });
+  private readonly chips = createElement("div", { className: "composer-chips", hidden: true });
+  private readonly pointButton = createElement(
+    "button",
+    {
+      className: "icon-button",
+      title: "Point to part of the slide, by dragging a box around it",
+      ariaLabel: "Point to part of the slide",
+      onclick: () => this.props.onPoint(),
+    },
+    [createIcon("target")],
+  );
   /** Says which model and effort level are chosen, and opens the menu to change them */
   private readonly modelButton = createElement("button", { className: "model-button" });
   private readonly modelMenu = createElement("div", { className: "model-menu" });
@@ -45,15 +84,38 @@ export class Composer {
     onclick: () => (this.state?.isRunning ? this.props.onStop() : this.send()),
   });
 
-  readonly element = createElement("div", { className: "composer", hidden: true }, [
-    this.input,
-    createElement("div", { className: "composer-options" }, [
-      this.modelButton,
-      this.modelMenu,
-      createElement("span", { className: "spacer" }),
-      this.sendButton,
-    ]),
-  ]);
+  readonly element = createElement(
+    "div",
+    {
+      className: "composer",
+      hidden: true,
+      ondragover: (event) => {
+        if (event.dataTransfer?.types.includes("Files")) {
+          event.preventDefault();
+          this.element.classList.add("dropping");
+        }
+      },
+      ondragleave: () => this.element.classList.remove("dropping"),
+      ondrop: (event) => {
+        this.element.classList.remove("dropping");
+        if (event.dataTransfer?.files.length) {
+          event.preventDefault();
+          void this.addFiles([...event.dataTransfer.files]);
+        }
+      },
+    },
+    [
+      this.chips,
+      this.input,
+      createElement("div", { className: "composer-options" }, [
+        this.pointButton,
+        this.modelButton,
+        this.modelMenu,
+        createElement("span", { className: "spacer" }),
+        this.sendButton,
+      ]),
+    ],
+  );
 
   constructor(private readonly props: ComposerProps) {
     addMenu(this.modelButton, this.modelMenu, () => this.updateModelMenu());
@@ -62,14 +124,13 @@ export class Composer {
   update(state: ComposerState): void {
     this.state = state;
     const { agent, isReply, sendKey } = state;
-    this.element.hidden = false;
     const placeholder = isReply ? `Reply to ${agent.name}…` : "Describe a change…";
     this.input.placeholder = placeholder;
     this.input.ariaLabel = placeholder;
     this.input.title =
       sendKey === "enter"
-        ? `Runs ${agent.name}. Press Enter to send, or Shift+Enter for a new line.`
-        : `Runs ${agent.name}. Press Shift+Enter to send, or Enter for a new line.`;
+        ? `Runs ${agent.name}. Press Enter to send, or Option+Enter for a new line. Paste or drop images to send them too.`
+        : `Runs ${agent.name}. Press Shift+Enter to send, or Enter for a new line. Paste or drop images to send them too.`;
 
     const { effort, model } = this.getChoices();
     const names = [
@@ -82,7 +143,66 @@ export class Composer {
     if (this.modelMenu.matches(":popover-open")) {
       this.updateModelMenu();
     }
+    this.pointButton.ariaPressed = String(state.isPointing);
+    this.updateChips();
     this.updateInput();
+  }
+
+  /** Adds images to the message, as long as agents can see them. */
+  private async addFiles(files: File[]): Promise<void> {
+    for (const file of files) {
+      if (!IMAGE_TYPES.includes(file.type)) {
+        this.props.onError(`${file.name} isn’t a PNG, JPEG, GIF, or WebP image.`);
+      } else if (file.size > MAX_IMAGE_SIZE) {
+        this.props.onError(`${file.name} is too large to send. Try one under 5 MB.`);
+      } else if (this.attachments.length >= MAX_ATTACHMENTS) {
+        this.props.onError(`A message can have up to ${MAX_ATTACHMENTS} images.`);
+        break;
+      } else {
+        const url = await readAsDataUrl(file);
+        this.attachments.push({
+          name: file.name || "Pasted image",
+          mediaType: file.type as Attachment["mediaType"],
+          data: url.split(",")[1] ?? "",
+          url,
+        });
+      }
+    }
+    this.updateChips();
+    this.input.focus();
+  }
+
+  /** Shows the images and area that go with the message. */
+  private updateChips(): void {
+    const area = this.state?.area ?? null;
+    const remove = (label: string, onclick: () => void) =>
+      createElement(
+        "button",
+        { className: "chip-remove", title: label, ariaLabel: label, onclick },
+        [createIcon("close")],
+      );
+    this.chips.replaceChildren(
+      ...(area === null
+        ? []
+        : [
+            createElement("span", { className: "chip area-chip" }, [
+              createIcon("target"),
+              createElement("span", {}, [area]),
+              remove("Stop pointing to this", () => this.props.onClearArea()),
+            ]),
+          ]),
+      ...this.attachments.map((attachment) =>
+        createElement("span", { className: "chip", title: attachment.name }, [
+          createElement("img", { src: attachment.url, alt: "" }),
+          createElement("span", {}, [attachment.name]),
+          remove(`Remove ${attachment.name}`, () => {
+            this.attachments = this.attachments.filter((other) => other !== attachment);
+            this.updateChips();
+          }),
+        ]),
+      ),
+    );
+    this.chips.hidden = this.chips.childElementCount === 0;
   }
 
   private updateModelMenu(): void {
@@ -138,33 +258,39 @@ export class Composer {
   /** Returns what's chosen, except for anything that this agent or model doesn't have any more. */
   getChoices(): { model: AgentModel | undefined; modelId: string; effort: string } {
     const { agent, settings } = this.state!;
-    const models = agent.details?.models ?? [];
-    const model =
-      models.find(({ id }) => id === settings.model) ??
-      models.find(({ id }) => id === DEFAULT_CHOICE);
-    // Without a list of them, all there is to go by is what's in the settings
-    const isKnown = models.length > 0;
-    return {
-      model,
-      modelId: isKnown ? (model?.id ?? DEFAULT_CHOICE) : settings.model,
-      effort:
-        !isKnown || model?.efforts.includes(settings.effort) ? settings.effort : DEFAULT_CHOICE,
-    };
+    return getChoices(agent, settings);
   }
 
   focus(): void {
     this.input.focus();
   }
 
+  /** Starts a message, for the person to finish. */
+  setText(text: string): void {
+    this.input.value = text;
+    this.updateInput();
+    this.input.focus();
+    this.input.setSelectionRange(text.length, text.length);
+  }
+
+  get isFocused(): boolean {
+    return this.element.contains(document.activeElement);
+  }
+
   private send(): void {
     const prompt = this.input.value.trim();
     if (prompt !== "" && this.state?.isRunning === false) {
-      this.props.onSend(prompt);
+      this.props.onSend(
+        prompt,
+        this.attachments.map(({ data, mediaType, name }) => ({ data, mediaType, name })),
+      );
     }
   }
 
   clear(): void {
     this.input.value = "";
+    this.attachments = [];
+    this.updateChips();
     this.updateInput();
   }
 
@@ -177,6 +303,33 @@ export class Composer {
     this.sendButton.textContent = isRunning ? "Stop" : "Send";
     this.sendButton.disabled = !isRunning && this.input.value.trim() === "";
   }
+}
+
+/** Returns what's chosen for an agent, except for anything that it or its model doesn't have. */
+export function getChoices(
+  agent: AgentInfo,
+  settings: AgentSettings,
+): { model: AgentModel | undefined; modelId: string; effort: string } {
+  const models = agent.details?.models ?? [];
+  const model =
+    models.find(({ id }) => id === settings.model) ??
+    models.find(({ id }) => id === DEFAULT_CHOICE);
+  // Without a list of them, all there is to go by is what's in the settings
+  const isKnown = models.length > 0;
+  return {
+    model,
+    modelId: isKnown ? (model?.id ?? DEFAULT_CHOICE) : settings.model,
+    effort: !isKnown || model?.efforts.includes(settings.effort) ? settings.effort : DEFAULT_CHOICE,
+  };
+}
+
+function readAsDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(reader.error ?? new Error("The image couldn't be read."));
+    reader.readAsDataURL(file);
+  });
 }
 
 function createRadio(

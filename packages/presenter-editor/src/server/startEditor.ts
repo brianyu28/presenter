@@ -9,7 +9,10 @@ import { EditorError } from "./EditorError";
 import { editorPlugin } from "./editorPlugin";
 
 /** The first version of Presenter.js that tells the editor enough about what it's drawing. */
-const MINIMUM_VERSION = [0, 11] as const;
+const MINIMUM_VERSION = "0.11";
+
+/** The newest version of Presenter.js that the editor was built with, filled in by the build */
+declare const __PRESENTER_VERSION__: string;
 
 interface Options {
   readonly port: number;
@@ -24,7 +27,10 @@ export async function startEditor(root: string, { open, port }: Options): Promis
     );
   }
 
-  checkPresenterVersion(root);
+  const warning = checkPresenterVersion(root);
+  if (warning !== null) {
+    console.warn(`\n${warning}`);
+  }
 
   const vite = await loadVite(root);
   const server = await vite.createServer({
@@ -39,20 +45,39 @@ export async function startEditor(root: string, { open, port }: Options): Promis
   return server.listen();
 }
 
-function checkPresenterVersion(root: string): void {
+/**
+ * Stops if the presentation's Presenter.js is too old for the editor, and returns a warning if
+ * it's newer than any the editor was made for, since the editor relies on how it draws objects.
+ */
+function checkPresenterVersion(root: string): string | null {
   const packagePath = path.join(root, "node_modules/presenter/package.json");
   if (!existsSync(packagePath)) {
-    return;
+    return null;
   }
   const { version } = JSON.parse(readFileSync(packagePath, "utf8")) as { version: string };
-  const [major = 0, minor = 0] = version.split(".").map(Number);
-  const [minimumMajor, minimumMinor] = MINIMUM_VERSION;
-  if (major < minimumMajor || (major === minimumMajor && minor < minimumMinor)) {
+  if (compareReleases(version, MINIMUM_VERSION) < 0) {
     throw new EditorError(
-      `The editor requires Presenter.js ${MINIMUM_VERSION.join(".")} or later, but this ` +
-        `presentation uses ${version}.`,
+      `The editor requires Presenter.js ${MINIMUM_VERSION} or later, but this presentation uses ` +
+        `${version}. Update the presenter package in the presentation, then try again.`,
     );
   }
+  if (compareReleases(version, __PRESENTER_VERSION__) > 0) {
+    return (
+      `This presentation uses Presenter.js ${version}, which is newer than this version of the ` +
+      `editor was made for. If something doesn't work, check for a newer version of the editor.`
+    );
+  }
+  return null;
+}
+
+/**
+ * Compares two versions by their major and minor numbers. Changes in a patch release don't
+ * affect the editor.
+ */
+function compareReleases(a: string, b: string): number {
+  const [aMajor = 0, aMinor = 0] = a.split(".").map(Number);
+  const [bMajor = 0, bMinor = 0] = b.split(".").map(Number);
+  return aMajor - bMajor || aMinor - bMinor;
 }
 
 async function loadVite(root: string): Promise<typeof import("vite")> {

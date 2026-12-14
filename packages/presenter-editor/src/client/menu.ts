@@ -30,12 +30,17 @@ export function addMenu(button: HTMLButtonElement, menu: HTMLElement, onOpen: ()
 
 /** Creates a button that opens a menu, whose contents are made each time that it opens. */
 export function createMenuButton(
-  label: string,
+  label: string | Child[],
   title: string,
   createContents: (close: () => void) => Child[],
+  className = "",
 ): HTMLElement {
   const menu = createElement("div");
-  const button = createElement("button", { title }, [label]);
+  const button = createElement(
+    "button",
+    { title, className },
+    Array.isArray(label) ? label : [label],
+  );
   addMenu(button, menu, () =>
     menu.replaceChildren(
       ...createElement(
@@ -75,4 +80,54 @@ export function createComponentList(
       ),
     ]),
   );
+}
+
+export type ContextMenuItem =
+  | {
+      readonly label: string;
+      readonly shortcut?: string;
+      readonly onChoose: () => void;
+      readonly isEnabled?: boolean;
+      readonly isDestructive?: boolean;
+    }
+  | "separator";
+
+/** Shows a menu where the pointer is, like the one that the system shows for a right-click. */
+export function showContextMenu({ clientX, clientY }: MouseEvent, items: ContextMenuItem[]): void {
+  const menu = createElement(
+    "div",
+    { className: "menu context-menu", role: "menu" },
+    items.map((item) =>
+      item === "separator"
+        ? createElement("hr")
+        : createElement(
+            "button",
+            {
+              className: item.isDestructive ? "context-item destructive" : "context-item",
+              role: "menuitem",
+              disabled: item.isEnabled === false,
+              onclick: () => {
+                menu.hidePopover();
+                item.onChoose();
+              },
+            },
+            [
+              createElement("span", {}, [item.label]),
+              item.shortcut !== undefined && createElement("kbd", {}, [item.shortcut]),
+            ],
+          ),
+    ),
+  );
+  menu.popover = "auto";
+  menu.addEventListener("toggle", (event) => {
+    if (event.newState === "closed") {
+      menu.remove();
+    }
+  });
+  document.body.append(menu);
+  menu.showPopover();
+  // Stays on the screen, by opening up or to the left if there isn't room
+  const { height, width } = menu.getBoundingClientRect();
+  menu.style.left = `${Math.min(clientX, window.innerWidth - width - 8)}px`;
+  menu.style.top = `${clientY + height > window.innerHeight - 8 ? clientY - height : clientY}px`;
 }

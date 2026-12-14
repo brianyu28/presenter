@@ -1,5 +1,9 @@
+import { readFileSync } from "fs";
 import { builtinModules } from "module";
 import { defineConfig } from "vite";
+
+/** The version of Presenter.js in this repository, which the editor is built and tested with */
+const { version: PRESENTER_VERSION } = JSON.parse(readFileSync("../../package.json", "utf8"));
 
 /** The parts of the editor, which are each built on their own since they run in different places. */
 const ENTRIES = {
@@ -14,6 +18,7 @@ const ENTRIES = {
 export default defineConfig(({ mode }) => {
   const { entry, format, fileName } = ENTRIES[mode as keyof typeof ENTRIES];
   return {
+    define: { __PRESENTER_VERSION__: JSON.stringify(PRESENTER_VERSION) },
     build: {
       emptyOutDir: mode === "cli",
       lib: {

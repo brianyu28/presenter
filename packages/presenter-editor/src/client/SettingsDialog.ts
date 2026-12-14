@@ -1,26 +1,35 @@
-import { AgentInfo } from "../shared/protocol";
+import { AgentInfo, ApiKeyInfo, PROVIDER_NAMES } from "../shared/protocol";
 import {
   combineAgentSettings,
   combineSettings,
+  NO_AGENT,
   SavedSettings,
   SettingsChanges,
   SettingsFiles,
   SettingsScope,
 } from "../shared/settings";
+import { api } from "./api";
 import { createElement } from "./dom";
 
 interface SettingsDialogProps {
   readonly getFiles: () => SettingsFiles;
   readonly getAgents: () => AgentInfo[];
   readonly onChange: (scope: SettingsScope, changes: SettingsChanges) => Promise<void>;
+  /** Asks agents about themselves again, after something that they depend on has changed */
+  readonly onAgentsChange: () => Promise<void>;
 }
 
 /** Text for a select's option that means there isn't a setting */
 const UNSET = "";
 
+type SettingsTab = "general" | "agent";
+
 /** Changes the editor's settings, for every presentation or only this one. */
 export class SettingsDialog {
   private scope: SettingsScope = "global";
+  private tab: SettingsTab = "general";
+  /** Why an API key couldn't be saved, if it couldn't */
+  private keyError: string | null = null;
   private readonly contents = createElement("div");
   readonly element = createElement("dialog", { className: "settings", ariaLabel: "Settings" }, [
     this.contents,
@@ -36,6 +45,7 @@ export class SettingsDialog {
   }
 
   open(): void {
+    this.keyError = null;
     this.update();
     this.element.showModal();
   }
@@ -49,11 +59,11 @@ export class SettingsDialog {
     const empty = { path: "", settings: {} };
     const inherited = isProject ? { ...files, project: empty } : { global: empty, project: empty };
     const inheritedSettings = combineSettings(inherited);
-    const { playBuilds, sendKey } = inheritedSettings;
+    const { appearance, keepChanges, playBuilds, sendKey, vimKeys } = inheritedSettings;
     const change = (changes: SettingsChanges) =>
       void this.props.onChange(this.scope, changes).then(() => this.update());
 
-    const createChoice = <T extends string | boolean>(
+    const createChoice = <T extends string | number | boolean>(
       label: string,
       hint: string,
       choices: [value: T, name: string][],
@@ -86,41 +96,68 @@ export class SettingsDialog {
     const createAgentRows = () => {
       const agents = this.props.getAgents();
       const findAgent = (id: string | undefined) => agents.find((agent) => agent.id === id);
-      const inheritedAgent = findAgent(inheritedSettings.agent) ?? agents[0];
-      const agent = findAgent(settings.agent) ?? inheritedAgent;
-      if (agent === undefined || inheritedAgent === undefined) {
-        const text = "None found. Install Claude Code to ask for changes, then reload this page.";
-        return [createElement("p", {}, [text])];
+      // Anything that isn't an agent, like an empty setting, means not to use one
+      const toChoice = (id: string | undefined) =>
+        id === undefined ? undefined : (findAgent(id)?.id ?? NO_AGENT);
+      const inheritedChoice = toChoice(inheritedSettings.agent)!;
+      const agent = findAgent(settings.agent) ?? findAgent(inheritedSettings.agent);
+      const agentChoice = createChoice(
+        "Agent",
+        agent === undefined
+          ? "Choose one to ask for changes in a box over the slide."
+          : agent.isInstalled
+            ? ""
+            : (agent.problem ?? ""),
+        [[NO_AGENT, "None"], ...agents.map(({ id, name }): [string, string] => [id, name])],
+        toChoice(settings.agent),
+        inheritedChoice,
+        (value) => change({ agent: value }),
+      );
+      if (agent === undefined || !agent.isInstalled) {
+        return [agentChoice];
       }
-      const { canRunCommands, configDirectory } = combineAgentSettings(inherited, agent.id);
+      const { canRunCommands, configDirectory, signIn } = combineAgentSettings(inherited, agent.id);
       const saved: NonNullable<SavedSettings["agents"]>[string] = settings.agents?.[agent.id] ?? {};
+      const { accountName, apiKey, defaultConfigDirectory } = agent;
+      const usesKey = accountName === null || (saved.signIn ?? signIn) === "apiKey";
       const input = createElement("input", {
         ariaLabel: "Profile folder",
-        placeholder: configDirectory || agent.defaultConfigDirectory,
+        placeholder: configDirectory || defaultConfigDirectory || "",
         spellcheck: false,
         value: saved.configDirectory ?? "",
         onchange: () =>
           change({ agents: { [agent.id]: { configDirectory: input.value.trim() || null } } }),
       });
+      const signedIn = agent.details && `Signed in as ${agent.details.account}`;
       return [
-        createChoice(
-          "Agent",
-          "Used for new conversations.",
-          agents.map(({ id, name }): [string, string] => [id, name]),
-          findAgent(settings.agent)?.id,
-          inheritedAgent.id,
-          (value) => change({ agent: value }),
-        ),
-        createRow(
-          "Profile folder",
-          agent.problem ?? (agent.details && `Signed in as ${agent.details.account}`) ?? "",
-          input,
-        ),
-        agent.canSandboxCommands
+        agentChoice,
+        // What's next is only about this agent
+        createElement("h3", {}, [agent.name]),
+        accountName !== null && apiKey !== null
+          ? createChoice(
+              "Sign in with",
+              "",
+              [
+                ["account", accountName],
+                ["apiKey", `${PROVIDER_NAMES[apiKey.provider]} API key`],
+              ],
+              saved.signIn,
+              signIn,
+              (value) =>
+                void this.props
+                  .onChange(this.scope, { agents: { [agent.id]: { signIn: value } } })
+                  // Another way of signing in can have other models
+                  .then(() => this.props.onAgentsChange()),
+            )
+          : null,
+        usesKey && apiKey !== null ? this.createKeyRow(apiKey, agent.problem) : null,
+        defaultConfigDirectory === null
+          ? null
+          : createRow("Profile folder", usesKey ? "" : (agent.problem ?? signedIn ?? ""), input),
+        agent.commandsProblem === null
           ? createChoice(
               "Commands",
-              "Lets it check its work, such as by rendering slides. Commands can’t use the " +
-                "network or change files outside the presentation.",
+              "",
               [
                 [true, "Run in a sandbox"],
                 [false, "Don’t run any"],
@@ -129,14 +166,29 @@ export class SettingsDialog {
               canRunCommands,
               (value) => change({ agents: { [agent.id]: { canRunCommands: value } } }),
             )
-          : createRow(
-              "Commands",
-              "",
-              createElement("span", {}, [
-                `It can’t run any, since ${agent.name}’s sandbox isn’t available on this computer.`,
-              ]),
-            ),
-      ];
+          : createRow("Commands", "", createElement("span", {}, [agent.commandsProblem])),
+        // These are about asking for changes, whichever agent does it
+        createElement("h3", {}, ["Conversations"]),
+        createChoice(
+          "Send messages with",
+          "",
+          [
+            ["enter", "Enter (Shift+Enter for a new line)"],
+            ["shift+enter", "Shift+Enter (Enter for a new line)"],
+          ],
+          settings.sendKey,
+          sendKey,
+          (value) => change({ sendKey: value }),
+        ),
+        createChoice(
+          "Keep changes",
+          "To see and undo what each reply changed.",
+          getKeepChoices([settings.keepChanges, keepChanges]),
+          settings.keepChanges,
+          keepChanges,
+          (value) => change({ keepChanges: value }),
+        ),
+      ].filter((row) => row !== null);
     };
 
     const scopeSelect = createElement("select", {
@@ -152,6 +204,47 @@ export class SettingsDialog {
     );
     scopeSelect.value = this.scope;
 
+    const tabs: [SettingsTab, string][] = [
+      ["general", "General"],
+      ["agent", "AI"],
+    ];
+    const generalRows = () => [
+      createChoice(
+        "Appearance",
+        "",
+        [
+          ["system", "Same as system"],
+          ["light", "Light"],
+          ["dark", "Dark"],
+        ],
+        settings.appearance,
+        appearance,
+        (value) => change({ appearance: value }),
+      ),
+      createChoice(
+        "Animations",
+        "",
+        [
+          [true, "Play"],
+          [false, "Show end state"],
+        ],
+        settings.playBuilds,
+        playBuilds,
+        (value) => change({ playBuilds: value }),
+      ),
+      createChoice(
+        "Code keys",
+        "",
+        [
+          [false, "Standard"],
+          [true, "Vim"],
+        ],
+        settings.vimKeys,
+        vimKeys,
+        (value) => change({ vimKeys: value }),
+      ),
+    ];
+
     const focused = document.activeElement?.ariaLabel;
     this.contents.replaceChildren(
       createElement("div", { className: "settings-header" }, [
@@ -160,36 +253,110 @@ export class SettingsDialog {
         createElement("span", { className: "spacer" }),
         createElement("button", { onclick: () => this.element.close() }, ["Done"]),
       ]),
-      createChoice(
-        "When going to a build",
-        "Includes pressing → and choosing a build in the timeline.",
-        [
-          [true, "Play it"],
-          [false, "Show how it ends"],
-        ],
-        settings.playBuilds,
-        playBuilds,
-        (value) => change({ playBuilds: value }),
+      createElement(
+        "div",
+        { className: "tabs settings-tabs", role: "tablist" },
+        tabs.map(([tab, name]) =>
+          createElement(
+            "button",
+            {
+              role: "tab",
+              ariaSelected: String(tab === this.tab),
+              onclick: () => {
+                this.tab = tab;
+                this.update();
+              },
+            },
+            [name],
+          ),
+        ),
       ),
-      createChoice(
-        "Send messages with",
-        "",
-        [
-          ["enter", "Enter (Shift+Enter for a new line)"],
-          ["shift+enter", "Shift+Enter (Enter for a new line)"],
-        ],
-        settings.sendKey,
-        sendKey,
-        (value) => change({ sendKey: value }),
-      ),
-      createElement("h3", {}, ["AI agent"]),
-      ...createAgentRows(),
+      ...(this.tab === "general" ? generalRows() : createAgentRows()),
       createElement("p", { className: "settings-path" }, [`Saved in ${path}`]),
     );
     [...this.contents.querySelectorAll<HTMLElement>("select, input")]
       .find(({ ariaLabel }) => ariaLabel !== null && ariaLabel === focused)
       ?.focus();
   }
+
+  /** Saves a key, which is never shown again, so it only says how the key ends. */
+  private createKeyRow(apiKey: ApiKeyInfo, problem: string | null): HTMLElement {
+    const label = `${PROVIDER_NAMES[apiKey.provider]} API key`;
+    const { ending, provider, storage, variable } = apiKey;
+    const saveKey = (action: Promise<unknown>) => {
+      saveButton.disabled = true;
+      removeButton.disabled = true;
+      void action
+        .then(
+          () => (this.keyError = null),
+          (error: Error) => (this.keyError = error.message),
+        )
+        .then(() => this.props.onAgentsChange())
+        .finally(() => this.update());
+    };
+    const input = createElement("input", {
+      type: "password",
+      ariaLabel: label,
+      autocomplete: "off",
+      placeholder: ending === null ? "Paste a key" : `Key ending in ${ending}`,
+      spellcheck: false,
+      onkeydown: (event) => {
+        if (event.key === "Enter") {
+          saveButton.click();
+        }
+      },
+    });
+    const saveButton = createElement(
+      "button",
+      {
+        onclick: () => {
+          if (input.value.trim() !== "") {
+            saveKey(api.setApiKey({ provider, key: input.value }));
+          }
+        },
+      },
+      ["Save"],
+    );
+    const removeButton = createElement(
+      "button",
+      {
+        hidden: ending === null,
+        onclick: () => saveKey(api.removeApiKey({ provider })),
+      },
+      ["Remove"],
+    );
+    const hint =
+      ending !== null
+        ? `Key ending in ${ending}, saved in ${storage} for every presentation.`
+        : variable !== null
+          ? `Uses ${variable} from the editor’s environment unless one is saved here, in ${storage}.`
+          : `Saved in ${storage} for every presentation, not with the settings.`;
+    // Without a key, the hint already says what to do
+    const shownProblem = ending === null && variable === null ? null : problem;
+    return createRow(
+      label,
+      [this.keyError ?? shownProblem, hint].filter((text) => text !== null).join(" "),
+      createElement("div", { className: "api-key" }, [input, saveButton, removeButton]),
+    );
+  }
+}
+
+/** The choices for how many replies keep their changes, including any that a file has. */
+function getKeepChoices(values: (number | "all" | undefined)[]): [number | "all", string][] {
+  const counts = new Set([0, 1, 5, ...values.filter((value) => typeof value === "number")]);
+  return [
+    ...[...counts]
+      .sort((a, b) => a - b)
+      .map((count): [number, string] => [
+        count,
+        count === 0
+          ? "Don’t keep them"
+          : count === 1
+            ? "For the last reply"
+            : `For the last ${count} replies`,
+      ]),
+    ["all", "For every reply"],
+  ];
 }
 
 function createRow(label: string, hint: string, control: HTMLElement): HTMLElement {

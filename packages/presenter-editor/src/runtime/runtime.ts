@@ -166,7 +166,8 @@ export class Runtime {
 
 /** Returns the slide objects, animations, and slides in what a call returned, and where they are. */
 function getCreatedObjects(result: unknown): [string | null, object][] {
-  if (isCreatedObject(result)) {
+  // The presentation itself is only found by where it's created, to change its options
+  if (isCreatedObject(result) || isPresentation(result)) {
     return [["", result]];
   }
   if (!isPlain(result)) {
@@ -181,6 +182,10 @@ function getCreatedObjects(result: unknown): [string | null, object][] {
       const values: unknown[] = Array.isArray(value) ? value.slice(0, MAX_RESULT_SIZE).flat(2) : [];
       return values.filter(isCreatedObject).map((object) => [null, object]);
     });
+}
+
+function isPresentation(value: unknown): value is object {
+  return isPlain(value) && "slides" in value && "size" in value && "backgroundColor" in value;
 }
 
 function isCreatedObject(value: unknown): value is object {
