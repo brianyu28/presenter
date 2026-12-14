@@ -1,0 +1,383 @@
+import { getTimeText } from "./animations";
+import { Child, createElement } from "./dom";
+
+/** A change to when part of a build happens. */
+export interface Timing {
+  readonly key: "delay" | "duration";
+  readonly value: number;
+}
+
+export interface TimelinePart {
+  readonly label: string;
+  readonly name: string;
+  /** In milliseconds into the build */
+  readonly base: number;
+  readonly start: number;
+  readonly end: number;
+  readonly kind: "animation" | "change" | "pause";
+  /** Which of the times can be changed */
+  readonly timings: Timing["key"][];
+  readonly canMove: boolean;
+}
+
+export interface TimelineBuild {
+  readonly label: string;
+  readonly canMove: boolean;
+}
+
+interface TimelineProps {
+  readonly addBuildButton: HTMLElement;
+  readonly addPartButton: HTMLElement;
+  readonly onSelectBuild: (buildIndex: number) => void;
+  readonly onSelectPart: (partIndex: number) => void;
+  readonly onMoveBuild: (from: number, to: number) => void;
+  readonly onMovePart: (from: number, to: number) => void;
+  /** Moves part of the current build into another build, or a new one if it's null. */
+  readonly onMovePartToBuild: (partIndex: number, buildIndex: number | null) => void;
+  readonly onChangeTiming: (partIndex: number, timing: Timing) => void;
+  readonly onPlay: () => void;
+  /** Shows the slide partway through the build, or as usual again if the time is null. */
+  readonly onSeek: (time: number | null) => void;
+}
+
+/** The shortest time that the timeline shows, so that short animations aren't stretched out. */
+const MINIMUM_SPAN = 1500;
+/** Times are rounded to this when they're dragged, in milliseconds. */
+const TIME_STEP = 50;
+const DRAG_THRESHOLD = 3;
+const TICK_STEPS = [250, 500, 1000, 2000, 5000, 10_000, 30_000, 60_000];
+const MAX_TICK_COUNT = 8;
+
+/** Shows a slide's builds, and what happens in the current one. */
+export class Timeline {
+  private readonly builds = createElement("ol", { className: "builds" });
+  private readonly playButton = createElement(
+    "button",
+    { title: "Play this build (Space)", onclick: () => this.props.onPlay() },
+    ["▶ Play"],
+  );
+  private readonly ruler = createElement("div", { className: "ruler" });
+  private readonly rows = createElement("ol", { className: "parts" });
+  private readonly playhead = createElement("div", { className: "playhead", hidden: true });
+  private readonly tracks = createElement("div", { className: "tracks" }, [
+    this.ruler,
+    this.rows,
+    createElement("div", { className: "playhead-area" }, [this.playhead]),
+  ]);
+  private readonly empty = createElement("p", { className: "empty" });
+  readonly element: HTMLElement;
+
+  private span = MINIMUM_SPAN;
+  private buildIndex = -1;
+  /** What's being dragged, which is either a build or part of the current one */
+  private dragged: { type: "build" | "part"; index: number } | null = null;
+
+  constructor(private readonly props: TimelineProps) {
+    this.element = createElement("section", { className: "timeline", ariaLabel: "Animations" }, [
+      createElement("div", { className: "timeline-header" }, [this.builds, props.addBuildButton]),
+      createElement("div", { className: "timeline-header" }, [
+        this.playButton,
+        props.addPartButton,
+      ]),
+      this.empty,
+      this.tracks,
+    ]);
+    this.ruler.addEventListener("pointerdown", (event) => this.startSeeking(event));
+    // Dropping part of a build here gives it a build of its own
+    this.addDropping(props.addBuildButton, ({ index, type }) =>
+      type === "part"
+        ? { className: "drop-inside", onDrop: () => props.onMovePartToBuild(index, null) }
+        : null,
+    );
+  }
+
+  update(
+    builds: TimelineBuild[],
+    buildIndex: number,
+    parts: TimelinePart[],
+    activePartIndex: number | null,
+  ): void {
+    const { scrollTop } = this.tracks;
+    const hadFocus = this.element.contains(document.activeElement);
+    this.builds.replaceChildren(
+      ...[{ label: "Start", canMove: false }, ...builds].map((build, index) =>
+        this.createBuild(build, index, index === buildIndex),
+      ),
+    );
+    if (buildIndex !== this.buildIndex) {
+      this.buildIndex = buildIndex;
+      this.builds.children[buildIndex]?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    }
+
+    this.playButton.disabled = parts.length === 0;
+    this.props.addPartButton.hidden = buildIndex === 0;
+    this.tracks.hidden = parts.length === 0;
+    this.empty.hidden = parts.length > 0;
+    this.empty.textContent =
+      builds.length === 0
+        ? "This slide doesn’t have any animations. Select an object, then add a build to animate it."
+        : "This is how the slide starts, before any builds.";
+    const end = Math.max(...parts.map((part) => part.end), 0);
+    this.span = Math.max(MINIMUM_SPAN, end * 1.15);
+    this.ruler.replaceChildren(...this.createTicks());
+    this.rows.replaceChildren(
+      ...parts.map((part, index) => this.createPart(part, index, index === activePartIndex)),
+    );
+    this.tracks.scrollTop = scrollTop;
+    if (hadFocus) {
+      // The Delete key depends on this still being what's in use
+      const active = this.rows.querySelector<HTMLElement>("[aria-current]");
+      (active ?? this.builds.querySelector<HTMLElement>("[aria-current]"))?.focus({
+        preventScroll: true,
+      });
+    }
+  }
+
+  /** Shows how far through the build the slide is, or hides it if the time is null. */
+  showTime(time: number | null): void {
+    this.playhead.hidden = time === null;
+    this.playhead.style.left = this.getPosition(time ?? 0);
+  }
+
+  private getPosition(time: number): string {
+    return `${Math.min(100, (time / this.span) * 100)}%`;
+  }
+
+  private createTicks(): HTMLElement[] {
+    const step =
+      TICK_STEPS.find((candidate) => this.span / candidate <= MAX_TICK_COUNT) ?? TICK_STEPS.at(-1)!;
+    const times = Array.from({ length: Math.floor(this.span / step) + 1 }, (_, i) => i * step);
+    return times.map((time) => {
+      const tick = createElement("span", {}, [getTimeText(time)]);
+      tick.style.left = this.getPosition(time);
+      return tick;
+    });
+  }
+
+  private createBuild(
+    { canMove, label }: TimelineBuild,
+    index: number,
+    isCurrent: boolean,
+  ): HTMLElement {
+    const button = createElement(
+      "button",
+      {
+        ariaCurrent: isCurrent ? "true" : null,
+        draggable: canMove,
+        title: label,
+        onclick: () => this.props.onSelectBuild(index),
+      },
+      [index > 0 && createElement("b", {}, [String(index)]), label],
+    );
+    const element = createElement("li", {}, [button]);
+    this.addDragging(button, { type: "build", index }, label);
+    this.addDropping(element, (dragged) => {
+      if (index === 0 || dragged.index === (dragged.type === "build" ? index : -1)) {
+        return null;
+      }
+      return dragged.type === "build"
+        ? {
+            className: index < dragged.index ? "drop-before" : "drop-after",
+            onDrop: () => this.props.onMoveBuild(dragged.index, index),
+          }
+        : index === this.buildIndex
+          ? null
+          : {
+              className: "drop-inside",
+              onDrop: () => this.props.onMovePartToBuild(dragged.index, index),
+            };
+    });
+    return element;
+  }
+
+  private createPart(part: TimelinePart, index: number, isActive: boolean): HTMLElement {
+    const { canMove, end, kind, label, name, start, timings } = part;
+    const text = label === "" ? name : `${name} – ${label}`;
+    const button = createElement(
+      "button",
+      {
+        ariaCurrent: isActive ? "true" : null,
+        className: "part-label",
+        draggable: canMove,
+        title: text,
+        onclick: () => this.props.onSelectPart(index),
+      },
+      [createElement("b", {}, [name]), label],
+    );
+    const time = createElement("span", {}, [
+      kind === "change" ? "" : getTimeText(end - start),
+    ] satisfies Child[]);
+    const bar = createElement("div", { className: `bar ${kind}`, title: text }, [time]);
+    const edge = createElement("div", { className: "edge", title: "Change how long this takes" });
+    if (timings.includes("duration")) {
+      bar.append(edge);
+    }
+    bar.classList.toggle("movable", timings.includes("delay"));
+    const showTimes = (newStart: number, newEnd: number) => {
+      bar.style.left = this.getPosition(newStart);
+      bar.style.width = this.getPosition(newEnd - newStart);
+      if (kind !== "change") {
+        time.textContent = getTimeText(newEnd - newStart);
+      }
+    };
+    showTimes(start, end);
+    bar.addEventListener("pointerdown", (event) =>
+      this.startTiming(event, part, index, bar, event.target === edge, showTimes),
+    );
+
+    const element = createElement("li", {}, [
+      button,
+      createElement("div", { className: "track" }, [bar]),
+    ]);
+    this.addDragging(button, { type: "part", index }, text);
+    this.addDropping(element, (dragged) =>
+      dragged.type === "build" || dragged.index === index
+        ? null
+        : {
+            className: index < dragged.index ? "drop-before" : "drop-after",
+            onDrop: () => this.props.onMovePart(dragged.index, index),
+          },
+    );
+    return element;
+  }
+
+  /** Follows the pointer to change when something happens, and then saves it. */
+  private startTiming(
+    event: PointerEvent,
+    { base, end, start, timings }: TimelinePart,
+    index: number,
+    bar: HTMLElement,
+    isEdge: boolean,
+    showTimes: (start: number, end: number) => void,
+  ): void {
+    if (event.button !== 0) {
+      return;
+    }
+    event.preventDefault();
+    const key = isEdge ? "duration" : "delay";
+    const initialValue = isEdge ? end - start : start - base;
+    const scale = this.span / bar.parentElement!.getBoundingClientRect().width;
+    let value = initialValue;
+    this.follow(
+      event,
+      bar,
+      (distance) => {
+        if (!timings.includes(key)) {
+          return;
+        }
+        const time = initialValue + distance * scale;
+        value = Math.max(isEdge ? TIME_STEP : 0, Math.round(time / TIME_STEP) * TIME_STEP);
+        showTimes(
+          isEdge ? start : base + value,
+          isEdge ? start + value : base + value + end - start,
+        );
+      },
+      (hasMoved) => {
+        if (hasMoved && value !== initialValue) {
+          this.props.onChangeTiming(index, { key, value });
+        } else {
+          showTimes(start, end);
+          this.props.onSelectPart(index);
+        }
+      },
+      () => showTimes(start, end),
+    );
+  }
+
+  private startSeeking(event: PointerEvent): void {
+    if (event.button !== 0) {
+      return;
+    }
+    event.preventDefault();
+    const { left, width } = this.ruler.getBoundingClientRect();
+    const seek = (distance: number) => {
+      const proportion = (event.clientX + distance - left) / width;
+      this.props.onSeek(Math.min(Math.max(proportion, 0), 1) * this.span);
+    };
+    seek(0);
+    const stop = () => this.props.onSeek(null);
+    this.follow(event, this.ruler, seek, stop, stop);
+  }
+
+  /** Follows how far the pointer has moved from side to side, until it's let go. */
+  private follow(
+    { clientX, pointerId }: PointerEvent,
+    element: HTMLElement,
+    onMove: (distance: number) => void,
+    onFinish: (hasMoved: boolean) => void,
+    onCancel: () => void,
+  ): void {
+    const controller = new AbortController();
+    const { signal } = controller;
+    let hasMoved = false;
+    element.setPointerCapture(pointerId);
+    element.addEventListener(
+      "pointermove",
+      (event) => {
+        hasMoved ||= Math.abs(event.clientX - clientX) > DRAG_THRESHOLD;
+        if (hasMoved) {
+          onMove(event.clientX - clientX);
+        }
+      },
+      { signal },
+    );
+    const finish = (callback: () => void) => () => {
+      controller.abort();
+      callback();
+    };
+    element.addEventListener(
+      "pointerup",
+      finish(() => onFinish(hasMoved)),
+      { signal },
+    );
+    element.addEventListener("pointercancel", finish(onCancel), { signal });
+  }
+
+  private addDragging(
+    element: HTMLElement,
+    dragged: NonNullable<Timeline["dragged"]>,
+    text: string,
+  ): void {
+    element.addEventListener("dragstart", (event) => {
+      this.dragged = dragged;
+      this.element.classList.toggle("dragging-part", dragged.type === "part");
+      event.dataTransfer?.setData("text/plain", text);
+    });
+    element.addEventListener("dragend", () => {
+      this.dragged = null;
+      this.element.classList.remove("dragging-part");
+    });
+  }
+
+  /** Lets something be dropped on an element, if `getTarget` says what that would do. */
+  private addDropping(
+    element: HTMLElement,
+    getTarget: (
+      dragged: NonNullable<Timeline["dragged"]>,
+    ) => { className: string; onDrop: () => void } | null,
+  ): void {
+    let className: string | null = null;
+    const show = (newClassName: string | null) => {
+      element.classList.remove(...(className === null ? [] : [className]));
+      element.classList.add(...(newClassName === null ? [] : [newClassName]));
+      className = newClassName;
+    };
+    element.addEventListener("dragover", (event) => {
+      const target = this.dragged && getTarget(this.dragged);
+      if (target) {
+        event.preventDefault();
+        show(target.className);
+      }
+    });
+    element.addEventListener("dragleave", (event) => {
+      if (!element.contains(event.relatedTarget as Node | null)) {
+        show(null);
+      }
+    });
+    element.addEventListener("drop", (event) => {
+      event.preventDefault();
+      show(null);
+      (this.dragged && getTarget(this.dragged))?.onDrop();
+    });
+  }
+}

@@ -49,6 +49,12 @@ export const api = {
   removeItem: (item: ListItem) => request("removeItem", { item }),
   moveItem: (item: ListItem, index: number) => request("moveItem", { item, index }),
 
+  getAnimationMethods: (body: Body<"getAnimationMethods">) => request("getAnimationMethods", body),
+  addAnimation: (body: Body<"addAnimation">) => request("addAnimation", body),
+  moveAnimation: (body: Body<"moveAnimation">) => request("moveAnimation", body),
+  removeAnimation: (body: Body<"removeAnimation">) => request("removeAnimation", body),
+  setAnimationOption: (body: Body<"setAnimationOption">) => request("setAnimationOption", body),
+
   async inspect(sites: SiteId[]): Promise<Map<SiteId, SiteInfo>> {
     const infos = await request("inspect", { sites });
     return new Map(infos.flatMap((info) => (info === null ? [] : [[info.id, info]])));

@@ -6,9 +6,11 @@ import { fileURLToPath } from "url";
 import type { Plugin } from "vite";
 
 import { Api, EDITOR_PATH, TOKEN_HEADER } from "../shared/protocol";
+import { AnimationEditor } from "./AnimationEditor";
 import { ComponentCatalog } from "./ComponentCatalog";
 import { EditorError } from "./EditorError";
 import { inspectSite } from "./inspectSite";
+import { SlideCode } from "./SlideCode";
 import { SlideEditor } from "./SlideEditor";
 import { SourceEditor } from "./SourceEditor";
 import { SourceFiles } from "./SourceFiles";
@@ -33,7 +35,9 @@ export function editorPlugin(root: string): Plugin {
   const modules = new SourceModules();
   const editor = new SourceEditor(modules, files);
   const catalog = new ComponentCatalog(files);
-  const slideEditor = new SlideEditor(modules, files, editor, catalog);
+  const slideCode = new SlideCode(modules, files, editor);
+  const slideEditor = new SlideEditor(modules, files, slideCode, catalog);
+  const animationEditor = new AnimationEditor(modules, slideCode, catalog);
   const api: Api = {
     inspect: ({ sites }) => sites.map((site) => inspectSite(modules, files, site)),
     trace: ({ requests }) => requests.map((request) => traceProperties(modules, files, request)),
@@ -63,6 +67,12 @@ export function editorPlugin(root: string): Plugin {
     duplicateSlide: (request) => slideEditor.duplicateSlide(request),
     removeItem: (request) => slideEditor.removeItem(request),
     moveItem: (request) => slideEditor.moveItem(request),
+
+    getAnimationMethods: (request) => animationEditor.getAnimationMethods(request),
+    addAnimation: (request) => animationEditor.addAnimation(request),
+    moveAnimation: (request) => animationEditor.moveAnimation(request),
+    removeAnimation: (request) => animationEditor.removeAnimation(request),
+    setAnimationOption: (request) => animationEditor.setAnimationOption(request),
   };
 
   return {

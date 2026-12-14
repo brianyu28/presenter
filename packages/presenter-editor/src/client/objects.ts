@@ -64,6 +64,17 @@ export function getPathToObject(
   return { slideIndex, childIndices };
 }
 
+/** Returns an object after everything that contains it, starting with the outermost. */
+export function findAncestry(siblings: SlideObject[], object: SlideObject): SlideObject[] | null {
+  for (const sibling of siblings) {
+    const ancestry = sibling === object ? [] : findAncestry(getChildren(sibling), object);
+    if (ancestry !== null) {
+      return [sibling, ...ancestry];
+    }
+  }
+  return null;
+}
+
 /** Returns what gives an object's property its value, after a number of a slide's builds. */
 export function getHolder(
   slide: Slide,

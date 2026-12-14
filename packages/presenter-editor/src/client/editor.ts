@@ -4,15 +4,30 @@ import type { Anchor, BrowserCanvasRenderer, Presentation, Slide, SlideObject } 
 
 import type { Runtime, RuntimeHost } from "../runtime/runtime";
 import {
+  AnimationPlace,
+  BuildItem,
+  Change,
   Component,
   ComponentCall,
   ComponentOption,
   HistoryState,
+  ListItem,
+  NewAnimation,
+  ObjectReference,
   Placement,
   PropertyTrace,
   SiteId,
   SiteInfo,
 } from "../shared/protocol";
+import {
+  Animation,
+  EASING_CHOICES,
+  getAnimationName,
+  getDuration,
+  getEasingMember,
+  getParts,
+  getSchedule,
+} from "./animations";
 import { api } from "./api";
 import { Child, createElement, isTyping } from "./dom";
 import { Bounds, HitTester, isVisible, Point } from "./hitTesting";
@@ -20,18 +35,22 @@ import { getGrowthInPlace, getHandles, getResize, GetValue, Handle } from "./han
 import { findItem, FoundItem } from "./lists";
 import { createComponentList, createMenuButton } from "./menu";
 import {
+  findAncestry,
   getChildren,
   getHolder,
   getLabel,
   getObjectAtPath,
   getPathToObject,
+  Holder,
   ObjectAnimation,
   ObjectPath,
 } from "./objects";
 import { createOptionInput } from "./optionInput";
 import {
   EditSettings,
+  getNewPropertySource,
   getPropertySource,
+  getRemoval,
   planEdit,
   PlannedEdit,
   PropertySource,
@@ -40,7 +59,8 @@ import {
 import { createPropertyInput } from "./propertyInput";
 import { getAvailableArea } from "./placement";
 import { SlideList } from "./SlideList";
-import { areEqual } from "./values";
+import { Timeline, TimelineBuild, TimelinePart, Timing } from "./Timeline";
+import { areEqual, getValueCode, simplifyNumber } from "./values";
 
 /** A presentation that has loaded. It's replaced each time that the presentation's page reloads. */
 interface Session {
@@ -57,6 +77,8 @@ interface PendingEdit {
   /** What to show once the edit is finished, if it's not what was there before */
   readonly position?: { readonly slideIndex: number; readonly buildIndex: number };
   readonly selection?: ObjectPath | null;
+  /** Which part of the build to select, starting from zero */
+  readonly partIndex?: number | null;
   readonly timeout: number;
   /** Shows anything worth knowing about the edit once it's finished */
   readonly onFinish: () => void;
@@ -77,6 +99,35 @@ interface PreviewChange {
   readonly props: Record<string, unknown>;
   readonly value: unknown;
   readonly initialValue: unknown;
+  readonly isNew: boolean;
+}
+
+/** Where a change to a property goes. */
+interface PropertyTarget {
+  readonly holder: Holder;
+  readonly currentValue: unknown;
+  /** Whether it's an animation that doesn't change the property yet */
+  readonly isNew: boolean;
+}
+
+/** One of a slide's builds, and the code for it. */
+interface FoundBuild extends BuildItem {
+  readonly found: FoundItem;
+}
+
+/** Animations in a build that the same piece of code creates, which is usually only one. */
+interface PartGroup {
+  readonly startIndex: number;
+  readonly count: number;
+}
+
+/** A kind of animation to choose from. */
+interface AnimationChoice {
+  readonly name: string;
+  readonly title: string;
+  /** A property that has to start at zero for the animation to do anything */
+  readonly startKey: string | null;
+  readonly create: (object: ObjectReference) => NewAnimation;
 }
 
 interface Drag {
@@ -90,6 +141,7 @@ interface Drag {
     key: string;
     props: Record<string, unknown>;
     initialValue: number;
+    isNew: boolean;
     getValue: GetValue;
   }[];
   hasMoved: boolean;
@@ -141,6 +193,22 @@ const MAX_OFFSET_COUNT = 6;
 const MAX_SHORT_OPTION_COUNT = 8;
 /** Slide options to show first. The rest are rarely used. */
 const MAIN_SLIDE_OPTIONS = ["title", "notes"];
+/** Presenter.js's functions that create animations. */
+const ANIMATION_FUNCTIONS = new Set([
+  "Animate",
+  "Update",
+  "FadeIn",
+  "FadeOut",
+  "Show",
+  "Hide",
+  "Pause",
+]);
+/** Properties that hide an object when they're zero, for an animation to then show it. */
+const START_KEYS = ["opacity", "drawn", "length"];
+const DEFAULT_PAUSE = 500;
+const ARRAY_METHOD = /\.(concat|filter|flat|flatMap|map|slice)$/;
+/** What functions that take an animation's options accept, but that aren't about how it looks. */
+const MINOR_ANIMATION_KEYS = new Set(["isKey", "notes", "shortcut", "type"]);
 /** Properties that are rarely used, so are only listed if the code sets them. */
 const MINOR_KEYS =
   /^(rotat|skew|scale|preview|drawn|lineSpacing|letterSpacing|length|font(Style|Weight|Variant))/;
@@ -169,10 +237,36 @@ class Editor implements RuntimeHost {
   /** Whether edits can change libraries */
   private isEditingTemplate = false;
   private components: Component[] = [];
+  /** The part of the current build that's selected, which changes can go to */
+  private activePartIndex: number | null = null;
+  /** Whether changes go to the slide itself, even if there's an animation that they could go to */
+  private isChangingOriginal = false;
+  private playFrame: number | null = null;
 
   private readonly slideList = new SlideList({
     onSelect: (index) => this.goTo(index, 0),
     onMove: (from, to) => void this.moveSlide(from, to),
+  });
+  private readonly timeline = new Timeline({
+    addBuildButton: createMenuButton("+ Build", "Add a build after this one", (close) =>
+      this.createAnimationMenu(true, close),
+    ),
+    addPartButton: createMenuButton(
+      "+ Add to this build",
+      "Add something that happens in the same build",
+      (close) => this.createAnimationMenu(false, close),
+    ),
+    onSelectBuild: (index) => this.goTo(this.position.slideIndex, index),
+    onSelectPart: (index) => this.selectPart(this.partGroups[index]!.startIndex),
+    onMoveBuild: (from, to) => void this.moveBuild(from, to),
+    onMovePart: (from, to) =>
+      void this.movePart(this.partGroups[from]!.startIndex, this.partGroups[to]!.startIndex),
+    onMovePartToBuild: (index, buildIndex) =>
+      void this.movePartToBuild(this.partGroups[index]!.startIndex, buildIndex),
+    onChangeTiming: (index, timing) =>
+      void this.changeTiming(this.partGroups[index]!.startIndex, timing),
+    onPlay: () => this.play(),
+    onSeek: (time) => this.seek(time),
   });
   private readonly imageInput = createElement("input", {
     type: "file",
@@ -186,7 +280,6 @@ class Editor implements RuntimeHost {
       this.imageInput.value = "";
     },
   });
-  private readonly buildLabel = createElement("span", { className: "build" });
   private readonly undoButton = createElement(
     "button",
     { disabled: true, title: "Undo (⌘Z)", onclick: () => this.changeHistory("undo") },
@@ -250,12 +343,6 @@ class Editor implements RuntimeHost {
         createMenuButton("Component ▾", "Add a component from a library", (close) =>
           this.createComponentMenu(close),
         ),
-        createElement("span", { className: "separator" }),
-        createElement("button", { title: "Previous build (←)", onclick: () => this.step(-1) }, [
-          "‹",
-        ]),
-        this.buildLabel,
-        createElement("button", { title: "Next build (→)", onclick: () => this.step(1) }, ["›"]),
         createElement("span", { className: "spacer" }),
         this.templateButton,
         this.undoButton,
@@ -263,7 +350,7 @@ class Editor implements RuntimeHost {
       ]),
       createElement("div", { className: "columns" }, [
         this.slideList.element,
-        this.workspace,
+        createElement("div", { className: "center" }, [this.workspace, this.timeline.element]),
         this.panel,
       ]),
       this.message,
@@ -304,6 +391,7 @@ class Editor implements RuntimeHost {
 
   onUnload(runtime: Runtime): void {
     this.cancelDrag();
+    this.cancelPlayback();
     this.previewChanges = [];
     const canvas = runtime.renderer?.state.canvas;
     if (canvas && this.session !== null) {
@@ -386,6 +474,9 @@ class Editor implements RuntimeHost {
     this.showBuild(slideIndex, Math.min(this.position.buildIndex, buildCount));
     this.hideSnapshot(session);
 
+    if (isCorrect && pendingEdit.partIndex !== undefined) {
+      this.activePartIndex = pendingEdit.partIndex;
+    }
     if (isCorrect && pendingEdit.selection !== undefined) {
       this.selectPath(pendingEdit.selection);
     } else {
@@ -435,7 +526,16 @@ class Editor implements RuntimeHost {
 
   private selectPath(path: ObjectPath | null): void {
     const object = path && this.session && getObjectAtPath(this.session.presentation, path);
-    this.select(object, object ? this.getParents(path!) : []);
+    // These can be selected at the same time as any object
+    const { activeAnimation, activePartIndex } = this;
+    const shouldKeepPart =
+      activeAnimation?.type === "Pause" ||
+      (activePartIndex !== null && this.getPartGroup(activePartIndex).count > 1);
+    this.select(
+      object,
+      object ? this.getParents(path!) : [],
+      shouldKeepPart ? activePartIndex : undefined,
+    );
   }
 
   private restoreSelection(previous: Selection | null): void {
@@ -492,6 +592,8 @@ class Editor implements RuntimeHost {
     }
     this.hideNote();
     const isSameSlide = slideIndex === this.position.slideIndex;
+    this.activePartIndex = null;
+    this.isChangingOriginal = false;
     this.showBuild(slideIndex, buildIndex);
     this.select(
       isSameSlide ? (this.selection?.object ?? null) : null,
@@ -500,21 +602,29 @@ class Editor implements RuntimeHost {
   }
 
   private showBuild(slideIndex: number, buildIndex: number): void {
+    this.cancelPlayback();
     this.position = { slideIndex, buildIndex };
     this.session?.renderer.renderSlide(slideIndex, buildIndex);
     this.session?.hitTester.reset();
     this.showHover(null);
     this.slideList.setCurrent(slideIndex);
-    this.buildLabel.textContent = `Build ${buildIndex} of ${this.slide?.animations.length ?? 0}`;
   }
 
   // Selection
 
-  private select(object: SlideObject | null, parents: SlideObject[] = []): void {
+  private select(
+    object: SlideObject | null,
+    parents: SlideObject[] = [],
+    partIndex = this.getPartIndex(object),
+  ): void {
+    this.activePartIndex = partIndex;
     const path =
       object === null || this.slide === null
         ? null
         : getPathToObject(this.slide, this.position.slideIndex, [...parents, object]);
+    if (path?.childIndices.join() !== this.selection?.path.childIndices.join()) {
+      this.isChangingOriginal = false;
+    }
     this.selection =
       object === null || path === null
         ? null
@@ -577,6 +687,16 @@ class Editor implements RuntimeHost {
     if (isTyping(event.target)) {
       return;
     }
+    const isInTimeline = (selector: string) =>
+      event.target instanceof Element && event.target.closest(`.timeline ${selector}`) !== null;
+    if (event.key === " ") {
+      // Other buttons are pressed by this key
+      if (!(event.target instanceof HTMLButtonElement) || isInTimeline("ol")) {
+        event.preventDefault();
+        this.play();
+      }
+      return;
+    }
     const isUndo = (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "z";
     if (isUndo && this.nudgeTimeout !== null) {
       event.preventDefault();
@@ -601,7 +721,11 @@ class Editor implements RuntimeHost {
       if (this.finishNudge()) {
         return;
       }
-      if (this.selection !== null) {
+      if (isInTimeline(".builds")) {
+        void this.removeAnimation(null);
+      } else if (isInTimeline(".parts")) {
+        void this.removeAnimation(this.activePartIndex);
+      } else if (this.selection !== null) {
         void this.removeObject();
       } else if (this.slideList.element.contains(document.activeElement)) {
         void this.removeSlide();
@@ -627,6 +751,7 @@ class Editor implements RuntimeHost {
     }
     (document.activeElement as HTMLElement | null)?.blur();
     this.hideNote();
+    this.stopPlaying();
     const point = this.getPoint(event);
     const handle = ((event.target as HTMLElement).dataset["handle"] ?? null) as Handle | null;
     const picked = handle === null ? this.pick(point) : this.selection;
@@ -665,9 +790,10 @@ class Editor implements RuntimeHost {
       handle,
       settings: handle === null ? DRAG_SETTINGS : RESIZE_SETTINGS,
       properties: Object.entries(getters).flatMap(([key, getValue]) => {
-        const { props } = getHolder(this.slide!, this.position.buildIndex, selection.object, key);
-        const initialValue = props[key];
-        return typeof initialValue === "number" ? [{ key, props, initialValue, getValue }] : [];
+        const { currentValue, holder, isNew } = this.getTarget(selection.object, key);
+        return typeof currentValue === "number"
+          ? [{ key, props: holder.props, initialValue: currentValue, isNew, getValue }]
+          : [];
       }),
       hasMoved: false,
     };
@@ -794,7 +920,7 @@ class Editor implements RuntimeHost {
       // If code calculates the position, then it might depend on the size, or be for other objects
       return (
         choice !== null &&
-        /^-?[\d._]+$/.test(text ?? "") &&
+        (drag.properties[index]!.isNew || /^-?[\d._]+$/.test(text ?? "")) &&
         choice.copyCount <= size!.choice!.copyCount
       );
     });
@@ -806,6 +932,7 @@ class Editor implements RuntimeHost {
     if (this.isBusy || this.selection === null) {
       return;
     }
+    this.stopPlaying();
     if (this.nudgeTimeout === null) {
       if (this.drag !== null || !this.startDrag(null, { x: 0, y: 0 })) {
         return;
@@ -864,9 +991,7 @@ class Editor implements RuntimeHost {
     window.clearTimeout(this.nudgeTimeout ?? undefined);
     this.nudgeTimeout = null;
     if (drag?.hasMoved) {
-      for (const { initialValue, key, props } of drag.properties) {
-        props[key] = initialValue;
-      }
+      drag.properties.forEach(restoreProperty);
       this.session?.hitTester.reset();
       this.redraw();
       this.showOutline(this.outline, drag.startBounds);
@@ -919,7 +1044,7 @@ class Editor implements RuntimeHost {
       targets = Object.entries(values).map(([key, value]): Target => ({
         key,
         value,
-        currentValue: getHolder(slide, this.position.buildIndex, selection.object, key).props[key],
+        currentValue: this.getTarget(selection.object, key).currentValue,
         source: this.getSource(selection.object, key),
       }));
       this.applyPreview();
@@ -958,6 +1083,14 @@ class Editor implements RuntimeHost {
 
     const { alternative, edit } = plan;
     const verb = settings === DRAG_SETTINGS ? "Moved" : "Changed";
+    const { buildIndex } = this.position;
+    const canAnimate =
+      buildIndex > 0 &&
+      !this.isChangingOriginal &&
+      Object.keys(values).every((key) => {
+        const { holder } = this.getTarget(selection.object, key);
+        return !holder.isAnimation && getValueCode(key, values[key]) !== null;
+      });
     this.isBusy = false;
     await this.applyEdit(selection, edit, api.edit, () => {
       const messages = [
@@ -965,10 +1098,17 @@ class Editor implements RuntimeHost {
           `${edit.items.length > 0 ? "Changed" : verb} ${edit.subject}${getUsageText(users)}.`,
         edit.replacedCode !== null && `Replaced “${edit.replacedCode}” with a fixed value.`,
       ].filter((message) => message !== false);
-      if (messages.length > 0 || alternative !== null) {
+      if (messages.length > 0 || alternative !== null || canAnimate) {
         this.showNote(
-          messages.join(" ") || `${verb} only this object.`,
+          messages.join(" ") ||
+            (canAnimate
+              ? `${verb} this from the start of the slide.`
+              : `${verb} only this object.`),
           alternative !== null && this.createAlternativeButton(selection, alternative),
+          canAnimate &&
+            createElement("button", { onclick: () => void this.animateInstead(values) }, [
+              `Animate in build ${buildIndex} instead`,
+            ]),
         );
         this.note.title = users.join("\n");
       }
@@ -1000,13 +1140,10 @@ class Editor implements RuntimeHost {
   /** Shows properties on the slide without changing any code. */
   private preview(object: SlideObject, values: Record<string, unknown>): void {
     this.clearPreview();
-    const { slide } = this;
-    if (slide === null) {
-      return;
-    }
+    this.cancelPlayback();
     this.previewChanges = Object.entries(values).map(([key, value]) => {
-      const { props } = getHolder(slide, this.position.buildIndex, object, key);
-      return { key, props, value, initialValue: props[key] };
+      const { currentValue, holder, isNew } = this.getTarget(object, key);
+      return { key, props: holder.props, value, initialValue: currentValue, isNew };
     });
     this.applyPreview();
     this.refresh();
@@ -1019,9 +1156,7 @@ class Editor implements RuntimeHost {
   }
 
   private removePreview(): void {
-    for (const { initialValue, key, props } of this.previewChanges) {
-      props[key] = initialValue;
-    }
+    this.previewChanges.forEach(restoreProperty);
   }
 
   private clearPreview(): void {
@@ -1069,6 +1204,7 @@ class Editor implements RuntimeHost {
       return;
     }
     this.isBusy = true;
+    this.stopPlaying();
     this.hideMessage();
     this.hideNote();
     // The presentation could reload before the request finishes
@@ -1497,6 +1633,901 @@ class Editor implements RuntimeHost {
     });
   }
 
+  // Animations
+
+  /** What happens in the current build. */
+  private get parts(): Animation[] {
+    return getParts(this.slide?.animations[this.position.buildIndex - 1]);
+  }
+
+  private get activeAnimation(): Animation | null {
+    return this.activePartIndex === null ? null : (this.parts[this.activePartIndex] ?? null);
+  }
+
+  /** The animation that changes to the selected object go to, if they aren't to the slide itself. */
+  private get changedAnimation(): ObjectAnimation | null {
+    const { activeAnimation, isChangingOriginal, selection } = this;
+    return !isChangingOriginal &&
+      activeAnimation !== null &&
+      "object" in activeAnimation &&
+      activeAnimation.object === selection?.object &&
+      this.canChangeProperties(activeAnimation)
+      ? activeAnimation
+      : null;
+  }
+
+  /** Returns which part of the current build changes to an object should go to, if any. */
+  private getPartIndex(object: SlideObject | null): number | null {
+    const isForObject = (animation: Animation | null) =>
+      animation !== null && "object" in animation && animation.object === object;
+    if (isForObject(this.activeAnimation)) {
+      return this.activePartIndex;
+    }
+    const index = this.parts.findIndex(
+      (animation) => isForObject(animation) && this.canChangeProperties(animation),
+    );
+    return index === -1 ? null : index;
+  }
+
+  /** Returns the call to one of Presenter.js's functions that creates an animation, if it's ours. */
+  private getAnimationCall(animation: Animation): SiteInfo | null {
+    const call = this.getLocations(animation).find(({ library }) => library !== "presenter");
+    const frames = this.session?.runtime.framesByObject.get(animation) ?? [];
+    const isResult = frames.some(({ result, site }) => site === call?.id && result === "");
+    return call?.library === null && isResult && ANIMATION_FUNCTIONS.has(getFunctionName(call))
+      ? call
+      : null;
+  }
+
+  /** Whether an animation says which properties it changes, unlike something like `FadeIn`. */
+  private canChangeProperties(animation: Animation): boolean {
+    const call = this.getAnimationCall(animation);
+    return call !== null && ["Animate", "Update"].includes(getFunctionName(call));
+  }
+
+  private getBuild(buildIndex: number): FoundBuild | null {
+    const { session, slide } = this;
+    const build = slide?.animations[buildIndex - 1];
+    const found =
+      session && slide && findItem(session.runtime, slide.animations, buildIndex - 1, true);
+    return build === undefined || !found
+      ? null
+      : { found, item: found.item, isList: Array.isArray(build) };
+  }
+
+  /** Returns the code for part of the current build, or null if it's created along with others. */
+  private getPart(partIndex: number): FoundItem | null {
+    const { session } = this;
+    const build = this.slide?.animations[this.position.buildIndex - 1];
+    return session && Array.isArray(build)
+      ? findItem(session.runtime, build, partIndex, true)
+      : null;
+  }
+
+  /** Returns the code for part of the current build if it can be moved or removed on its own. */
+  private getEditablePart(partIndex: number): FoundItem | null {
+    const build = this.getBuild(this.position.buildIndex);
+    const part = this.getPart(partIndex);
+    // A list that's in a function or a loop could be part of other builds too
+    const isInBuild = build !== null && part?.parentSite === build.item.list;
+    return isInBuild ? part : null;
+  }
+
+  /** The current build's animations, along with any others that the same code creates. */
+  private get partGroups(): PartGroup[] {
+    const groups: PartGroup[] = [];
+    const { length } = this.parts;
+    for (let startIndex = 0; startIndex < length;) {
+      const count = this.getPart(startIndex)?.count ?? length - startIndex;
+      groups.push({ startIndex, count });
+      startIndex += count;
+    }
+    return groups;
+  }
+
+  private getPartGroup(partIndex: number): PartGroup {
+    return this.partGroups.findLast(({ startIndex }) => startIndex <= partIndex)!;
+  }
+
+  /** Returns names for what some animations do and what they're for. */
+  private describeAnimations(animations: Animation[]): { name: string; label: string } {
+    const first = animations.find(({ type }) => type !== "Pause") ?? animations[0];
+    if (first === undefined) {
+      return { name: "Empty", label: "" };
+    }
+    const objects = new Set(
+      animations.flatMap((animation) => ("object" in animation ? [animation.object] : [])),
+    );
+    const call = this.getLocations(first).find(({ library }) => library === null);
+    const [, component, method] = /^(.+)\.(\w+)$/.exec(call?.callee ?? "") ?? [];
+    const isMethod = method !== undefined && !ARRAY_METHOD.test(call!.callee);
+    if (animations.length > 1 && isMethod && !ANIMATION_FUNCTIONS.has(method)) {
+      return { name: method, label: component! };
+    }
+    const label =
+      objects.size > 1
+        ? `${objects.size} objects`
+        : "object" in first
+          ? this.getLabel(first.object)
+          : "";
+    return { name: getAnimationName(first), label };
+  }
+
+  private updateTimeline(): void {
+    const { slide } = this;
+    if (slide === null) {
+      return;
+    }
+    const builds = slide.animations.map((build, index): TimelineBuild => {
+      const { session } = this;
+      const parts = getParts(build);
+      const item = session && Array.isArray(build) && findItem(session.runtime, build, 0, true);
+      const count = item ? item.count : parts.length;
+      const { label, name } = this.describeAnimations(parts.slice(0, count));
+      const extra = parts.length > count ? ` +${parts.length - count}` : "";
+      return {
+        label: (label === "" ? name : `${name} – ${label}`) + extra,
+        canMove: this.getBuild(index + 1)?.found.count === 1,
+      };
+    });
+    const schedule = getSchedule(slide.animations[this.position.buildIndex - 1]);
+    const parts = this.partGroups.map(({ count, startIndex }): TimelinePart => {
+      const scheduled = schedule.slice(startIndex, startIndex + count);
+      const { animation, base } = scheduled[0]!;
+      const { type } = animation;
+      const canTime = count === 1 && this.getAnimationCall(animation) !== null;
+      const start = Math.min(...scheduled.map((part) => part.start));
+      const end = Math.max(...scheduled.map((part) => part.end));
+      return {
+        ...this.describeAnimations(scheduled.map((part) => part.animation)),
+        base,
+        start,
+        end,
+        kind: start === end ? "change" : count === 1 && type === "Pause" ? "pause" : "animation",
+        timings: !canTime
+          ? []
+          : type === "Animate"
+            ? ["duration", "delay"]
+            : type === "Pause"
+              ? ["duration"]
+              : [],
+        canMove: this.getEditablePart(startIndex) !== null,
+      };
+    });
+    const activeIndex = this.partGroups.findIndex(
+      ({ count, startIndex }) =>
+        this.activePartIndex !== null &&
+        this.activePartIndex >= startIndex &&
+        this.activePartIndex < startIndex + count,
+    );
+    this.timeline.update(
+      builds,
+      this.position.buildIndex,
+      parts,
+      activeIndex === -1 ? null : activeIndex,
+    );
+  }
+
+  private selectPart(partIndex: number): void {
+    if (this.finishNudge() || this.isBusy) {
+      return;
+    }
+    const animation = this.parts[partIndex];
+    this.isChangingOriginal = false;
+    if (animation?.type === "Pause") {
+      this.select(this.selection?.object ?? null, this.selection?.parents, partIndex);
+      return;
+    }
+    const { count } = this.getPartGroup(partIndex);
+    const fullAncestry = animation && findAncestry(this.slide!.objects, animation.object);
+    // The same code usually animates several parts of a component, so this selects all of it
+    const ancestry = count > 1 ? fullAncestry?.slice(0, 1) : fullAncestry;
+    this.select(ancestry?.at(-1) ?? null, ancestry?.slice(0, -1) ?? [], partIndex);
+  }
+
+  private createAnimationMenu(isNewBuild: boolean, close: () => void): Child[] {
+    const { selection } = this;
+    const createList = (title: string, choices: AnimationChoice[]) =>
+      createElement("section", {}, [
+        createElement("h3", {}, [title]),
+        createElement(
+          "ul",
+          {},
+          choices.map((choice) =>
+            createElement("li", {}, [
+              createElement(
+                "button",
+                {
+                  title: choice.title,
+                  onclick: () => {
+                    close();
+                    void this.addAnimation(choice, isNewBuild);
+                  },
+                },
+                [choice.name],
+              ),
+            ]),
+          ),
+        ),
+      ]);
+    const pause: AnimationChoice = {
+      name: "Pause",
+      title: "Wait before whatever comes next",
+      startKey: null,
+      create: () => ({ type: "Pause", duration: DEFAULT_PAUSE }),
+    };
+    const pauseList = isNewBuild ? [] : [createList("Timing", [pause])];
+    if (selection === null) {
+      return [
+        createElement("p", {}, ["Select an object on the slide to animate it."]),
+        ...pauseList,
+      ];
+    }
+
+    const { object } = selection;
+    const simple = (
+      type: Extract<NewAnimation["type"], "FadeIn" | "FadeOut" | "Show" | "Hide">,
+      name: string,
+      title: string,
+    ): AnimationChoice => ({
+      name,
+      title,
+      startKey: type === "FadeIn" || type === "Show" ? "opacity" : null,
+      create: (reference) => ({ type, object: reference }),
+    });
+    const complete = (name: string, title: string, key: string, text: string): AnimationChoice => ({
+      name,
+      title,
+      startKey: key,
+      create: (reference) => ({
+        type: "Animate",
+        object: reference,
+        properties: [{ key, text }],
+        imports: [],
+      }),
+    });
+    const methods = createElement("div");
+    void this.addMethodChoices(selection, methods, createList);
+    return [
+      createElement("p", {}, [this.getLabel(object)]),
+      createList("Appear", [
+        simple("FadeIn", "Fade in", "Fade in gradually"),
+        simple("Show", "Show", "Appear all at once"),
+        ...("drawn" in object ? [complete("Draw", "Draw the outline", "drawn", "1")] : []),
+        ...(object.objectType === "Text"
+          ? [complete("Type", "Show one letter at a time", "length", "null")]
+          : []),
+      ]),
+      createList("Change", [this.createChangeChoice([])]),
+      createList("Disappear", [
+        simple("FadeOut", "Fade out", "Fade out gradually"),
+        simple("Hide", "Hide", "Disappear all at once"),
+      ]),
+      methods,
+      ...pauseList,
+    ];
+  }
+
+  private createChangeChoice(properties: [key: string, value: unknown][]): AnimationChoice {
+    const codes = properties.flatMap(([key, value]) => {
+      const code = getValueCode(
+        key,
+        typeof value === "number" ? simplifyNumber(value, 0.5) : value,
+      );
+      return code ? [{ key, ...code }] : [];
+    });
+    return {
+      name: "Move or change",
+      title: "Change this object’s position, size, color, or anything else about it",
+      startKey: null,
+      create: (reference) => ({
+        type: "Animate",
+        object: reference,
+        properties: codes.map(({ key, text }) => ({ key, text })),
+        imports: codes.flatMap(({ imports }) => imports),
+      }),
+    };
+  }
+
+  /** Adds a component's own animations to a menu. */
+  private async addMethodChoices(
+    selection: Selection,
+    element: HTMLElement,
+    createList: (title: string, choices: AnimationChoice[]) => HTMLElement,
+  ): Promise<void> {
+    const [call] = await this.loadSlideCalls(this.slide!);
+    if (call === undefined) {
+      return;
+    }
+    try {
+      const object = this.getReference(selection);
+      const methods = await api.getAnimationMethods({ slide: call.id, object });
+      if (methods.length > 0) {
+        const choices = methods.map(({ description, name }) => ({
+          name,
+          title: description,
+          startKey: null,
+          create: (): NewAnimation => ({ type: "method", object, name }),
+        }));
+        element.replaceChildren(createList("From this component", choices));
+      }
+    } catch (error) {
+      // Everything else in the menu still works
+      console.warn(error);
+    }
+  }
+
+  private getReference(selection: Selection): ObjectReference {
+    const { object, parents } = selection;
+    const { callCounts, framesByObject } = this.session!.runtime;
+    const found = this.findSelectedItem(selection);
+    const calls = (framesByObject.get(object) ?? []).flatMap(({ result, site }) =>
+      result !== null && callCounts.get(site) === 1 ? [{ site, result }] : [],
+    );
+    const offset = this.getSiblings(parents).indexOf(object) - (found?.startIndex ?? 0);
+    const item = found?.listCount === 1 ? { ...found.item, offset, count: found.count } : null;
+    return { calls, item };
+  }
+
+  /** Returns where a new animation goes, and where it'll be, or null if there isn't anywhere. */
+  private getPlace(
+    isNewBuild: boolean,
+  ): { place: AnimationPlace; buildIndex: number; partIndex: number } | null {
+    const { buildIndex } = this.position;
+    if (isNewBuild && buildIndex === 0) {
+      return { place: { type: "build", after: null }, buildIndex: 1, partIndex: 0 };
+    }
+    const build = this.getBuild(buildIndex);
+    if (build === null || (!isNewBuild && build.found.count > 1)) {
+      return null;
+    }
+    const { found, isList, item } = build;
+    if (isNewBuild) {
+      const place: AnimationPlace = { type: "build", after: item };
+      return { place, buildIndex: found.startIndex + found.count + 1, partIndex: 0 };
+    }
+    const after = this.activePartIndex === null ? null : this.getEditablePart(this.activePartIndex);
+    return {
+      place: { type: "part", build: { item, isList }, after: after?.item ?? null },
+      buildIndex,
+      partIndex: after === null ? this.parts.length : after.startIndex + after.count,
+    };
+  }
+
+  private async addAnimation(choice: AnimationChoice, isNewBuild: boolean): Promise<void> {
+    const { selection, session, slide } = this;
+    if (session === null || slide === null || this.isBusy) {
+      return;
+    }
+    const [call] = await this.loadSlideCalls(slide);
+    if (selection !== null) {
+      await this.loadInfos(selection.object);
+      await this.loadTraces(selection.object);
+    }
+    if (this.session !== session || this.slide !== slide) {
+      return;
+    }
+    const target = this.getPlace(isNewBuild);
+    if (call === undefined || target === null) {
+      this.showNote(
+        "This slide’s animations are created by other code, so they can’t be changed here.",
+      );
+      return;
+    }
+
+    const { startKey } = choice;
+    const { buildIndex, partIndex, place } = target;
+    const start =
+      startKey === null || selection === null
+        ? null
+        : this.planStart(selection.object, startKey, buildIndex);
+    const { slideIndex } = this.position;
+    const partCount = slide.animations.flat().length;
+    const isCorrect = ({ presentation }: Session) => {
+      const object = selection && getObjectAtPath(presentation, selection.path);
+      return (
+        presentation.slides[slideIndex]!.animations.flat().length > partCount &&
+        (!start?.changes || (object as Record<string, unknown> | null)?.[startKey!] === 0)
+      );
+    };
+    const animation = choice.create(
+      selection === null ? { calls: [], item: null } : this.getReference(selection),
+    );
+    const changes = start?.changes ?? [];
+    await this.send(() => api.addAnimation({ slide: call.id, animation, place, changes }), {
+      isCorrect,
+      position: { slideIndex, buildIndex },
+      partIndex,
+      onFinish: () => {
+        const isEmpty =
+          this.activeAnimation !== null &&
+          "props" in this.activeAnimation &&
+          Object.keys(this.activeAnimation.props).length === 0;
+        if (start?.isBlocked) {
+          this.showNote(
+            "This object is already visible, and shares its code with others, so it couldn’t be hidden beforehand.",
+          );
+        } else if (isEmpty) {
+          this.showNote(
+            `Now move, resize, or change this object to how it should be after build ${buildIndex}.`,
+          );
+        }
+        this.play();
+      },
+    });
+  }
+
+  /**
+   * Works out how to make an object start out hidden, so that an animation can show it. There's
+   * nothing to do if it's hidden already, or if an earlier animation changes whether it is.
+   */
+  private planStart(
+    object: SlideObject,
+    key: string,
+    buildIndex: number,
+  ): { changes: Change[] | null; isBlocked: boolean } | null {
+    const { runtime } = this.session!;
+    const isChanged = getHolder(this.slide!, buildIndex - 1, object, key).isAnimation;
+    const props = object as unknown as Record<string, unknown>;
+    if (isChanged || props[key] === 0) {
+      return null;
+    }
+    const trace = this.traces.get(object)?.[key];
+    const holder = { source: object, props, isAnimation: false };
+    const source = getPropertySource(runtime, trace, holder, key, this.isEditingTemplate);
+    const plan = planEdit(
+      runtime,
+      // An object without a value for this is as it would be with all of it showing
+      [{ key, value: 0, currentValue: props[key] ?? 1, source }],
+      INPUT_SETTINGS,
+    );
+    const edit = [plan?.edit, plan?.alternative].find((option) => option?.subject === "");
+    return { changes: edit?.changes ?? null, isBlocked: !edit };
+  }
+
+  /** Returns changes that show objects again if nothing is left to show them. */
+  private async planEnd(removed: Animation[]): Promise<Change[]> {
+    const { session, slide } = this;
+    const remaining = slide!.animations.flat().filter((animation) => !removed.includes(animation));
+    const changes: Change[] = [];
+    for (const animation of removed) {
+      for (const key of START_KEYS) {
+        if (!("object" in animation) || !(key in animation.props)) {
+          continue;
+        }
+        const { object } = animation;
+        const props = object as unknown as Record<string, unknown>;
+        const isShown = remaining.some(
+          (other) =>
+            "object" in other &&
+            other.object === object &&
+            key in other.props &&
+            (other.props as Record<string, unknown>)[key] !== 0,
+        );
+        if (props[key] !== 0 || isShown) {
+          continue;
+        }
+        await this.loadInfos(object);
+        await this.loadTraces(object);
+        const trace = this.traces.get(object)?.[key];
+        const holder = { source: object, props, isAnimation: false };
+        const source = getPropertySource(session!.runtime, trace, holder, key, false);
+        changes.push(...[getRemoval(source, "0")].filter((change) => change !== null));
+      }
+    }
+    return changes.filter(
+      (change, index) =>
+        changes.findIndex((other) => JSON.stringify(other) === JSON.stringify(change)) === index,
+    );
+  }
+
+  /** Puts an object back to how it was, and changes it in the current build instead. */
+  private async animateInstead(values: Record<string, unknown>): Promise<void> {
+    const choice = this.createChangeChoice(Object.entries(values));
+    await this.send(api.undo, {
+      isCorrect: () => true,
+      onFinish: () => void this.addAnimation(choice, false),
+    });
+  }
+
+  /** Removes part of the current build, or all of it if there isn't an index. */
+  private async removeAnimation(partIndex: number | null): Promise<void> {
+    const { session, slide } = this;
+    const { buildIndex, slideIndex } = this.position;
+    const build = this.getBuild(buildIndex);
+    const isWholeBuild = this.partGroups.length === 1;
+    const part = partIndex === null || isWholeBuild ? null : this.getEditablePart(partIndex);
+    if (slide === null || this.isBusy || buildIndex === 0) {
+      return;
+    }
+    if (build === null || (part === null && partIndex !== null && !isWholeBuild)) {
+      this.showNote("This is created by other code, so it can’t be removed here.");
+      return;
+    }
+    const removed =
+      part === null
+        ? slide.animations
+            .slice(build.found.startIndex, build.found.startIndex + build.found.count)
+            .flat()
+        : this.parts.slice(part.startIndex, part.startIndex + part.count);
+    const changes = await this.planEnd(removed);
+    if (this.session !== session) {
+      return;
+    }
+    const partCount = slide.animations.flat().length - removed.length;
+    const { found, isList, item } = build;
+    await this.send(
+      () => api.removeAnimation({ build: { item, isList }, part: part?.item ?? null, changes }),
+      {
+        isCorrect: ({ presentation }) =>
+          presentation.slides[slideIndex]!.animations.flat().length === partCount,
+        position: { slideIndex, buildIndex: part === null ? found.startIndex : buildIndex },
+        partIndex: null,
+        onFinish: () => {
+          if (part !== null ? part.count > 1 : found.count > 1) {
+            this.showNote(`Removed ${removed.length} animations that the same code creates.`);
+          }
+        },
+      },
+    );
+  }
+
+  private async moveBuild(from: number, to: number): Promise<void> {
+    const build = this.getBuild(from);
+    const target = this.getBuild(to);
+    if (build === null || target === null || build.found.item.index === target.found.item.index) {
+      return;
+    }
+    const { count, startIndex } = target.found;
+    const buildIndex = (to > from ? startIndex + count - build.found.count : startIndex) + 1;
+    await this.rearrange(() => api.moveItem(build.item, target.item.index), buildIndex, null);
+  }
+
+  private async movePart(from: number, to: number): Promise<void> {
+    this.selectPart(from);
+    const part = this.getEditablePart(from);
+    const target = this.getEditablePart(to);
+    if (part === null || target === null || part.item.index === target.item.index) {
+      return;
+    }
+    const partIndex = to > from ? target.startIndex + target.count - part.count : target.startIndex;
+    await this.rearrange(
+      () => api.moveItem(part.item, target.item.index),
+      this.position.buildIndex,
+      partIndex,
+    );
+  }
+
+  /** Moves part of the current build to the end of another one, or to a new one after this. */
+  private async movePartToBuild(partIndex: number, buildIndex: number | null): Promise<void> {
+    this.selectPart(partIndex);
+    const build = this.getBuild(this.position.buildIndex);
+    const isWholeBuild = this.partGroups.length === 1;
+    const part = isWholeBuild ? null : this.getEditablePart(partIndex);
+    if (build === null || (part === null && (!isWholeBuild || buildIndex === null))) {
+      this.showNote(
+        isWholeBuild
+          ? "This is already in a build of its own."
+          : "This is created along with other animations, so it can only be moved in the code.",
+      );
+      return;
+    }
+    const current = this.position.buildIndex;
+    if (buildIndex === null) {
+      const place: AnimationPlace = { type: "build", after: build.item };
+      await this.moveAnimation(build, part!.item, place, current + 1, 0);
+    } else {
+      await this.moveToBuild(build, part?.item ?? null, buildIndex);
+    }
+  }
+
+  private async joinPreviousBuild(): Promise<void> {
+    const build = this.getBuild(this.position.buildIndex);
+    if (build !== null) {
+      await this.moveToBuild(build, null, this.position.buildIndex - 1);
+    }
+  }
+
+  /** Moves part of the current build to the end of another one, or all of it if it's null. */
+  private async moveToBuild(
+    build: FoundBuild,
+    part: ListItem | null,
+    buildIndex: number,
+  ): Promise<void> {
+    const target = this.getBuild(buildIndex);
+    if (target === null || target.found.count > 1 || build.found.count > 1) {
+      this.showNote("These builds are created by other code, so they can’t be combined here.");
+      return;
+    }
+    const { isList, item } = target;
+    const place: AnimationPlace = { type: "part", build: { item, isList }, after: null };
+    // The build goes away if there's nothing left in it
+    const isRemoved = part === null && buildIndex > this.position.buildIndex;
+    const partIndex = getParts(this.slide!.animations[buildIndex - 1]).length;
+    await this.moveAnimation(build, part, place, buildIndex - (isRemoved ? 1 : 0), partIndex);
+  }
+
+  private async moveAnimation(
+    { isList, item }: FoundBuild,
+    part: ListItem | null,
+    place: AnimationPlace,
+    buildIndex: number,
+    partIndex: number,
+  ): Promise<void> {
+    const [call] = await this.loadSlideCalls(this.slide!);
+    if (call !== undefined) {
+      await this.rearrange(
+        () => api.moveAnimation({ slide: call.id, build: { item, isList }, part, place }),
+        buildIndex,
+        partIndex,
+      );
+    }
+  }
+
+  /** Changes the order of animations, or which builds they're in, and then shows one of them. */
+  private async rearrange(
+    send: () => Promise<HistoryState>,
+    buildIndex: number,
+    partIndex: number | null,
+  ): Promise<void> {
+    const { slideIndex } = this.position;
+    const partCount = this.slide!.animations.flat().length;
+    await this.send(send, {
+      isCorrect: ({ presentation }) =>
+        presentation.slides[slideIndex]!.animations.flat().length === partCount,
+      position: { slideIndex, buildIndex },
+      partIndex,
+      onFinish: () => {},
+    });
+  }
+
+  private changeTiming(partIndex: number, { key, value }: Timing): Promise<void> {
+    return this.setAnimationOption(partIndex, key, String(value), [], (animation) =>
+      areEqual((animation as unknown as Record<string, unknown>)[key], value),
+    );
+  }
+
+  private async setAnimationOption(
+    partIndex: number,
+    key: string,
+    text: string,
+    imports: string[],
+    isCorrect: (animation: Animation) => boolean,
+  ): Promise<void> {
+    this.selectPart(partIndex);
+    const animation = this.parts[partIndex];
+    const call = animation && this.getAnimationCall(animation);
+    if (!call) {
+      return;
+    }
+    const { buildIndex, slideIndex } = this.position;
+    const copyCount = this.session!.runtime.callCounts.get(call.id) ?? 1;
+    await this.send(() => api.setAnimationOption({ site: call.id, key, text, imports }), {
+      isCorrect: ({ presentation }) => {
+        const build = presentation.slides[slideIndex]!.animations[buildIndex - 1];
+        const changed = getParts(build)[partIndex];
+        return changed !== undefined && isCorrect(changed);
+      },
+      partIndex,
+      onFinish: () => {
+        if (copyCount > 1) {
+          this.showNote(`Changed all ${copyCount} animations that use this code.`);
+        }
+        this.play();
+      },
+    });
+  }
+
+  /** Lists what can be changed about the part of the build that's selected. */
+  private async createAnimationSection(): Promise<HTMLElement[]> {
+    const { activeAnimation: animation, activePartIndex: partIndex } = this;
+    if (animation === null || partIndex === null) {
+      return [];
+    }
+    const { buildIndex } = this.position;
+    const call = this.getAnimationCall(animation);
+    const locations = this.getLocations(animation).filter(({ library }) => library === null);
+    // Other code that creates animations can have its own options, like a component's functions
+    const creators = locations.filter(({ callee }) => !ARRAY_METHOD.test(callee));
+    const otherCalls = call === null ? await this.loadComponentCalls(creators.slice(0, 1)) : [];
+    const location = call ?? locations[0];
+    const isWholeBuild = this.partGroups.length === 1;
+    const part = isWholeBuild ? null : this.getEditablePart(partIndex);
+    const canRemove = isWholeBuild ? this.getBuild(buildIndex) !== null : part !== null;
+    const group = this.getPartGroup(partIndex);
+    const { name } = this.describeAnimations(
+      this.parts.slice(group.startIndex, group.startIndex + group.count),
+    );
+    const isChanging = this.changedAnimation !== null;
+    const canChange =
+      "object" in animation &&
+      animation.object === this.selection?.object &&
+      this.canChangeProperties(animation);
+    return [
+      createElement("h2", {}, [`${name} in build ${buildIndex}`]),
+      ...(location === undefined ? [] : [this.createLocationButton(location)]),
+      this.createActions([
+        [
+          "Own build",
+          "Move this to a build of its own, after this one",
+          () => this.movePartToBuild(partIndex, null),
+          part !== null,
+        ],
+        [
+          "Join previous build",
+          "Make everything in this build happen as part of the one before it",
+          () => this.joinPreviousBuild(),
+          buildIndex > 1 && this.getBuild(buildIndex)?.found.count === 1,
+        ],
+        [
+          part !== null && part.count > 1 ? `Remove all ${part.count}` : "Remove",
+          "Remove this animation",
+          () => this.removeAnimation(partIndex),
+          canRemove,
+        ],
+      ]),
+      ...(call === null ? [] : [this.createTimingList(animation, partIndex)]),
+      ...otherCalls.flatMap((otherCall) => {
+        const options = otherCall.options.filter(
+          (option) => !MINOR_ANIMATION_KEYS.has(option.name),
+        );
+        return this.createOptions({ ...otherCall, options }, true, () => true);
+      }),
+      ...(canChange
+        ? [
+            createElement("p", { className: "lock" }, [
+              isChanging
+                ? `Changes to this object are how it ends up in build ${buildIndex}.`
+                : "Changes to this object are for the slide itself, from the start.",
+              createElement(
+                "button",
+                {
+                  onclick: () => {
+                    this.isChangingOriginal = isChanging;
+                    this.showSelection();
+                    void this.updatePanel();
+                  },
+                },
+                [isChanging ? "Change the slide itself" : `Change build ${buildIndex}`],
+              ),
+            ]),
+          ]
+        : []),
+    ];
+  }
+
+  private createTimingList(animation: Animation, partIndex: number): HTMLElement {
+    const createRow = (name: string, title: string, input: HTMLElement) => {
+      input.setAttribute("aria-label", name);
+      return [createElement("dt", { title }, [name]), createElement("dd", { title }, [input])];
+    };
+    const createTimeInput = (key: Timing["key"], value: number) => {
+      const input = createElement("input", {
+        type: "number",
+        min: "0",
+        step: "any",
+        value: String(value),
+        onchange: () => {
+          const newValue = input.valueAsNumber;
+          if (newValue >= 0 && newValue !== value) {
+            void this.changeTiming(partIndex, { key, value: newValue });
+          }
+        },
+      });
+      return input;
+    };
+    const rows: HTMLElement[] = [];
+    if (animation.type !== "Update") {
+      const { duration } = animation;
+      rows.push(...createRow("duration", "In milliseconds", createTimeInput("duration", duration)));
+    }
+    if (animation.type === "Animate") {
+      const { block, delay, easing } = animation;
+      const member = getEasingMember(easing);
+      const select = createElement(
+        "select",
+        {
+          onchange: () =>
+            void this.setAnimationOption(
+              partIndex,
+              "easing",
+              `Easing.${select.value}`,
+              ["Easing"],
+              (changed) =>
+                changed.type === "Animate" && getEasingMember(changed.easing) === select.value,
+            ),
+        },
+        [
+          ...(member === null
+            ? [createElement("option", { value: "", selected: true, disabled: true }, ["Custom"])]
+            : []),
+          ...EASING_CHOICES.map((choice) =>
+            createElement("option", { value: choice.member, selected: choice.member === member }, [
+              choice.name,
+            ]),
+          ),
+        ],
+      );
+      const checkbox = createElement("input", {
+        type: "checkbox",
+        checked: block,
+        onchange: () =>
+          void this.setAnimationOption(
+            partIndex,
+            "block",
+            String(checkbox.checked),
+            [],
+            (changed) => changed.type === "Animate" && changed.block === checkbox.checked,
+          ),
+      });
+      const call = this.getAnimationCall(animation)!;
+      const isCopied = (this.session!.runtime.callCounts.get(call.id) ?? 1) > 1;
+      rows.push(
+        // Copies often have a different delay each, which changing them all would lose
+        ...(isCopied ? [] : createRow("delay", "In milliseconds", createTimeInput("delay", delay))),
+        ...createRow("easing", "How the speed changes", select),
+        ...createRow("wait", "Finish this before starting whatever comes next", checkbox),
+      );
+    }
+    return createElement("dl", {}, rows);
+  }
+
+  // Playback
+
+  /** Plays the current build from its beginning. */
+  private play(): void {
+    this.stopPlaying();
+    const duration = getDuration(this.slide?.animations[this.position.buildIndex - 1]);
+    if (this.isBusy || this.drag !== null || duration === 0) {
+      return;
+    }
+    const startTime = performance.now();
+    const showFrame = () => {
+      const time = performance.now() - startTime;
+      if (time >= duration) {
+        this.stopPlaying();
+        return;
+      }
+      this.playFrame = window.requestAnimationFrame(showFrame);
+      this.showTime(time);
+    };
+    showFrame();
+  }
+
+  private stopPlaying(): void {
+    if (this.playFrame !== null) {
+      this.cancelPlayback();
+      this.refresh();
+    }
+  }
+
+  private cancelPlayback(): void {
+    window.cancelAnimationFrame(this.playFrame ?? 0);
+    this.playFrame = null;
+    this.timeline.showTime(null);
+  }
+
+  private seek(time: number | null): void {
+    if (this.isBusy) {
+      return;
+    }
+    this.cancelPlayback();
+    if (time === null) {
+      this.refresh();
+    } else {
+      this.showTime(time);
+    }
+  }
+
+  /** Shows the slide partway through the current build. */
+  private showTime(time: number): void {
+    const { buildIndex, slideIndex } = this.position;
+    this.session?.renderer.renderSlide(slideIndex, buildIndex, time);
+    this.timeline.showTime(time);
+    this.outline.hidden = true;
+    this.showHover(null);
+  }
+
   // Source code
 
   /** Loads information about the calls that objects and their animations came from. */
@@ -1505,10 +2536,10 @@ class Editor implements RuntimeHost {
     if (session === null || slide === null) {
       return;
     }
-    const animations = slide.animations
+    const animated = slide.animations
       .flat()
-      .filter((animation) => "object" in animation && objects.includes(animation.object));
-    const sites = [...objects, ...animations]
+      .flatMap((animation) => ("object" in animation ? [animation.object] : []));
+    const sites = [...objects, ...animated, ...slide.animations.flat()]
       .flatMap((source) => session.runtime.framesByObject.get(source) ?? [])
       .map(({ site }) => site)
       .filter((site) => !this.infos.has(site));
@@ -1529,7 +2560,7 @@ class Editor implements RuntimeHost {
       .flat()
       .flatMap((animation) =>
         "object" in animation && animation.object === object
-          ? [{ source: animation, keys: Object.keys(animation.props) }]
+          ? [{ source: animation, keys: Object.keys({ ...object, ...animation.props }) }]
           : [],
       );
     const sources = [{ source: object, keys: Object.keys(object) }, ...animations].filter(
@@ -1546,14 +2577,35 @@ class Editor implements RuntimeHost {
     }
   }
 
-  private getSource(object: SlideObject, key: string): PropertySource {
+  /**
+   * Returns what to change to give an object's property a new value. That's whatever gives it the
+   * value that it has now, unless part of the current build that could change it is selected.
+   */
+  private getTarget(object: SlideObject, key: string): PropertyTarget {
     const holder = getHolder(this.slide!, this.position.buildIndex, object, key);
+    const currentValue = holder.props[key];
+    const animation = object === this.selection?.object ? this.changedAnimation : null;
+    const isInBuild = (this.parts as unknown[]).includes(holder.source);
+    return animation === null || isInBuild
+      ? { holder, currentValue, isNew: false }
+      : {
+          holder: { source: animation, props: animation.props, isAnimation: true },
+          currentValue,
+          isNew: true,
+        };
+  }
+
+  private getSource(object: SlideObject, key: string): PropertySource {
+    const { holder, isNew } = this.getTarget(object, key);
     const trace = this.traces.get(holder.source)?.[key];
+    if (isNew) {
+      return getNewPropertySource(this.session!.runtime, trace);
+    }
     return getPropertySource(this.session!.runtime, trace, holder, key, this.isEditingTemplate);
   }
 
   /** Returns the calls to show as where an object or animation comes from. */
-  private getLocations(source: SlideObject | ObjectAnimation): SiteInfo[] {
+  private getLocations(source: object): SiteInfo[] {
     const frames = this.session?.runtime.framesByObject.get(source) ?? [];
     return frames.flatMap(({ site }) => this.infos.get(site) ?? []);
   }
@@ -1604,6 +2656,11 @@ class Editor implements RuntimeHost {
       ...(selection?.parents ?? []),
       ...(selection ? [selection.object] : []),
     );
+    if (isCurrent()) {
+      // Which animations can be changed is only known once there's information about them
+      this.activePartIndex ??= this.getPartIndex(selection?.object ?? null);
+      this.updateTimeline();
+    }
     const slideCalls = await this.loadSlideCalls(this.slide);
     if (selection !== null) {
       await this.loadTraces(selection.object);
@@ -1617,6 +2674,10 @@ class Editor implements RuntimeHost {
     if (!isCurrent()) {
       return;
     }
+    const animationSection = await this.createAnimationSection();
+    if (!isCurrent()) {
+      return;
+    }
     const hasLibrary = [...this.infos.values()].some(({ library }) => library !== null);
     this.templateButton.hidden = !hasLibrary && !this.isEditingTemplate;
     if (selection === null) {
@@ -1626,6 +2687,7 @@ class Editor implements RuntimeHost {
         this.position.slideIndex,
       );
       this.showPanel(
+        ...animationSection,
         createElement("h2", {}, [this.slide.title || "Untitled"]),
         ...slideCalls.slice(0, 1).map((info) => this.createLocationButton(info)),
         this.createActions([
@@ -1671,6 +2733,7 @@ class Editor implements RuntimeHost {
           ]),
         ),
       ]),
+      ...animationSection,
       createElement("h2", {}, [this.getLabel(object)]),
       ...(location === undefined ? [] : [this.createLocationButton(location)]),
       this.createActions([
@@ -1868,7 +2931,7 @@ class Editor implements RuntimeHost {
     if (session === null || slide === null) {
       return [];
     }
-    const holder = getHolder(slide, this.position.buildIndex, object, key);
+    const { holder, isNew } = this.getTarget(object, key);
     const source = this.getSource(object, key);
     const input = createPropertyInput(key, value, (newValue) =>
       this.change({ [key]: newValue }, INPUT_SETTINGS),
@@ -1881,9 +2944,11 @@ class Editor implements RuntimeHost {
     const info =
       (source.site === null ? undefined : this.infos.get(source.site)) ??
       (holder.isAnimation ? this.getLocations(holder.source)[0] : undefined);
-    const hint = holder.isAnimation
-      ? `Animated: ${source.text ?? info?.callee ?? ""}`
-      : source.text;
+    const hint = isNew
+      ? null
+      : holder.isAnimation
+        ? `Animated: ${source.text ?? info?.callee ?? ""}`
+        : source.text;
     const isPlain = /^["'\d-]/.test(hint ?? "") && !hint?.includes("(");
     return [
       createElement("dt", {}, [key]),
@@ -1938,8 +3003,7 @@ class Editor implements RuntimeHost {
   }
 
   private getCurrentState(object: SlideObject): Record<string, unknown> {
-    const state = this.session?.runtime.drawings.get(object)?.args.object ?? object;
-    return state as unknown as Record<string, unknown>;
+    return this.getCurrentObject(object) as unknown as Record<string, unknown>;
   }
 
   // Messages
@@ -2049,6 +3113,11 @@ class Editor implements RuntimeHost {
 
   private showSelection(): void {
     const { selection, session } = this;
+    this.outline.classList.toggle("animating", this.changedAnimation !== null);
+    if (this.playFrame !== null) {
+      this.outline.hidden = true;
+      return;
+    }
     this.showOutline(
       this.outline,
       selection && (session?.hitTester.getBounds(selection.object) ?? null),
@@ -2133,6 +3202,24 @@ async function readAsBase64(file: File): Promise<string> {
     reader.readAsDataURL(file);
   });
   return url.slice(url.indexOf(",") + 1);
+}
+
+/** Puts a property back to how it was, or removes it if it wasn't there. */
+function restoreProperty({
+  initialValue,
+  isNew,
+  key,
+  props,
+}: Pick<PreviewChange, "initialValue" | "isNew" | "key" | "props">): void {
+  if (isNew) {
+    delete props[key];
+  } else {
+    props[key] = initialValue;
+  }
+}
+
+function getFunctionName({ callee }: SiteInfo): string {
+  return callee.split(".").at(-1)!;
 }
 
 function getUsageText(users: string[]): string {

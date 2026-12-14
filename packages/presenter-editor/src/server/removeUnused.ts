@@ -15,11 +15,12 @@ export function removeUnused(
   output: MagicString,
   module: SourceModule,
   removedItem: Located,
+  { isObject }: { isObject: boolean },
 ): void {
   const removed: Located[] = [removedItem];
   const isRemoved = ({ end, start }: Located) =>
     removed.some((node) => node.start <= start && node.end >= end);
-  const root = getRootIdentifier(removedItem);
+  const root = isObject ? getRootIdentifier(removedItem) : null;
 
   if (root !== null && findDeclaration(module, root) !== null) {
     const references = findReferences(module, root).filter((node) => !isRemoved(node));

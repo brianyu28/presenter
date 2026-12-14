@@ -110,10 +110,14 @@ export type Change =
       readonly path: string[];
       readonly properties: { readonly key: string; readonly text: string }[];
     })
+  /** Removes a property, given where its value is */
+  | (Range & { readonly type: "remove-property"; readonly module: ModuleKey })
   /** Imports a name from `presenter`, unless the file already imports it */
   | { readonly type: "import"; readonly module: ModuleKey; readonly name: string };
 
-/** A list in the code that has objects or slides in it, like the `objects` of a slide. */
+/**
+ * A list in the code that has objects, slides, or animations in it, like the `objects` of a slide.
+ */
 export type ListSite = string;
 
 export interface ListItem {
@@ -184,6 +188,49 @@ export interface Placement {
   readonly height: number;
 }
 
+/** How to find an object in the code, so that an animation can refer to it. */
+export interface ObjectReference {
+  /** The calls that only created this object, and where it is in what each one returned */
+  readonly calls: { readonly site: SiteId; readonly result: string }[];
+  /** The code that put the object where it is, and which of the things from that code it is */
+  readonly item: (ListItem & { readonly offset: number; readonly count: number }) | null;
+}
+
+/** Animations from Presenter.js that only need an object. */
+export type SimpleAnimation = "FadeIn" | "FadeOut" | "Show" | "Hide";
+
+export type NewAnimation =
+  | { readonly type: SimpleAnimation; readonly object: ObjectReference }
+  | {
+      readonly type: "Animate";
+      readonly object: ObjectReference;
+      /** Code for what the object's properties change to */
+      readonly properties: { readonly key: string; readonly text: string }[];
+      readonly imports: string[];
+    }
+  | { readonly type: "Pause"; readonly duration: number }
+  /** One of a component's own animations, like `graph.showBars()` */
+  | { readonly type: "method"; readonly object: ObjectReference; readonly name: string };
+
+/** One of a slide's builds, and whether it's a list of animations rather than only one. */
+export interface BuildItem {
+  readonly item: ListItem;
+  readonly isList: boolean;
+}
+
+/** Where to put an animation. */
+export type AnimationPlace =
+  /** In a build of its own, after another one or at the start */
+  | { readonly type: "build"; readonly after: ListItem | null }
+  /** At the same time as others, after one of them or at the end */
+  | { readonly type: "part"; readonly build: BuildItem; readonly after: ListItem | null };
+
+/** A component's function that returns an animation, or a list of them. */
+export interface AnimationMethod {
+  readonly name: string;
+  readonly description: string;
+}
+
 export interface HistoryState {
   readonly canUndo: boolean;
   readonly canRedo: boolean;
@@ -242,6 +289,35 @@ export interface Api {
 
   removeItem(request: { item: ListItem }): Result<HistoryState>;
   moveItem(request: { item: ListItem; index: number }): Result<HistoryState>;
+
+  /** Returns the animations that an object's component has for it. */
+  getAnimationMethods(request: { slide: SiteId; object: ObjectReference }): AnimationMethod[];
+  addAnimation(request: {
+    slide: SiteId;
+    animation: NewAnimation;
+    place: AnimationPlace;
+    /** Anything else to change, like hiding an object that's going to fade in */
+    changes: Change[];
+  }): Result<HistoryState>;
+  /** Moves a build's animations, or only one part of it. */
+  moveAnimation(request: {
+    slide: SiteId;
+    build: BuildItem;
+    part: ListItem | null;
+    place: AnimationPlace;
+  }): Result<HistoryState>;
+  removeAnimation(request: {
+    build: BuildItem;
+    part: ListItem | null;
+    changes: Change[];
+  }): Result<HistoryState>;
+  /** Changes an option like `duration`, given code for its value. */
+  setAnimationOption(request: {
+    site: SiteId;
+    key: string;
+    text: string;
+    imports: string[];
+  }): Result<HistoryState>;
 
   undo(request: Record<string, never>): HistoryState;
   redo(request: Record<string, never>): HistoryState;

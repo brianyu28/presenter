@@ -192,6 +192,38 @@ export function getPropertySource(
   };
 }
 
+/** Works out how an animation could change a property that it doesn't yet. */
+export function getNewPropertySource(
+  runtime: Runtime,
+  trace: PropertyTrace | undefined,
+): PropertySource {
+  const step = trace?.steps.findLast(
+    ({ action, constant, isEditable, library }) =>
+      action.type === "add" && library === null && isEditable && constant?.isShared !== true,
+  );
+  if (step === undefined) {
+    return NO_SOURCE;
+  }
+  const copyCount = runtime.callCounts.get(step.site) ?? 1;
+  const choice = { edits: getEdits(step, false, false), subject: null, copyCount, item: null };
+  return { ...NO_SOURCE, site: step.site, choice };
+}
+
+/** Returns a change that removes a property, if its value is written out where it's set. */
+export function getRemoval({ choice }: PropertySource, value: string): Change | null {
+  const [edit] = choice?.edits ?? [];
+  if (
+    choice?.subject !== null ||
+    choice.copyCount > 1 ||
+    (edit?.type !== "offset" && edit?.type !== "replace") ||
+    edit.expression.text !== value
+  ) {
+    return null;
+  }
+  const { end, start } = edit.expression;
+  return { type: "remove-property", module: edit.module, start, end };
+}
+
 /** Returns ways to change a property by changing a library, starting with a component in it. */
 function getLibraryChoices(
   steps: TraceStep[],
@@ -528,7 +560,7 @@ function mergeChanges(changes: Change[]): Change[] | null {
   const merged = new Map<string, Change>();
   for (const change of changes) {
     const id =
-      change.type === "replace"
+      change.type === "replace" || change.type === "remove-property"
         ? `${change.module}:${change.start}`
         : change.type === "import"
           ? `${change.module}:${change.name}`

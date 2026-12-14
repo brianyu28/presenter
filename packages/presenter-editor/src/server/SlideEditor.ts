@@ -19,6 +19,7 @@ import {
 import { Located, Node, walk, withoutTypes } from "./ast";
 import { findBinding, getAncestors, getName } from "./bindings";
 import {
+  getStartWithComments,
   getPascalCase,
   getUnusedName,
   ImportEditor,
@@ -31,19 +32,20 @@ import { ComponentCatalog, ComponentSource, Option } from "./ComponentCatalog";
 import { EditorError } from "./EditorError";
 import { findDeclaration, getRootIdentifier } from "./declarations";
 import { removeUnused } from "./removeUnused";
-import { FileChange, SourceEditor } from "./SourceEditor";
+import {
+  addSlideProperty,
+  Draft,
+  getMostCommon,
+  getStatementStart,
+  getVariableName,
+  SlideCode,
+} from "./SlideCode";
+import { FileChange } from "./SourceEditor";
 import { SourceFiles } from "./SourceFiles";
 import { getCalleeName, SourceModule, SourceModules } from "./SourceModules";
 import { getStaticValue } from "./traceProperties";
 
 type Request<K extends keyof Api> = Parameters<Api[K]>[0];
-
-/** A change to one of a presentation's files, put together from any number of smaller ones. */
-interface Draft {
-  readonly module: SourceModule;
-  readonly output: MagicString;
-  readonly imports: ImportEditor;
-}
 
 const IMAGE_FILE = /\.(avif|gif|jpe?g|png|svg|webp)$/i;
 
@@ -52,7 +54,7 @@ export class SlideEditor {
   constructor(
     private readonly modules: SourceModules,
     private readonly files: SourceFiles,
-    private readonly editor: SourceEditor,
+    private readonly slideCode: SlideCode,
     private readonly catalog: ComponentCatalog,
   ) {}
 
@@ -60,7 +62,7 @@ export class SlideEditor {
 
   getComponentCalls({ sites }: Request<"getComponentCalls">): ComponentCall[] {
     return sites.flatMap((site) => {
-      const { call, module } = this.getCall(site);
+      const { call, module } = this.slideCode.getCall(site);
       const options = this.catalog.getCallOptions(module.file, call.start, call.end);
       const name = getCalleeName(call.callee);
       return options === null || name === null
@@ -70,7 +72,7 @@ export class SlideEditor {
   }
 
   setOption({ path: optionPath, site, value }: Request<"setOption">): Promise<HistoryState> {
-    const { call, module } = this.getCall(site);
+    const { call, module } = this.slideCode.getCall(site);
     const option = this.catalog
       .getCallOptions(module.file, call.start, call.end)
       ?.find((other) => other.path.join() === optionPath.join());
@@ -78,7 +80,7 @@ export class SlideEditor {
       throw new EditorError("This can't be changed here.");
     }
 
-    const draft = this.createDraft(module);
+    const draft = this.slideCode.createDraft(module);
     const [index, key] = option.path;
     const args = call.arguments as Located[];
     const argument = args[index];
@@ -111,7 +113,7 @@ export class SlideEditor {
       const items = [...skipped, key === undefined ? text : `{ ${key}: ${text} }`];
       insertIntoArguments(draft, call, items);
     }
-    return this.apply(draft);
+    return this.slideCode.apply(draft);
   }
 
   // Objects
@@ -149,24 +151,24 @@ export class SlideEditor {
   }
 
   duplicateObject({ item }: Request<"duplicateObject">): Promise<HistoryState> {
-    const { element, elements, module } = this.getItem(item);
+    const { element, elements, module } = this.slideCode.getItem(item);
     if (element.type === "SpreadElement") {
       throw new EditorError(
         "This is created along with other objects, so it can only be duplicated in the code.",
       );
     }
-    const draft = this.createDraft(module);
+    const draft = this.slideCode.createDraft(module);
     const itemText = this.duplicateValue(draft, element);
     const isLast = element === elements.at(-1);
     insertAfterItem(draft.output, module.code, isLast ? elements.at(-1)! : element, [itemText]);
-    return this.apply(draft);
+    return this.slideCode.apply(draft);
   }
 
   // Slides
 
   addSlide({ after, component, title }: Request<"addSlide">): Promise<HistoryState> {
-    const { element, module } = this.getItem(after);
-    const draft = this.createDraft(module);
+    const { element, module } = this.slideCode.getItem(after);
+    const draft = this.slideCode.createDraft(module);
     if (component !== null) {
       const source = this.catalog.getComponent(component);
       const callee = this.importComponent(draft, source);
@@ -176,7 +178,7 @@ export class SlideEditor {
         (name) => draft.imports.add("presenter", name),
       );
       insertAfterItem(draft.output, module.code, element, [`${callee}(${args})`]);
-      return this.apply(draft);
+      return this.slideCode.apply(draft);
     }
 
     const { directory, extension, isDefault } = this.getSlideStyle(module);
@@ -193,16 +195,16 @@ export class SlideEditor {
         : `export const ${name} = ${definition}\n`,
     ].join("");
     this.addSlideFile(draft, element, file, isDefault ? "default" : name);
-    return this.apply(draft, [{ file, before: null, after: code }]);
+    return this.slideCode.apply(draft, [{ file, before: null, after: code }]);
   }
 
   duplicateSlide({ item }: Request<"duplicateSlide">): Promise<HistoryState> {
-    const { element, module } = this.getItem(item);
-    const draft = this.createDraft(module);
+    const { element, module } = this.slideCode.getItem(item);
+    const draft = this.slideCode.createDraft(module);
     const source = this.findSlideFile(module, element);
     if (source === null) {
       insertAfterItem(draft.output, module.code, element, [this.duplicateValue(draft, element)]);
-      return this.apply(draft);
+      return this.slideCode.apply(draft);
     }
 
     // A copy of the slide's file can be changed without affecting the original
@@ -220,18 +222,18 @@ export class SlideEditor {
       });
     }
     this.addSlideFile(draft, element, file, newExportName);
-    return this.apply(draft, [{ file, before: null, after: output.toString() }]);
+    return this.slideCode.apply(draft, [{ file, before: null, after: output.toString() }]);
   }
 
   // Lists
 
   async removeItem({ item }: Request<"removeItem">): Promise<HistoryState> {
-    const { element, elements, module } = this.getItem(item);
-    const draft = this.createDraft(module);
+    const { element, elements, module } = this.slideCode.getItem(item);
+    const draft = this.slideCode.createDraft(module);
     const slideFile = this.findSlideFile(module, element);
     removeFromList(draft.output, module.code, elements, [element]);
-    removeUnused(draft.output, module, element);
-    const history = await this.apply(draft);
+    removeUnused(draft.output, module, element, { isObject: true });
+    const history = await this.slideCode.apply(draft);
     const isUsed = this.modules
       .getAll()
       .some(
@@ -248,58 +250,22 @@ export class SlideEditor {
   }
 
   moveItem({ index, item }: Request<"moveItem">): Promise<HistoryState> {
-    const { elements, module } = this.getItem(item);
-    const draft = this.createDraft(module);
+    const { elements, module } = this.slideCode.getItem(item);
+    const draft = this.slideCode.createDraft(module);
     const newOrder = elements.toSpliced(item.index, 1).toSpliced(index, 0, elements[item.index]!);
-    // Only what's in each place changes, so that commas and comments stay where they are
-    for (const [position, { end, start }] of elements.entries()) {
+    const { code } = module;
+    // Only what's in each place changes, so that commas and blank lines stay where they are
+    for (const [position, element] of elements.entries()) {
       const moved = newOrder[position]!;
-      if (moved !== elements[position]) {
-        draft.output.update(start, end, module.code.slice(moved.start, moved.end));
+      if (moved !== element) {
+        const text = code.slice(getStartWithComments(code, moved), moved.end);
+        draft.output.update(getStartWithComments(code, element), element.end, text);
       }
     }
-    return this.apply(draft);
+    return this.slideCode.apply(draft);
   }
 
   // Code
-
-  private getCall(site: SiteId): { module: SourceModule; call: Located<CallExpression> } {
-    const found = this.modules.getCall(site);
-    if (found === null) {
-      throw new EditorError("The code has changed since this was selected. Try again.");
-    }
-    return found;
-  }
-
-  private getItem({ index, list: site }: ListItem): {
-    module: SourceModule;
-    elements: Located[];
-    element: Located;
-  } {
-    const found = this.modules.getList(site);
-    const elements = found?.list.elements as Located[] | undefined;
-    const element = elements?.[index];
-    if (!found || !elements || !element) {
-      throw new EditorError("The code has changed since this was selected. Try again.");
-    }
-    return { module: found.module, elements, element };
-  }
-
-  private createDraft(module: SourceModule): Draft {
-    if (!this.files.isEditable(module.file)) {
-      throw new EditorError("This code is in a library that can't be edited here.");
-    }
-    return { module, output: new MagicString(module.code), imports: new ImportEditor(module) };
-  }
-
-  private apply({ imports, module, output }: Draft, otherFiles: FileChange[] = []) {
-    imports.apply(output);
-    const { code: before, file } = module;
-    return this.editor.applyEdits([
-      { module, file, before, after: output.toString() },
-      ...otherFiles,
-    ]);
-  }
 
   private getDisplayPath(file: string): string {
     return path.relative(this.files.root, file);
@@ -313,13 +279,13 @@ export class SlideEditor {
     createCode: (draft: Draft) => string,
     otherFiles: FileChange[] = [],
   ): Promise<HistoryState> {
-    const { call, module } = this.getCall(slide);
-    const draft = this.createDraft(module);
+    const { call, module } = this.slideCode.getCall(slide);
+    const draft = this.slideCode.createDraft(module);
     const { code } = module;
     const name = getUnusedName(module, getVariableName(componentName));
     const item = resultKey === null ? name : `${name}.${resultKey}`;
 
-    const { list, statement } = findObjects(this.modules, module, call);
+    const { list, statement } = this.slideCode.findList(module, call, "objects");
     const definition = `const ${name} = ${createCode(draft)};`;
     const position = getStatementStart(module, statement);
     const indent = /[^\S\n]*$/.exec(code.slice(0, position))![0];
@@ -327,16 +293,9 @@ export class SlideEditor {
     if (list !== null) {
       insertIntoList(draft.output, code, list.elements as Located[], [item], list.start + 1);
     } else {
-      const objects = `objects: [${item}]`;
-      const props = call.arguments[0] as Located | undefined;
-      if (props === undefined) {
-        draft.output.appendLeft(call.end - 1, `{ ${objects} }`);
-      } else {
-        const { properties } = withoutTypes(props) as { properties?: Located[] };
-        insertIntoList(draft.output, code, properties ?? [], [objects], props.start + 1);
-      }
+      addSlideProperty(draft, call, `objects: [${item}]`);
     }
-    return this.apply(draft, otherFiles);
+    return this.slideCode.apply(draft, otherFiles);
   }
 
   /** Returns code for another copy of a list's item, after adding anything that it needs. */
@@ -461,64 +420,6 @@ export class SlideEditor {
       }
     }
   }
-}
-
-/** Finds the list of a slide's objects, or where to put one, given the call that creates it. */
-function findObjects(
-  modules: SourceModules,
-  module: SourceModule,
-  call: Located<CallExpression>,
-): { list: Located<ArrayExpression> | null; statement: Located } {
-  const name = getCalleeName(call.callee);
-  for (const argument of call.arguments as Located[]) {
-    const props = withoutTypes(argument);
-    if (props.type !== "ObjectExpression") {
-      continue;
-    }
-    for (const property of props.properties) {
-      if (property.type === "ObjectProperty" && getName(property.key) === "objects") {
-        let value = withoutTypes(property.value);
-        if (value.type === "Identifier") {
-          const binding = findBinding(modules, module, value, value.name);
-          if (binding.type === "constant" && binding.module === module) {
-            value = withoutTypes(binding.node);
-          }
-        }
-        if (value.type === "ArrayExpression") {
-          return { list: value, statement: getStatement(module, value) };
-        }
-        throw new EditorError(
-          "This slide's objects are calculated, so more can only be added in the code.",
-        );
-      }
-    }
-  }
-  if (name !== "Slide") {
-    throw new EditorError(
-      `Everything on this slide comes from ${name}. Add objects to a blank slide instead.`,
-    );
-  }
-  return { list: null, statement: getStatement(module, call) };
-}
-
-/** Returns the innermost statement that a node is in. */
-function getStatement(module: SourceModule, node: Located): Located {
-  const ancestors = getAncestors(module, node) as Located[];
-  const index = ancestors.findLastIndex(
-    (_, position) =>
-      position > 0 && ["Program", "BlockStatement"].includes(ancestors[position - 1]!.type),
-  );
-  return ancestors[index]!;
-}
-
-/** Returns where a statement starts, including any comments about it. */
-function getStatementStart({ code }: SourceModule, statement: Located): number {
-  const comments = (statement.leadingComments ?? []) as unknown as Located[];
-  const isOwnLine = ({ start }: Located) => /(^|\n)[^\S\n]*$/.test(code.slice(0, start));
-  const attached = comments.filter(
-    (comment) => isOwnLine(comment) && !code.slice(comment.end, statement.start).includes("\n\n"),
-  );
-  return attached[0]?.start ?? statement.start;
 }
 
 // Options
@@ -704,18 +605,4 @@ function getImportPath(module: SourceModule, file: string): string {
   const hasExtensions = [...module.imports.keys()].some((source) => /^\..*\.[jt]sx?$/.test(source));
   const importPath = hasExtensions ? relativePath : relativePath.replace(/\.[jt]sx?$/, "");
   return importPath.startsWith(".") ? importPath : `./${importPath}`;
-}
-
-function getVariableName(componentName: string): string {
-  // Keeps acronyms together, so that `SVGIcon` is `svgIcon`
-  return componentName.replace(/^[A-Z]+(?![a-z])|^[A-Z]/, (start) => start.toLowerCase());
-}
-
-function getMostCommon<T>(values: T[]): T | null {
-  const counts = new Map<T, number>();
-  for (const value of values) {
-    counts.set(value, (counts.get(value) ?? 0) + 1);
-  }
-  const [first] = [...counts].sort(([, a], [, b]) => b - a);
-  return first?.[0] ?? null;
 }

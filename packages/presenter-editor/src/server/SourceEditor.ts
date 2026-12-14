@@ -4,7 +4,7 @@ import path from "path";
 import MagicString from "magic-string";
 
 import { Change, HistoryState } from "../shared/protocol";
-import { addProperties, ImportEditor } from "./codeEdits";
+import { applyChange, ImportEditor } from "./codeEdits";
 import { EditorError } from "./EditorError";
 import { Formatter } from "./formatCode";
 import { SourceFiles } from "./SourceFiles";
@@ -137,16 +137,10 @@ export class SourceEditor {
     const output = new MagicString(module.code);
     const imports = new ImportEditor(module);
     for (const change of changes) {
-      switch (change.type) {
-        case "replace":
-          output.update(change.start, change.end, change.text);
-          break;
-        case "add-properties":
-          addProperties(output, module, change);
-          break;
-        case "import":
-          imports.add("presenter", change.name);
-          break;
+      if (change.type === "import") {
+        imports.add("presenter", change.name);
+      } else {
+        applyChange(output, module, change);
       }
     }
     imports.apply(output);

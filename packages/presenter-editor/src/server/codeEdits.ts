@@ -1,7 +1,7 @@
 import type { ImportDeclaration, ImportSpecifier } from "@babel/types";
 import type MagicString from "magic-string";
 
-import { AddTarget, Change } from "../shared/protocol";
+import { AddTarget, Change, Range } from "../shared/protocol";
 import { Located, walk } from "./ast";
 import { getName } from "./bindings";
 import { EditorError } from "./EditorError";
@@ -120,6 +120,41 @@ export function getPascalCase(text: string): string {
   return /^\d/.test(name) ? `_${name}` : name;
 }
 
+/** Makes a change to a file, other than adding imports to it. */
+export function applyChange(
+  output: MagicString,
+  module: SourceModule,
+  change: Exclude<Change, { type: "import" }>,
+): void {
+  switch (change.type) {
+    case "replace":
+      output.update(change.start, change.end, change.text);
+      break;
+    case "add-properties":
+      addProperties(output, module, change);
+      break;
+    case "remove-property":
+      removeProperty(output, module, change);
+      break;
+  }
+}
+
+function removeProperty(output: MagicString, module: SourceModule, { end, start }: Range): void {
+  walk(module.ast.program, (node) => {
+    if (node.type === "ObjectExpression") {
+      const properties = node.properties as Located[];
+      const property = properties.find((candidate) => {
+        const value = candidate.type === "ObjectProperty" && (candidate.value as Located);
+        return value && value.start === start && value.end === end;
+      });
+      if (property !== undefined) {
+        removeFromList(output, module.code, properties, [property]);
+      }
+    }
+    return (node as Located).start <= start && (node as Located).end >= end;
+  });
+}
+
 export function addProperties(
   output: MagicString,
   module: SourceModule,
@@ -167,6 +202,15 @@ function findList(module: SourceModule, { end, start, target }: AddTarget) {
   return list as Located[] | null;
 }
 
+/** Returns where an item starts, including any comments on the lines directly above it. */
+export function getStartWithComments(code: string, item: Located): number {
+  const comments =
+    /(?:^|\n)[^\S\n]*((?:(?:\/\/[^\n]*|\/\*(?:[^*]|\*(?!\/))*\*\/)\s*?\n[^\S\n]*)+)$/.exec(
+      code.slice(0, item.start),
+    );
+  return item.start - (comments?.[1]!.length ?? 0);
+}
+
 /** Adds items after one that's in a list, using a new line for each if the list does. */
 export function insertAfterItem(
   output: MagicString,
@@ -179,6 +223,19 @@ export function insertAfterItem(
   const indent = code.slice(lineStart, item.start);
   const separator = /^\s*$/.test(indent) ? `,\n${indent}` : ", ";
   output.appendLeft(item.end, newItems.map((newItem) => separator + newItem).join(""));
+}
+
+/** Adds an item before one that's in a list, on its own line if the other one is. */
+export function insertBeforeItem(
+  output: MagicString,
+  code: string,
+  item: Located,
+  newItem: string,
+): void {
+  const lineStart = code.lastIndexOf("\n", item.start) + 1;
+  const indent = code.slice(lineStart, item.start);
+  const separator = /^\s*$/.test(indent) ? `,\n${indent}` : ", ";
+  output.appendLeft(getStartWithComments(code, item), newItem + separator);
 }
 
 /** Adds to the end of a list, like an object's properties. */
@@ -197,7 +254,7 @@ export function insertIntoList(
   }
 }
 
-/** Removes some of a list's items, along with the commas and lines that they leave behind. */
+/** Removes some of a list's items, along with their comments, commas, and lines. */
 export function removeFromList(
   output: MagicString,
   code: string,
@@ -206,9 +263,10 @@ export function removeFromList(
 ): void {
   const remainingItems = items.filter((item) => !removedItems.includes(item));
   for (const item of removedItems) {
+    const start = getStartWithComments(code, item);
     const comma = /^\s*,/.exec(code.slice(item.end));
     if (comma !== null) {
-      removeWithLine(output, code, item.start, item.end + comma[0].length);
+      removeWithLine(output, code, start, item.end + comma[0].length);
     } else {
       // There isn't a comma after the last item, so the one before it needs to go instead
       const previousItem = remainingItems.findLast(({ end }) => end <= item.start);

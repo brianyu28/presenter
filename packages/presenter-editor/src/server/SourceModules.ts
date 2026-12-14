@@ -3,7 +3,7 @@ import { createHash } from "crypto";
 import MagicString from "magic-string";
 
 import { ListSite, ModuleKey, SiteId } from "../shared/protocol";
-import { Located, Node, parseSource, walk } from "./ast";
+import { Located, Node, parseSource, walk, withoutTypes } from "./ast";
 
 export interface SourceModule {
   readonly key: string;
@@ -12,7 +12,7 @@ export interface SourceModule {
   readonly ast: File;
   /** Calls that are traced, which sites refer to by index */
   readonly calls: Located<CallExpression>[];
-  /** Lists that could have objects or slides in them */
+  /** Lists that could have objects, slides, or animations in them */
   readonly lists: Located<ArrayExpression>[];
   /** The files that the module imports, by how it refers to them */
   readonly imports: ReadonlyMap<string, string>;
@@ -29,7 +29,8 @@ export class SourceModules {
    * Returns code that behaves the same way, but also reports every call that it makes. Each call
    * `f(x)` becomes `trace.end(id, trace.start(id), f(x))`, so that when an object is created, the
    * calls in progress say where it came from. If `shouldTraceLists` is set, then lists `[a, ...b]`
-   * also become `trace.list(id, [[a], [...b]])`, to say which of their elements added each object.
+   * also become `trace.list(id, [[a], [...b]], parent)`, to say which of their elements added each
+   * object. The parent is the list that it's directly inside of, if it's in one.
    */
   async instrument(
     file: string,
@@ -56,6 +57,7 @@ export class SourceModules {
       .slice(0, 12);
     const calls: SourceModule["calls"] = [];
     const lists: SourceModule["lists"] = [];
+    const parentSites = new Map<Node, ListSite>();
     const output = new MagicString(code);
 
     // Functions can be called before their module runs if modules import each other, so this only
@@ -72,8 +74,11 @@ export class SourceModules {
       }
       if (shouldTraceLists && node.type === "ArrayExpression" && isTraceableList(node)) {
         const site = getListSite(key, lists.push(node as Located<ArrayExpression>) - 1);
-        output.appendRight(start, `${RUNTIME}.list("${site}", `).prependLeft(end, ")");
+        const parentSite = JSON.stringify(parentSites.get(node) ?? null);
+        output.appendRight(start, `${RUNTIME}.list("${site}", `);
+        output.prependLeft(end, `, ${parentSite})`);
         for (const element of node.elements as Located[]) {
+          parentSites.set(withoutTypes(element), site);
           output.appendRight(element.start, "[").prependLeft(element.end, "]");
         }
       }
@@ -227,17 +232,20 @@ function isTraceableList({ elements }: ArrayExpression): boolean {
   return (
     elements.length > 0 &&
     elements.every((element) => element !== null && element.type !== "SequenceExpression") &&
-    elements.some((element) =>
-      [
-        "CallExpression",
-        "ConditionalExpression",
-        "Identifier",
-        "LogicalExpression",
-        "MemberExpression",
-        "SpreadElement",
-        "TSAsExpression",
-        "TSNonNullExpression",
-      ].includes(element!.type),
+    elements.some(
+      (element) =>
+        // A slide's animations can have lists of them that happen together
+        (element!.type === "ArrayExpression" && isTraceableList(element as ArrayExpression)) ||
+        [
+          "CallExpression",
+          "ConditionalExpression",
+          "Identifier",
+          "LogicalExpression",
+          "MemberExpression",
+          "SpreadElement",
+          "TSAsExpression",
+          "TSNonNullExpression",
+        ].includes(element!.type),
     )
   );
 }

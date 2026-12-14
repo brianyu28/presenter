@@ -3,7 +3,7 @@ import { createRequire } from "module";
 import path from "path";
 import type ts from "typescript";
 
-import { Component, OptionPath, OptionType, Placement } from "../shared/protocol";
+import { AnimationMethod, Component, OptionPath, OptionType, Placement } from "../shared/protocol";
 import { EditorError } from "./EditorError";
 import { SourceFiles } from "./SourceFiles";
 
@@ -19,6 +19,13 @@ export interface ComponentSource extends Component {
   /** Where the object is in what the component returns, or null if it's what's returned */
   readonly resultKey: string | null;
   readonly signature: ts.Signature;
+}
+
+/** A component's function that returns animations, along with how to call it. */
+export interface MethodSource extends AnimationMethod {
+  /** Whether it returns a list of animations, rather than only one */
+  readonly isList: boolean;
+  createArguments(addImport: (name: string) => string): string;
 }
 
 /** Something that can be configured about a function, without how a call sets it. */
@@ -38,6 +45,7 @@ interface Project {
   readonly mainFile: ts.SourceFile;
   readonly objectType: ts.Type;
   readonly slideType: ts.Type;
+  readonly animationType: ts.Type;
   /** Constants from Presenter.js for values that are one of several, like `Anchor` */
   readonly constants: { name: string; members: Map<string | number, string> }[];
   readonly packages: string[];
@@ -118,7 +126,7 @@ export class ComponentCatalog {
   getCallOptions(file: string, start: number, end: number): Option[] | null {
     const project = this.getProject();
     const sourceFile = project.program.getSourceFile(file);
-    const call = sourceFile && this.findCall(sourceFile, start, end);
+    const call = sourceFile && this.findNode(sourceFile, start, end, this.ts.isCallExpression);
     const signature = call && project.checker.getResolvedSignature(call);
     const declaration = signature?.declaration;
     if (!signature || !declaration) {
@@ -133,6 +141,56 @@ export class ComponentCatalog {
     }
     const options = this.getOptions(project, signature);
     return options.length === 0 ? null : options;
+  }
+
+  /** Returns the functions of a variable that return animations, and that can be called as is. */
+  getAnimationMethods(file: string, start: number, end: number): MethodSource[] {
+    const project = this.getProject();
+    const { animationType, checker, program } = project;
+    const sourceFile = program.getSourceFile(file);
+    const name = sourceFile && this.findNode(sourceFile, start, end, this.ts.isIdentifier);
+    if (name === undefined) {
+      return [];
+    }
+    const type = checker.getTypeAtLocation(name);
+    if (!isOptionsObject(this.ts, checker, type) || this.isCreated(project, type)) {
+      return [];
+    }
+    return type.getProperties().flatMap((property): MethodSource[] => {
+      const signature = this.getTypeOf(project, property).getCallSignatures()[0];
+      const result = signature?.getReturnType();
+      if (signature === undefined || result === undefined) {
+        return [];
+      }
+      const isList = checker.isArrayLikeType(result);
+      const itemType = isList
+        ? checker.getIndexTypeOfType(result, this.ts.IndexKind.Number)
+        : result;
+      if (result.isUnion() || !itemType || !this.isAssignable(project, itemType, animationType)) {
+        return [];
+      }
+      const createArguments = (addImport: (importedName: string) => string) => {
+        const defaults = new DefaultCode(this.ts, project, null, addImport);
+        return signature.parameters
+          .filter((parameter) => !isOptionalParameter(this.ts, parameter))
+          .map((parameter) =>
+            defaults.create(
+              checker.getNonNullableType(this.getTypeOf(project, parameter)),
+              parameter.name,
+            ),
+          );
+      };
+      return createArguments((importedName) => importedName).includes(null)
+        ? []
+        : [
+            {
+              name: property.name,
+              description: this.getDescription(project, property),
+              isList,
+              createArguments: (addImport) => createArguments(addImport).join(", "),
+            },
+          ];
+    });
   }
 
   /**
@@ -319,17 +377,18 @@ export class ComponentCatalog {
     return this.ts.displayPartsToString(symbol.getDocumentationComment(checker));
   }
 
-  private findCall(
+  private findNode<T extends ts.Node>(
     sourceFile: ts.SourceFile,
     start: number,
     end: number,
-  ): ts.CallExpression | undefined {
-    const find = (node: ts.Node): ts.CallExpression | undefined => {
+    isMatch: (node: ts.Node) => node is T,
+  ): T | undefined {
+    const find = (node: ts.Node): T | undefined => {
       if (node.getStart(sourceFile) > start || node.end < end) {
         return undefined;
       }
-      const isMatch = node.getStart(sourceFile) === start && node.end === end;
-      return isMatch && this.ts.isCallExpression(node) ? node : this.ts.forEachChild(node, find);
+      const isSame = node.getStart(sourceFile) === start && node.end === end;
+      return isSame && isMatch(node) ? node : this.ts.forEachChild(node, find);
     };
     return find(sourceFile);
   }
@@ -353,7 +412,7 @@ export class ComponentCatalog {
         ? [(statement.moduleSpecifier as ts.StringLiteral).text]
         : [],
     );
-    const [objectType, slideType] = mainFile.statements.flatMap((statement) =>
+    const [objectType, slideType, animationType] = mainFile.statements.flatMap((statement) =>
       ts.isVariableStatement(statement)
         ? [checker.getTypeAtLocation(statement.declarationList.declarations[0]!.name)]
         : [],
@@ -387,6 +446,7 @@ export class ComponentCatalog {
       mainFile,
       objectType: objectType!,
       slideType: slideType!,
+      animationType: animationType!,
       constants,
       packages,
     };
@@ -419,6 +479,7 @@ export class ComponentCatalog {
         ),
         "declare const object: library0.SlideObject;",
         "declare const slide: library0.Slide;",
+        "declare const animation: library0.UnitSlideAnimation;",
       ].join("\n");
 
     const languageService = ts.createLanguageService({

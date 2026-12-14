@@ -11,7 +11,14 @@ import {
 import { Located, Node, withoutTypes } from "./ast";
 import { Access, findBinding, findFunction, getName, getOwnerName } from "./bindings";
 import { SourceFiles } from "./SourceFiles";
-import { getNumber, getSiteId, isHelperCall, SourceModule, SourceModules } from "./SourceModules";
+import {
+  getCalleeName,
+  getNumber,
+  getSiteId,
+  isHelperCall,
+  SourceModule,
+  SourceModules,
+} from "./SourceModules";
 
 interface Frame {
   readonly site: string;
@@ -85,7 +92,10 @@ class Tracer {
     const args = call.arguments.map(withoutTypes);
     const getArgument = (node: Located) => this.createRef(module, 0, node, { canExtend: true });
     let hasValue = false;
-    if (key === "text" && result === "" && args[0] && args[0].type !== "ObjectExpression") {
+    // The first argument of an animation is the object that it's for
+    const isAnimation = ["Animate", "Update"].includes(getCalleeName(call.callee) ?? "");
+    const isContent = key === "text" && result === "" && !isAnimation;
+    if (isContent && args[0] && args[0].type !== "ObjectExpression") {
       hasValue = this.traceValue(getArgument(args[0]));
     } else {
       const properties = this.getPropertiesArgument(frame, args);

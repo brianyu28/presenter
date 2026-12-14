@@ -35,9 +35,11 @@ export interface HelperCall {
   readonly call: (...args: number[]) => unknown;
 }
 
-/** A list of objects or slides that the code made. */
+/** A list of objects, slides, animations, or lists of animations that the code made. */
 export interface RecordedList {
   readonly site: ListSite;
+  /** The list that this one is written directly inside of */
+  readonly parentSite: ListSite | null;
   /** What each of the list's elements added to it, which can be any number of things if it's spread */
   readonly elements: object[][];
 }
@@ -104,10 +106,10 @@ export class Runtime {
   }
 
   /** Puts together a list from what each of its elements adds to it. */
-  list(site: ListSite, elements: unknown[][]): unknown[] {
+  list(site: ListSite, elements: unknown[][], parentSite: ListSite | null): unknown[] {
     const items = elements.flat();
-    if (items.length > 0 && items.every(isSlideOrObject)) {
-      this.lists.push({ site, elements: elements as object[][] });
+    if (items.length > 0 && items.every(isListItem)) {
+      this.lists.push({ site, parentSite, elements: elements as object[][] });
     }
     return items;
   }
@@ -190,8 +192,13 @@ function isCreatedObject(value: unknown): value is object {
   );
 }
 
-function isSlideOrObject(value: unknown): value is object {
-  return isCreatedObject(value) && !("isKey" in value);
+function isListItem(value: unknown): value is object {
+  return (
+    isCreatedObject(value) ||
+    (Array.isArray(value) &&
+      value.length > 0 &&
+      value.every((item) => isCreatedObject(item) && "isKey" in item))
+  );
 }
 
 function isPlain(value: unknown): value is object {

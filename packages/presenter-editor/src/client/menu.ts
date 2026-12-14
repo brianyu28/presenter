@@ -19,8 +19,10 @@ export function createMenuButton(
           createContents(() => menu.hidePopover()),
         ).childNodes,
       );
-      const { bottom, left } = button.getBoundingClientRect();
-      menu.style.top = `${bottom + 4}px`;
+      const { bottom, left, top } = button.getBoundingClientRect();
+      const isAbove = top > window.innerHeight / 2;
+      menu.style.top = isAbove ? "auto" : `${bottom + 4}px`;
+      menu.style.bottom = isAbove ? `${window.innerHeight - top + 4}px` : "auto";
       menu.style.left = `${left}px`;
     }
   });

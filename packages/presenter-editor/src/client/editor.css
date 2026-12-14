@@ -7,6 +7,7 @@
   --muted: light-dark(#62666c, #a0a4aa);
   --accent: #2f7de1;
   --template: #c2610c;
+  --animation: #8b5cf6;
   font:
     13px/1.4 system-ui,
     sans-serif;
@@ -161,11 +162,6 @@ h3 {
   padding: 2px 8px;
 }
 
-.build {
-  color: var(--muted);
-  font-variant-numeric: tabular-nums;
-}
-
 .spacer {
   flex: 1;
 }
@@ -176,11 +172,198 @@ h3 {
   min-height: 0;
 }
 
+.center {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
 main {
   display: grid;
   flex: 1;
-  min-width: 0;
+  min-height: 0;
   place-items: center;
+}
+
+.timeline {
+  --labels: 200px;
+  background: var(--surface);
+  border-top: 1px solid var(--border);
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 6px;
+  height: 212px;
+  padding: 8px 12px;
+}
+
+.timeline-header {
+  align-items: start;
+  display: flex;
+  flex: none;
+  gap: 8px;
+}
+
+.timeline ol {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.timeline b {
+  font-weight: 600;
+  margin-right: 5px;
+}
+
+.builds {
+  display: flex;
+  gap: 2px;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+
+.builds li {
+  border-inline: 2px solid transparent;
+  flex: none;
+}
+
+.builds button {
+  border-color: var(--border);
+  max-width: 170px;
+}
+
+.timeline button[aria-current] {
+  background: color-mix(in srgb, var(--accent) 16%, var(--surface));
+  border-color: var(--accent);
+}
+
+.builds .drop-before {
+  border-left-color: var(--accent);
+}
+
+.builds .drop-after {
+  border-right-color: var(--accent);
+}
+
+.timeline .drop-inside {
+  border-radius: 7px;
+  outline: 2px solid var(--animation);
+}
+
+.menu-button {
+  flex: none;
+}
+
+.empty {
+  color: var(--muted);
+  margin: 8px 0;
+}
+
+.tracks {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  position: relative;
+}
+
+.ruler {
+  background: var(--surface);
+  color: var(--muted);
+  cursor: ew-resize;
+  font-size: 10px;
+  height: 20px;
+  margin-left: var(--labels);
+  position: sticky;
+  top: 0;
+  touch-action: none;
+  user-select: none;
+  z-index: 1;
+}
+
+.ruler span {
+  border-left: 1px solid var(--border);
+  height: 100%;
+  padding-left: 3px;
+  pointer-events: none;
+  position: absolute;
+}
+
+.parts li {
+  align-items: center;
+  border-block: 2px solid transparent;
+  display: grid;
+  grid-template-columns: calc(var(--labels) - 8px) minmax(0, 1fr);
+  column-gap: 8px;
+}
+
+.parts .drop-before {
+  border-top-color: var(--accent);
+}
+
+.parts .drop-after {
+  border-bottom-color: var(--accent);
+}
+
+.track {
+  height: 24px;
+  position: relative;
+}
+
+.bar {
+  background: color-mix(in srgb, var(--animation) 30%, var(--surface));
+  border: 1px solid var(--animation);
+  border-radius: 5px;
+  height: 100%;
+  min-width: 6px;
+  position: absolute;
+  touch-action: none;
+  user-select: none;
+}
+
+.bar.movable {
+  cursor: grab;
+}
+
+.bar.pause {
+  background: repeating-linear-gradient(-45deg, var(--background) 0 5px, var(--border) 5px 6px);
+  border-color: var(--border);
+}
+
+.bar span {
+  font-size: 11px;
+  left: 6px;
+  line-height: 22px;
+  pointer-events: none;
+  position: absolute;
+  white-space: nowrap;
+}
+
+.edge {
+  bottom: 0;
+  cursor: ew-resize;
+  position: absolute;
+  right: -4px;
+  top: 0;
+  width: 10px;
+}
+
+.playhead-area {
+  bottom: 0;
+  left: var(--labels);
+  pointer-events: none;
+  position: absolute;
+  right: 0;
+  top: 0;
+  z-index: 2;
+}
+
+.playhead {
+  background: var(--accent);
+  height: 100%;
+  position: absolute;
+  width: 2px;
 }
 
 .stage {
@@ -401,6 +584,14 @@ summary {
   gap: 6px;
   justify-items: start;
   margin: 8px 0;
+}
+
+.outline.animating {
+  outline-color: var(--animation);
+}
+
+.animating .handle {
+  border-color: var(--animation);
 }
 
 .editing-template header {
