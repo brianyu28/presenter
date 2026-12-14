@@ -4,3 +4,9 @@ packages:
 
 allowBuilds:
   esbuild: true
+
+# Our own packages can be installed as soon as they are published, so a release can use the one before it
+minimumReleaseAgeExclude:
+  - presenter
+  - create-presenter
+  - presenter-editor
