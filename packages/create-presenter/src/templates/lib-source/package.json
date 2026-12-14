@@ -20,6 +20,6 @@
     "vite": "^7.3.1"
   },
   "peerDependencies": {
-    "presenter": ">=0.11.0"
+    "presenter": ">=0.12.0"
   }
 }
