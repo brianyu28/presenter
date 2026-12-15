@@ -318,8 +318,11 @@ class Tracer {
       if (access.type === "default") {
         if (result === "absent") {
           const allKeys = [...getKeys(accesses.slice(index)), ...keys];
+          // Like Presenter.js's own `props = null`, which spreads in as nothing
           const isEmpty =
-            access.node.type === "ObjectExpression" && access.node.properties.length === 0;
+            (access.node.type === "ObjectExpression" && access.node.properties.length === 0) ||
+            access.node.type === "NullLiteral" ||
+            (access.node.type === "Identifier" && access.node.name === "undefined");
           if (allKeys.length > 0 && !isEmpty) {
             // Giving some of an object's properties would lose the rest of the default
             this.steps.length = 0;

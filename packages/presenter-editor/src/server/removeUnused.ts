@@ -77,7 +77,8 @@ function findAnimationUses(
   isRemoved: (node: Located) => boolean,
 ): Located[] {
   const root = getRootIdentifier(item);
-  if (root === null || findDeclaration(module, root) === null) {
+  // Objects that are imported count too, since their animations are still in this file
+  if (root === null || findScope(module, root, root.name) === null) {
     return [];
   }
   // Only uses of the same part of the object count, like `chart.legend` for `chart.legend`

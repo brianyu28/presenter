@@ -45,8 +45,10 @@ export class Overlay {
       this.outline.hidden = true;
       return;
     }
+    // What's selected is where it starts, if that's what changes to it go to
+    const start = build.isChangingStart ? ghost.getStart() : null;
     this.outlineSelection(
-      selection.main && this.getBounds(selection.main.object),
+      selection.main && (start ?? this.getBounds(selection.main.object)),
       selection.getExtras().map(({ object }) => this.getBounds(object)),
     );
     ghost.update();

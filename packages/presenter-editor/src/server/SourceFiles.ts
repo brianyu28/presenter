@@ -21,6 +21,12 @@ interface Package {
 /** Files larger than this are videos and other things that aren't edited. */
 const MAX_FILE_SIZE = 5_000_000;
 
+/** The files in some directories, with how large ones are, as a size and a time */
+export interface Snapshot {
+  readonly contents: Map<string, Buffer>;
+  readonly large: Map<string, string>;
+}
+
 /** Works out which files belong to a presentation, and which belong to libraries that it uses. */
 export class SourceFiles {
   /** The presentation's directory, without any links */
@@ -130,12 +136,22 @@ export class SourceFiles {
     }));
   }
 
-  /** Returns what's in all of the files in some directories, apart from very large ones. */
-  readAll(directories: string[]): Map<string, Buffer> {
-    const files = directories
-      .flatMap((directory) => findFiles(directory))
-      .filter((file) => statSync(file).size <= MAX_FILE_SIZE);
-    return new Map(files.map((file) => [file, readFileSync(file)]));
+  /**
+   * Returns what's in all of the files in some directories, apart from very large ones, which only
+   * have their size and when they changed, so that whether they change can be told.
+   */
+  takeSnapshot(directories: string[]): Snapshot {
+    const contents = new Map<string, Buffer>();
+    const large = new Map<string, string>();
+    for (const file of new Set(directories.flatMap((directory) => findFiles(directory)))) {
+      const { mtimeMs, size } = statSync(file);
+      if (size <= MAX_FILE_SIZE) {
+        contents.set(file, readFileSync(file));
+      } else {
+        large.set(file, `${size} ${mtimeMs}`);
+      }
+    }
+    return { contents, large };
   }
 
   /** Returns the packages that use something from a library, including through other parts of it. */

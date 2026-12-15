@@ -126,6 +126,7 @@ export const claudeCode: CommandAgent = {
   getArguments: ({
     canRunCommands,
     conversation,
+    directory,
     editableDirectories,
     effort,
     guidance,
@@ -149,7 +150,12 @@ export const claudeCode: CommandAgent = {
       `--allowed-tools=Read(${getRulePath(directory)})`,
       `--disallowed-tools=Edit(${getRulePath(directory)})`,
     ]),
-    ...protectedFiles.map((pattern) => `--disallowed-tools=Edit(${pattern})`),
+    // In every directory that it can change, rather than only the one that it runs in
+    ...[directory, ...editableDirectories].flatMap((root) =>
+      protectedFiles.map(
+        (pattern) => `--disallowed-tools=Edit(${getRuleRoot(root)}/${getAnywherePattern(pattern)})`,
+      ),
+    ),
     // The editor's own MCP server, which draws slides, is the only one that it has
     ...(pictureServer === null
       ? []
@@ -264,7 +270,17 @@ export function describeError(kind: string | null, text: string): string {
 
 /** Returns everything in a directory as it's written in a rule, where `/` isn't the root. */
 function getRulePath(directory: string): string {
-  return `/${directory.split(path.sep).join("/")}/**`;
+  return `${getRuleRoot(directory)}/**`;
+}
+
+/** Writes an absolute path for a permission rule, which starts with two slashes. */
+function getRuleRoot(directory: string): string {
+  return `/${directory.split(path.sep).join("/")}`;
+}
+
+/** Makes a pattern where a name without a slash matches anywhere into one that says so. */
+function getAnywherePattern(pattern: string): string {
+  return pattern.includes("/") && !pattern.endsWith("/**") ? pattern : `**/${pattern}`;
 }
 
 function describeTool({ input, name }: ContentBlock): { text: string; detail?: string } {

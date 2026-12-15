@@ -28,6 +28,8 @@ const MAX_TITLE_LENGTH = 80;
 export class AgentController {
   /** Whether an agent is changing the code, when nothing else should */
   isRunning = false;
+  /** Whether the page is closing, which stops the agent that's running */
+  private isLeaving = false;
   all: AgentInfo[] = [];
   /** The last thing that an agent changed, as long as nothing else has changed since */
   private undoableTurn: Turn | null = null;
@@ -50,6 +52,13 @@ export class AgentController {
 
   constructor(private readonly editor: Editor) {
     this.conversations.composerSlot.append(this.replyComposer.element);
+    // Closing the page stops the agent, so the browser asks first
+    window.addEventListener("beforeunload", (event) => {
+      if (this.isRunning) {
+        event.preventDefault();
+      }
+    });
+    window.addEventListener("pagehide", () => (this.isLeaving = true));
   }
 
   /** Starts a new conversation's message, for the person to finish. */
@@ -264,6 +273,8 @@ export class AgentController {
     conversation.isRunning = true;
     this.setRunning(true);
     this.conversations.addTurn(conversation, turn);
+    // So that it's still there, marked as interrupted, if the page closes before it finishes
+    this.saveConversation(conversation);
     if (this.conversations.current !== conversation) {
       this.conversations.open(conversation);
     }
@@ -290,6 +301,7 @@ export class AgentController {
         this.conversations.change(conversation, () => {
           if (event.type === "conversation") {
             conversation.reference = event.conversation;
+            this.saveConversation(conversation);
           } else if (event.type === "text") {
             turn.addText(event.text);
           } else if (event.type === "activity") {
@@ -352,6 +364,10 @@ export class AgentController {
     failure: string | null,
     beforeSlide: number,
   ): Promise<void> {
+    // The page can't show what happened, and the turn is already saved as interrupted
+    if (this.isLeaving) {
+      return;
+    }
     const files = result?.files ?? [];
     const didLoad = files.length === 0 || (await this.editor.frame.waitForReload());
     conversation.isRunning = false;
@@ -424,7 +440,7 @@ export class AgentController {
     }
     this.conversations.change(conversation, () => {
       turn.showChanges();
-      turn.setStatus(error === null ? summary : `${error} ${summary}`);
+      turn.setStatus([error, summary, ...(result?.notes ?? [])].filter(Boolean).join(" "));
     });
     this.saveConversation(conversation);
   }

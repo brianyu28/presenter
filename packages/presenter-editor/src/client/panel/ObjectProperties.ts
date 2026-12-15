@@ -19,7 +19,7 @@ export class ObjectProperties {
   /** Creates sections for an object's properties, with the ones that are rarely changed hidden. */
   createSections(object: SlideObject): HTMLElement[] {
     const { source } = this.editor;
-    const properties = Object.entries(source.getCurrentState(object))
+    const properties = Object.entries(source.getEditedState(object))
       .filter(([key, value]) => !HIDDEN_KEYS.has(key) && isSimpleValue(key, value))
       .sort(([a], [b]) => getKeyOrder(a) - getKeyOrder(b));
     const isSetInCode = (key: string) => source.getSource(object, key).text !== null;

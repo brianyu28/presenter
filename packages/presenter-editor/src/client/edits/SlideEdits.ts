@@ -44,7 +44,7 @@ export class SlideEdits {
         this.editor.messages.showNote("A presentation needs at least one slide.");
       } else if (found !== null) {
         const slideIndex = Math.max(found.startIndex - 1, 0);
-        await this.change(() => api.removeItems([found.item]), -found.count, slideIndex);
+        await this.change(() => api.removeItems([found.item], true), -found.count, slideIndex);
       }
     });
   }

@@ -536,6 +536,8 @@ export type AgentEvent =
       readonly files: string[];
       readonly changes: TurnChange[];
       readonly error: string | null;
+      /** What else the person should know, like files that were put back */
+      readonly notes: string[];
     };
 
 type Result<T> = T | Promise<T>;
@@ -596,7 +598,8 @@ export interface Api {
   }): Result<HistoryState>;
   duplicateSlide(request: { item: ListItem }): Result<HistoryState>;
 
-  removeItems(request: { items: ListItem[] }): Result<HistoryState>;
+  /** Removes objects, or slides from the presentation's list of them if `areSlides` is true. */
+  removeItems(request: { items: ListItem[]; areSlides: boolean }): Result<HistoryState>;
   moveItem(request: { item: ListItem; index: number }): Result<HistoryState>;
   /**
    * Moves items in the same list next to each other, in the order that they're in, as one step.

@@ -36,9 +36,12 @@ export class MotionGhost {
     this.path.replaceChildren(...(isDifferent ? this.createArrow(start, end) : []));
   }
 
-  /** Returns where the selected object is before the current build. */
-  private getStart(): Bounds | null {
-    const { dragging, playback, position, preview, selection, session } = this.editor;
+  /**
+   * Returns where the selected object is before the current build, or at the start of the slide if
+   * that's what changes to it go to.
+   */
+  getStart(): Bounds | null {
+    const { build, dragging, playback, position, preview, selection, session } = this.editor;
     const { buildIndex, slideIndex } = position;
     if (
       selection.main === null ||
@@ -51,10 +54,11 @@ export class MotionGhost {
       return null;
     }
     const { object, path } = selection.main;
-    const key = `${buildIndex}:${getPathKey(path)}`;
+    const startIndex = build.isChangingStart ? 0 : buildIndex - 1;
+    const key = `${buildIndex}:${startIndex}:${getPathKey(path)}`;
     if (this.start?.session !== session || this.start.key !== key) {
       // The slide is drawn as it is before the build, then back again before it's on the screen
-      session.renderer.renderSlide(slideIndex, buildIndex - 1);
+      session.renderer.renderSlide(slideIndex, startIndex);
       const bounds = session.hitTester.measureNow(object);
       session.renderer.renderSlide(slideIndex, buildIndex);
       this.start = { session, key, bounds };

@@ -149,7 +149,7 @@ export class PropertyEdits {
 
   /** Changes one object, and offers other ways to change it. Returns whether it was changed. */
   private async changeOne(change: ObjectChange, settings: EditSettings): Promise<boolean> {
-    const { edits, position } = this.editor;
+    const { edits } = this.editor;
     const { selected } = change;
     const { plan, targets } = this.plan(change, settings);
     if (plan === null) {
@@ -162,7 +162,7 @@ export class PropertyEdits {
     const users = await this.getUsers(plan.edit);
     const canAnimate = this.canAnimate(change);
     const didSucceed = await edits.send(() => api.edit(plan.edit.changes), {
-      isCorrect: this.createCheck([{ selected, edit: plan.edit }], position.buildIndex),
+      isCorrect: this.createCheck([{ selected, edit: plan.edit }], this.getCheckedBuild()),
     });
     if (didSucceed) {
       this.describeEdit(change, plan, users, settings === DRAG_SETTINGS, canAnimate);
@@ -175,7 +175,7 @@ export class PropertyEdits {
     originalChanges: ObjectChange[],
     settings: EditSettings,
   ): Promise<boolean> {
-    const { edits, messages, position, source } = this.editor;
+    const { edits, messages, source } = this.editor;
     const { changes, followed } = await this.allowForFollowers(originalChanges);
     const planned: { selected: SelectedObject; edit: PlannedEdit }[] = [];
     for (const [index, change] of changes.entries()) {
@@ -208,7 +208,7 @@ export class PropertyEdits {
       return false;
     }
     return edits.send(() => api.edit(codeChanges), {
-      isCorrect: this.createCheck(planned, position.buildIndex),
+      isCorrect: this.createCheck(planned, this.getCheckedBuild()),
     });
   }
 
@@ -276,7 +276,7 @@ export class PropertyEdits {
         const { a, b, c, d } = transform;
         const { x, y } = new DOMMatrix([a, b, c, d, 0, 0]).inverse().transformPoint(movement);
         return Object.fromEntries(
-          Object.entries(getMovement(source.getCurrentState(object))).map(([key, getValue]) => [
+          Object.entries(getMovement(source.getEditedState(object))).map(([key, getValue]) => [
             key,
             getValue(x, y, false),
           ]),
@@ -306,6 +306,12 @@ export class PropertyEdits {
   }
 
   /** Returns what checks that edits gave objects the values that they were meant to have. */
+  /** The build that an edit's values are checked at, which is the start if that's what changed. */
+  private getCheckedBuild(): number {
+    const { build, position } = this.editor;
+    return build.isChangingStart ? 0 : position.buildIndex;
+  }
+
   private createCheck(
     planned: { selected: SelectedObject; edit: PlannedEdit }[],
     buildIndex = 0,

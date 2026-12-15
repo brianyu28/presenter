@@ -16,6 +16,7 @@ import { tmpdir } from "os";
 import path from "path";
 
 import { FileTools } from "./fileTools";
+import { PROTECTED_FILES } from "./protectedFiles";
 
 describe("FileTools", () => {
   let directory: string;
@@ -48,7 +49,7 @@ describe("FileTools", () => {
       directory: root,
       editableDirectories: [],
       readableDirectories: [library],
-      protectedFiles: [".git/**", "node_modules/**", "vite.config.*"],
+      protectedFiles: PROTECTED_FILES,
     });
     const edit = (file: string) =>
       tools.run("edit_file", { path: file, old_text: "", new_text: "x", replace_all: true });
@@ -65,7 +66,12 @@ describe("FileTools", () => {
       "node_modules/library/index.ts",
       "node_modules/other.txt",
       ".git/config",
+      ".GIT/hooks/pre-commit",
       "vite.config.ts",
+      "VITE.CONFIG.TS",
+      "src/prettier.config.mjs",
+      "package.json",
+      ".prettierrc",
       "../outside/secret.txt",
       "linked/secret.txt",
       "linked/new.txt",

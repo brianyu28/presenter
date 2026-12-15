@@ -142,6 +142,8 @@ export class PointerInput {
       if (selection.hasExtras) {
         selection.select(main!.object, main!.parents);
       }
+    } else if (this.isOnStart(point)) {
+      // Where the selected object starts is dragged, if that's what changes to it go to
     } else {
       const picked = selection.pick(point);
       const path = picked && selection.getPath(picked.object);
@@ -162,6 +164,18 @@ export class PointerInput {
       }
     }
     dragging.begin(handle, { x: down.clientX, y: down.clientY });
+  }
+
+  /** Whether a point is where the selected object starts, while that's what changes go to. */
+  private isOnStart({ x, y }: { x: number; y: number }): boolean {
+    const start = this.editor.build.isChangingStart ? this.editor.ghost.getStart() : null;
+    return (
+      start !== null &&
+      x >= start.x &&
+      x <= start.x + start.width &&
+      y >= start.y &&
+      y <= start.y + start.height
+    );
   }
 
   private move(gesture: Gesture, state: PointerState): void {

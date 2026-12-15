@@ -92,8 +92,30 @@ export type ContextMenuItem =
     }
   | "separator";
 
-/** Shows a menu where the pointer is, like the one that the system shows for a right-click. */
-export function showContextMenu({ clientX, clientY }: MouseEvent, items: ContextMenuItem[]): void {
+/** Whether a mouse button is held down, since a menu that opens then would close when it's let go */
+let isPointerDown = false;
+window.addEventListener("pointerdown", () => (isPointerDown = true), true);
+for (const type of ["pointerup", "pointercancel"]) {
+  window.addEventListener(type, () => (isPointerDown = false), true);
+}
+
+/**
+ * Shows a menu where the pointer is, like the one that the system shows for a right-click. It
+ * stays open until something in it is chosen, or until a click somewhere else or Escape.
+ */
+export function showContextMenu(event: MouseEvent, items: ContextMenuItem[]): void {
+  // On macOS, right-clicks open menus when the button goes down, and the browser closes a menu
+  // when a click ends outside of it, which this one would right away
+  if (isPointerDown) {
+    window.addEventListener("pointerup", () => setTimeout(() => openContextMenu(event, items)), {
+      once: true,
+    });
+  } else {
+    openContextMenu(event, items);
+  }
+}
+
+function openContextMenu({ clientX, clientY }: MouseEvent, items: ContextMenuItem[]): void {
   const menu = createElement(
     "div",
     { className: "menu context-menu", role: "menu" },

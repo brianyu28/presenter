@@ -59,7 +59,8 @@ export const api = {
   pasteObjects: (body: Body<"pasteObjects">) => request("pasteObjects", body),
   addSlide: (body: Body<"addSlide">) => request("addSlide", body),
   duplicateSlide: (item: ListItem) => request("duplicateSlide", { item }),
-  removeItems: (items: ListItem[]) => request("removeItems", { items }),
+  removeItems: (items: ListItem[], areSlides = false) =>
+    request("removeItems", { items, areSlides }),
   moveItem: (item: ListItem, index: number) => request("moveItem", { item, index }),
   moveItems: (items: ListItem[], index: number) => request("moveItems", { items, index }),
   groupItems: (body: Body<"groupItems">) => request("groupItems", body),

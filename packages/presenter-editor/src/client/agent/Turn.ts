@@ -19,6 +19,8 @@ interface Step {
 
 /** How long a step goes on before it says how long it's taken, in seconds */
 const SHOW_TIME_AFTER = 3;
+const INTERRUPTED_STATUS =
+  "Interrupted when the page closed, so what it changed isn’t listed here. ⌘Z puts it back, as long as nothing else has changed since.";
 
 /** A message to an agent, and everything that it says and does because of it. */
 export class Turn {
@@ -85,7 +87,8 @@ export class Turn {
       prompt: this.prompt,
       place: this.place,
       reply: this.reply,
-      status: this.statusText,
+      // A turn that's saved while it's still working only stays that way if the page closes
+      status: this.isWorking ? INTERRUPTED_STATUS : this.statusText,
       changes: this.changes,
       files: this.files,
       isUndone: this.isUndone,
@@ -200,7 +203,9 @@ export class Turn {
 
   /** Takes away anything that could be done about this besides undoing it. */
   removeActions(): void {
-    this.setStatus(this.statusText);
+    if (!this.isWorking) {
+      this.setStatus(this.statusText);
+    }
   }
 
   setChanges(changes: TurnChange[]): void {
@@ -208,9 +213,17 @@ export class Turn {
     this.files = changes.map(getChangedFile);
   }
 
+  /** Whether the agent is still working on this */
+  get isWorking(): boolean {
+    return this.steps.at(-1)?.end === null;
+  }
+
   /** Keeps only which files changed, so this can't be undone any more. */
   forgetChanges(): void {
-    if (this.changes.length === 0 && this.beforeImage === null && this.afterImage === null) {
+    if (
+      this.isWorking ||
+      (this.changes.length === 0 && this.beforeImage === null && this.afterImage === null)
+    ) {
       return;
     }
     this.changes = [];

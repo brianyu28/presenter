@@ -298,13 +298,13 @@ export class AnimationControls {
             createElement("p", { className: "lock" }, [
               isChanging
                 ? `Changes to this object are how it ends up in build ${buildIndex}.`
-                : "Changes to this object are for the slide itself, from the start.",
+                : "Changes to this object are to how it starts, which the dashed outline shows. Drag that to move it.",
               createElement(
                 "button",
                 {
                   onclick: () => this.editor.build.setChangingOriginal(isChanging),
                 },
-                [isChanging ? "Change the slide itself" : `Change build ${buildIndex}`],
+                [isChanging ? "Change how it starts" : `Change build ${buildIndex}`],
               ),
             ]),
           ]

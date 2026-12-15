@@ -155,7 +155,9 @@ export class DeckTools {
             readPackageJson(directory)?.name !== PRESENTER.package,
         ),
     ];
-    return [...new Set(directories.flatMap(findFiles))].filter(isCodeFile);
+    return [...new Set(directories.flatMap((directory) => findFiles(directory)))].filter(
+      isCodeFile,
+    );
   }
 
   private isInPresentation(file: string): boolean {

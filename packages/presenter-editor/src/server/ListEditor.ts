@@ -33,7 +33,7 @@ export class ListEditor {
   ) {}
 
   /** Removes objects or slides, along with any code that was only for them. */
-  async removeItems({ items }: Request<"removeItems">): Promise<HistoryState> {
+  async removeItems({ areSlides, items }: Request<"removeItems">): Promise<HistoryState> {
     const { lists, module } = findItems(this.slideCode, items);
     const draft = this.slideCode.createDraft(module);
     const removed = lists.flatMap(({ elements, indices }) => {
@@ -41,8 +41,9 @@ export class ListEditor {
       removeFromList(draft.output, module.code, elements, listItems);
       return listItems;
     });
-    const slideFile = this.slideFiles.findSlideFile(module, removed[0]!);
-    removeUnused(draft.output, module, removed, { areObjects: true });
+    // A slide that has a file of its own keeps it, since something else might use it
+    const slideFile = areSlides ? this.slideFiles.findSlideFile(module, removed[0]!) : null;
+    removeUnused(draft.output, module, removed, { areObjects: !areSlides });
     const history = await this.slideCode.apply(draft);
     const isUsed = this.modules
       .getAll()

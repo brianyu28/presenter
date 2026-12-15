@@ -4,6 +4,7 @@ import path from "path";
 
 import { contains, findFiles } from "../fileSystem";
 import { AgentTask } from "./Agent";
+import { isProtected } from "./protectedFiles";
 
 /** A tool that an agent can ask the editor to use, described with a JSON schema. */
 export interface ToolDefinition {
@@ -259,17 +260,23 @@ export class FileTools {
   private checkEditable(file: string): void {
     const { directory, editableDirectories, protectedFiles, readableDirectories } = this.access;
     const real = getRealPath(file);
-    const parts = [...file.split(path.sep), ...real.split(path.sep)];
+    // Most computers find files whatever the case of their names
+    const parts = [...file.split(path.sep), ...real.split(path.sep)].map((part) =>
+      part.toLowerCase(),
+    );
+    const root = [directory, ...editableDirectories].find((allowed) => contains(allowed, real));
     const isEditable =
       !parts.includes("node_modules") &&
       !parts.includes(".git") &&
-      [directory, ...editableDirectories].some((allowed) => contains(allowed, real)) &&
+      root !== undefined &&
       !readableDirectories.some((readable) => contains(readable, real)) &&
-      !protectedFiles.some((pattern) => matches(path.relative(directory, real), pattern));
+      !isProtected(path.relative(root, file), protectedFiles) &&
+      !isProtected(path.relative(root, real), protectedFiles);
     if (!isEditable) {
       throw new Error(
         `${this.display(file)} can't be changed. Only files in the presentation can be, and ` +
-          "libraries when the message says so, apart from node_modules, Git, and Vite's settings.",
+          "libraries when the message says so, apart from node_modules, Git, and settings files " +
+          "like package.json or anything.config.ts.",
       );
     }
   }
@@ -288,22 +295,6 @@ function getRealPath(file: string): string {
     existing = path.dirname(existing);
   }
   return path.join(realpathSync(existing), path.relative(existing, file));
-}
-
-/** Whether a path matches a pattern like a `.gitignore`, where a name without a slash matches anywhere. */
-function matches(relativePath: string, pattern: string): boolean {
-  const toExpression = (glob: string) =>
-    glob
-      .replace(/[.+^${}()|[\]\\]/g, "\\$&")
-      .replace(/\*\*/g, "\0")
-      .replace(/\*/g, "[^/]*")
-      .replace(/\?/g, "[^/]")
-      .replace(/\0/g, ".*");
-  const normalized = relativePath.split(path.sep).join("/");
-  const expression = pattern.includes("/")
-    ? new RegExp(`^${toExpression(pattern.replace(/^\//, ""))}$`)
-    : new RegExp(`(^|/)${toExpression(pattern)}$`);
-  return expression.test(normalized);
 }
 
 function readText(file: string): string | null {

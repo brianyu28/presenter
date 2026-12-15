@@ -71,7 +71,7 @@ export class Dragging {
 
   /** Starts dragging what's selected, from a handle or from anywhere on it. */
   begin(handle: Handle | null, start: Point): boolean {
-    const { selection, session, source, stage } = this.editor;
+    const { build, ghost, selection, session, source, stage } = this.editor;
     const { main } = selection;
     const drawing = main && stage.getDrawing(main.object);
     if (!main || !drawing || session === null) {
@@ -82,16 +82,18 @@ export class Dragging {
       return false;
     }
     const { a, b, c, d } = drawing.transform;
-    const startBounds = session.hitTester.getBounds(main.object);
+    // Where it starts is dragged instead, if that's what changes to it go to
+    const startBounds =
+      (build.isChangingStart ? ghost.getStart() : null) ?? session.hitTester.getBounds(main.object);
     const extras = handle === null ? selection.getExtras() : [];
     const size = {
       width: (startBounds?.width ?? 0) / Math.hypot(a, b),
       height: (startBounds?.height ?? 0) / Math.hypot(c, d),
     };
-    const object = source.getCurrentObject(main.object);
+    const object = source.getEditedState(main.object) as unknown as SlideObject;
     const getters =
       handle === null
-        ? getMovement(source.getCurrentState(main.object))
+        ? getMovement(object as unknown as Record<string, unknown>)
         : getResize(object, handle, size);
     const centered = handle === null ? {} : getResize(object, handle, size, true);
     this.drag = {

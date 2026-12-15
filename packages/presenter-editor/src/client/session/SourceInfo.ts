@@ -67,6 +67,15 @@ export class SourceInfo {
     return this.getCurrentState(object) as unknown as SlideObject;
   }
 
+  /** Returns the values of an object that changes to it start from, which is how it starts if that's what's changing. */
+  getEditedState(object: SlideObject): Record<string, unknown> {
+    return this.isChangingStart(object) ? { ...object } : this.getCurrentState(object);
+  }
+
+  private isChangingStart(object: SlideObject): boolean {
+    return this.editor.build.isChangingStart && object === this.editor.selection.main?.object;
+  }
+
   getCurrentState(object: SlideObject): Record<string, unknown> {
     const { position, slide } = this.editor;
     const entries = Object.keys(object).map((key) => [
@@ -169,17 +178,25 @@ export class SourceInfo {
     }
   }
 
-  /**
-   * Returns what to change to give an object's property a new value. That's whatever gives it the
-   * value that it has now, unless part of the current build that could change it is selected.
-   */
   /** Whether an object's text can be changed, which has to be where its code already has it. */
   canChangeText(object: SlideObject): boolean {
     const { choice, text } = this.getSource(object, "text");
     return choice !== null && text !== null;
   }
 
+  /**
+   * Returns what to change to give an object's property a new value. That's whatever gives it the
+   * value that it has now, unless part of the current build that could change it is selected.
+   */
   getTarget(object: SlideObject, key: string): PropertyTarget {
+    if (this.isChangingStart(object)) {
+      const props = object as unknown as Record<string, unknown>;
+      return {
+        holder: { source: object, props, isAnimation: false },
+        currentValue: props[key],
+        isNew: false,
+      };
+    }
     const holder = getHolder(this.editor.slide!, this.editor.position.buildIndex, object, key);
     const currentValue = holder.props[key];
     const animation =

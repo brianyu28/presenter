@@ -61,6 +61,21 @@ export class CurrentBuild {
       : null;
   }
 
+  /**
+   * Whether changes to the selected object go to how it starts, though the part of the current
+   * build that's selected changes it. Its start is then what's outlined, and what's dragged.
+   */
+  get isChangingStart(): boolean {
+    const { activeAnimation, isChangingOriginal } = this;
+    return (
+      isChangingOriginal &&
+      activeAnimation !== null &&
+      "object" in activeAnimation &&
+      activeAnimation.object === this.editor.selection.main?.object &&
+      this.canChangeProperties(activeAnimation)
+    );
+  }
+
   /** Returns which part of the current build changes to an object should go to, if any. */
   getPartIndex(object: SlideObject | null): number | null {
     const isForObject = (animation: Animation | null) =>

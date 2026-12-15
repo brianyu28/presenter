@@ -1,6 +1,15 @@
 import { spawn } from "child_process";
 import { randomUUID } from "crypto";
-import { accessSync, constants, existsSync, mkdtempSync, realpathSync, rmSync, statSync } from "fs";
+import {
+  accessSync,
+  constants,
+  existsSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "fs";
 import { homedir, tmpdir } from "os";
 import path from "path";
 import { createInterface } from "readline";
@@ -16,15 +25,17 @@ import {
 } from "../../shared/protocol";
 import { AgentSettings, combineAgentSettings, DEFAULT_CHOICE } from "../../shared/settings";
 import { EditorError } from "../EditorError";
-import { PROJECT_SETTINGS_FILE, SettingsStore } from "../SettingsStore";
+import { contains } from "../fileSystem";
+import { SettingsStore } from "../SettingsStore";
 import { FileChange, SourceEditor } from "../SourceEditor";
-import { SourceFiles } from "../SourceFiles";
+import { Snapshot, SourceFiles } from "../SourceFiles";
 import { Agent, AgentOutput, AgentTask, BuiltInAgent, CommandAgent } from "./Agent";
 import { claudeCode } from "./claudeCode";
 import { KeyStore } from "./KeyStore";
 import { openAi } from "./openAi";
 import { SkillStore } from "./SkillStore";
 import { PICTURE_TOOL_NAME } from "./pictureTool";
+import { isProtected, PROTECTED_FILES } from "./protectedFiles";
 import { SlidePictures } from "./SlidePictures";
 
 const AGENTS: Agent[] = [claudeCode, openAi];
@@ -33,7 +44,6 @@ const STOP_TIMEOUT = 3000;
 const MAX_ERROR_LENGTH = 500;
 const DETAILS_TIMEOUT = 10_000;
 /** Files that can run code outside of the browser without anybody choosing to run it. */
-const PROTECTED_FILES = [".git/**", "node_modules/**", "vite.config.*", PROJECT_SETTINGS_FILE];
 
 /**
  * Runs agents, either ones that people already have on their computer or ones that the editor runs
@@ -261,7 +271,7 @@ export class AgentRunner {
       };
 
       const changedDirectories = [this.files.root, ...editableDirectories];
-      const before = this.files.readAll(changedDirectories);
+      const before = this.files.takeSnapshot(changedDirectories);
       const onOutput = (output: Exclude<AgentOutput, { type: "error" }>) => {
         if (output.type === "conversation") {
           onEvent({ type: "conversation", conversation: { id: output.id, configDirectory } });
@@ -269,8 +279,9 @@ export class AgentRunner {
           onEvent(output);
         }
       };
-      const error =
-        agent.kind === "command"
+      const error = this.wasStopped
+        ? "Stopped."
+        : agent.kind === "command"
           ? await this.runProcess(
               agent,
               command!,
@@ -279,9 +290,27 @@ export class AgentRunner {
               onOutput,
             )
           : await this.runBuiltIn(agent, key!, task, onOutput);
+      const after = this.files.takeSnapshot(changedDirectories);
+      const notes: string[] = [];
+      const putBack = restoreProtectedFiles(before.contents, after.contents, changedDirectories);
+      if (putBack.length > 0) {
+        notes.push(
+          `Put back ${describeFiles(this.files.root, putBack)}, since agents can’t change settings files.`,
+        );
+      }
+      const tooLarge = findLargeChanges(before, after);
+      for (const file of tooLarge) {
+        before.contents.delete(file);
+        after.contents.delete(file);
+      }
+      if (tooLarge.length > 0) {
+        notes.push(
+          `Changed ${describeFiles(this.files.root, tooLarge)}, which ${tooLarge.length === 1 ? "is" : "are"} too large to undo here.`,
+        );
+      }
       const { edits, files, history } = await this.editor.recordChanges(
-        before,
-        this.files.readAll(changedDirectories),
+        before.contents,
+        after.contents,
       );
       onEvent({
         type: "finish",
@@ -289,6 +318,7 @@ export class AgentRunner {
         files: files.map((file) => path.relative(this.files.root, file)),
         changes: edits.map((edit) => getTurnChange(this.files.root, edit)),
         error,
+        notes,
       });
     } finally {
       rmSync(outputDirectory, { recursive: true, force: true });
@@ -379,6 +409,49 @@ export class AgentRunner {
       child.stdin.end(agent.getInput(task));
     });
   }
+}
+
+/**
+ * Puts back settings files that an agent changed, before anything can load them, and returns
+ * which. Agents are told that they can't, but a command could still get around that.
+ */
+function restoreProtectedFiles(
+  before: Map<string, Buffer>,
+  after: Map<string, Buffer>,
+  directories: string[],
+): string[] {
+  const restored: string[] = [];
+  for (const file of new Set([...before.keys(), ...after.keys()])) {
+    const root = directories.find((directory) => contains(directory, file));
+    const contents = before.get(file);
+    if (
+      root === undefined ||
+      !isProtected(path.relative(root, file)) ||
+      (contents !== undefined && after.get(file)?.equals(contents))
+    ) {
+      continue;
+    }
+    if (contents === undefined) {
+      rmSync(file, { force: true });
+      after.delete(file);
+    } else {
+      writeFileSync(file, contents);
+      after.set(file, contents);
+    }
+    restored.push(file);
+  }
+  return restored;
+}
+
+/** Returns files that are too large to keep a copy of that changed, which can't be undone. */
+function findLargeChanges(before: Snapshot, after: Snapshot): string[] {
+  return [...new Set([...before.large.keys(), ...after.large.keys()])].filter(
+    (file) => before.large.get(file) !== after.large.get(file),
+  );
+}
+
+function describeFiles(root: string, files: string[]): string {
+  return files.map((file) => path.relative(root, file)).join(", ");
 }
 
 /** Describes an agent that isn't on this computer, which could be installed to use it. */
