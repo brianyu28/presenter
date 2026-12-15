@@ -1,6 +1,6 @@
 import { builtinModules } from "module";
+import dts from "unplugin-dts/vite";
 import { defineConfig } from "vite";
-import dts from "vite-plugin-dts";
 
 export default defineConfig({
   build: {
@@ -23,5 +23,5 @@ export default defineConfig({
       external: [...builtinModules, "pptxgenjs", "skia-canvas", /^three(\/|$)/],
     },
   },
-  plugins: [dts({ entryRoot: "src", exclude: ["**/*.test.ts"] })],
+  plugins: [dts({ entryRoot: "src", include: ["src"], exclude: ["**/*.test.ts"] })],
 });
