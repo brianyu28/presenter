@@ -282,6 +282,11 @@ h3 {
   margin-top: 12px;
 }
 
+/* A list of components comes after a search or form, and is empty when there aren't any */
+.menu .component-list:not(:empty) {
+  margin-top: 12px;
+}
+
 .menu > p:first-child {
   margin: 2px 0 12px;
 }

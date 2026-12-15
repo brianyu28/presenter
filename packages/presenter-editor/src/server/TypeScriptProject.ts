@@ -18,7 +18,6 @@ export class TypeScriptProject {
   private project: Project | null = null;
   /** The settings and files from tsconfig.json, until something changes them */
   private config: ts.ParsedCommandLine | null = null;
-  private fileNames: string[] | null = null;
   /** Code that imports Presenter.js and its libraries, and what it was made from */
   private mainCode: { code: string; version: string } | null = null;
 
@@ -41,12 +40,13 @@ export class TypeScriptProject {
     const name = path.basename(file);
     if (name === "tsconfig.json" || name.startsWith("tsconfig.")) {
       this.config = null;
-      this.fileNames = null;
     } else if (change !== "change" && isCodeFile(file)) {
-      // Whether the file is part of the project depends on tsconfig.json, so that's checked again
-      const isKnown = this.fileNames?.some((other) => path.resolve(other) === path.resolve(file));
-      if (this.fileNames !== null && isKnown !== (change === "add")) {
-        this.fileNames = null;
+      // Whether the file is part of the project depends on tsconfig.json, which lists its files
+      const isKnown = this.config?.fileNames.some(
+        (other) => path.resolve(other) === path.resolve(file),
+      );
+      if (this.config !== null && isKnown !== (change === "add")) {
+        this.config = null;
       }
     }
   }
@@ -114,10 +114,6 @@ export class TypeScriptProject {
   private startService(): { ts: TypeScript; languageService: ts.LanguageService } {
     const { mainPath, root } = this;
     const ts = loadTypeScript(root);
-    const getFileNames = () => {
-      this.fileNames ??= this.getConfig(ts).fileNames;
-      return this.fileNames;
-    };
 
     const languageService = ts.createLanguageService({
       getCompilationSettings: () => ({
@@ -127,7 +123,7 @@ export class TypeScriptProject {
       }),
       getCurrentDirectory: () => root,
       getDefaultLibFileName: (settings) => ts.getDefaultLibFilePath(settings),
-      getScriptFileNames: () => [...getFileNames(), mainPath],
+      getScriptFileNames: () => [...this.getConfig(ts).fileNames, mainPath],
       getScriptVersion: (file) =>
         file === mainPath
           ? this.getMainCode().version

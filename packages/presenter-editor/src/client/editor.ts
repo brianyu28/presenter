@@ -189,9 +189,8 @@ export class Editor {
       // Something going wrong in showing it mustn't keep edits waiting
       edits.finishEdit(session);
     }
-    if (insertion.components.length === 0) {
-      void insertion.loadComponents();
-    }
+    // An edit could have added or changed a component
+    void insertion.loadComponents();
   }
 
   /** Stops using a presentation, since it's about to reload. */

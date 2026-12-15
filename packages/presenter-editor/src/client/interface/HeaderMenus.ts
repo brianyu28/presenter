@@ -53,8 +53,15 @@ export class HeaderMenus {
       },
       [input, createElement("button", { className: "primary" }, ["Add blank slide"])],
     );
-    const components = insertion.components.filter(({ kind }) => kind === "slide");
-    return [form, ...createComponentList(components, add)];
+    const list = createElement("div", { className: "component-list" });
+    const update = () => {
+      const components = insertion.components.filter(({ kind }) => kind === "slide");
+      list.replaceChildren(...createComponentList(components, add));
+    };
+    update();
+    // A file that no slide uses yet doesn't reload the presentation, so this checks for new ones
+    void insertion.loadComponents().then(update);
+    return [form, list];
   }
 
   createShapeMenu(close: () => void): Child[] {
@@ -91,13 +98,12 @@ export class HeaderMenus {
 
   createComponentMenu(close: () => void): Child[] {
     const { insertion } = this.editor;
-    const components = insertion.components.filter(
-      ({ kind, name }) => kind === "object" && !TOOLBAR_OBJECTS.includes(name.split(".").at(-1)!),
-    );
-    if (components.length === 0) {
-      return [this.createNoComponents(close)];
-    }
-    const list = createElement("div");
+    const getComponents = () =>
+      insertion.components.filter(
+        ({ kind, name }) => kind === "object" && !TOOLBAR_OBJECTS.includes(name.split(".").at(-1)!),
+      );
+    const empty = this.createNoComponents(close);
+    const list = createElement("div", { className: "component-list" });
     const search = createElement("input", {
       type: "search",
       placeholder: "Search",
@@ -112,6 +118,13 @@ export class HeaderMenus {
       },
     });
     const update = () => {
+      const components = getComponents();
+      const wasEmpty = search.hidden;
+      empty.hidden = components.length > 0;
+      search.hidden = components.length === 0;
+      if (wasEmpty && !search.hidden && search.isConnected) {
+        search.focus();
+      }
       const text = search.value.toLowerCase();
       const matches = components.filter(({ name }) => name.toLowerCase().includes(text));
       const add = (component: Component) => {
@@ -121,7 +134,9 @@ export class HeaderMenus {
       list.replaceChildren(...createComponentList(matches, add));
     };
     update();
-    return [search, list];
+    // A file that no slide uses yet doesn't reload the presentation, so this checks for new ones
+    void insertion.loadComponents().then(update);
+    return [empty, search, list];
   }
 
   createThemeMenu(): Child[] {
