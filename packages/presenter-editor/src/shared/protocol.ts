@@ -313,19 +313,22 @@ export interface HistoryState {
   readonly note?: string;
 }
 
-/** An AI coding agent that's installed on this computer, or that the editor runs itself. */
+/** An AI coding agent that people can install on their computer. */
 export interface AgentInfo {
   readonly id: string;
   readonly name: string;
   /**
-   * Where it keeps its settings and sign-in unless another directory is chosen, or null if the
-   * editor runs it, and so keeps those itself
+   * Where it keeps its settings and sign-in unless another directory is chosen, or null if it
+   * isn't installed
    */
   readonly defaultConfigDirectory: string | null;
   /** What it says about itself, or null if it doesn't */
   readonly details: AgentDetails | null;
-  /** Why it can't run commands, if it can't, since it only runs them where they're kept apart */
-  readonly commandsProblem: string | null;
+  /**
+   * Why commands can't be turned on or off, if they can't, like an agent whose sandbox isn't
+   * available, since commands only run where they're kept apart
+   */
+  readonly commandsNote: string | null;
   /** What it calls the accounts that people sign in to it with, if it has any */
   readonly accountName: string | null;
   /** The API key that it can use instead, if it can use one */

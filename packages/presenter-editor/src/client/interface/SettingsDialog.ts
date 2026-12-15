@@ -154,7 +154,7 @@ export class SettingsDialog {
         defaultConfigDirectory === null
           ? null
           : createRow("Profile folder", usesKey ? "" : (agent.problem ?? signedIn ?? ""), input),
-        agent.commandsProblem === null
+        agent.commandsNote === null
           ? createChoice(
               "Commands",
               "",
@@ -166,7 +166,7 @@ export class SettingsDialog {
               canRunCommands,
               (value) => change({ agents: { [agent.id]: { canRunCommands: value } } }),
             )
-          : createRow("Commands", "", createElement("span", {}, [agent.commandsProblem])),
+          : createRow("Commands", "", createElement("span", {}, [agent.commandsNote])),
         // These are about asking for changes, whichever agent does it
         createElement("h3", {}, ["Conversations"]),
         createChoice(

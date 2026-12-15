@@ -181,10 +181,7 @@ export function editorPlugin(root: string): Plugin {
       return null;
     },
     deleteConversation: ({ id }) => {
-      const deleted = conversationStore.delete(id);
-      if (deleted?.reference) {
-        agentRunner.forget(deleted.agent, deleted.reference.id);
-      }
+      conversationStore.delete(id);
       return null;
     },
   };

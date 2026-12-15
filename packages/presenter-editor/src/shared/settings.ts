@@ -128,7 +128,8 @@ export function parseSettings(value: unknown): SavedSettings {
     ...(typeof layout.panelWidth === "number" && { panelWidth: layout.panelWidth }),
     ...(typeof layout.showComposer === "boolean" && { showComposer: layout.showComposer }),
     ...(typeof timelineHeight === "number" && { timelineHeight }),
-    ...(typeof agent === "string" && { agent }),
+    // Codex replaced the agent that the editor ran itself with an OpenAI API key
+    ...(typeof agent === "string" && { agent: agent === "openai" ? "codex" : agent }),
     agents: Object.fromEntries(
       Object.entries(toRecord(agents)).map(([id, value]) => [id, parseAgentSettings(value)]),
     ),

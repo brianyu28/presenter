@@ -1,3 +1,4 @@
+import { readdirSync } from "fs";
 import path from "path";
 
 import { PROJECT_SETTINGS_FILE } from "../SettingsStore";
@@ -42,4 +43,43 @@ function toExpression(pattern: string): RegExp {
   return pattern.includes("/") && !pattern.endsWith("/**")
     ? new RegExp(`^${glob}$`, "i")
     : new RegExp(`(^|/)${glob}$`, "i");
+}
+
+/** Makes a pattern where a name without a slash matches anywhere into one that says so. */
+export function getAnywherePattern(pattern: string): string {
+  return pattern.includes("/") && !pattern.endsWith("/**") ? pattern : `**/${pattern}`;
+}
+
+/** Returns the directory that a pattern like `node_modules/**` protects everything in, if it does. */
+export function getProtectedDirectory(pattern: string): string | null {
+  const directory = /^([^*?[\]]+)\/\*\*$/.exec(pattern)?.[1];
+  return directory ?? null;
+}
+
+/**
+ * Lists a directory and the ones inside it, up to a limit, leaving out protected ones like
+ * `node_modules`, along with links, which could lead anywhere.
+ */
+export function listDirectories(root: string, patterns = PROTECTED_FILES, limit = 500): string[] {
+  const directories = [root];
+  for (let index = 0; index < directories.length && directories.length < limit; index++) {
+    const directory = directories[index]!;
+    let entries;
+    try {
+      entries = readdirSync(directory, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    for (const entry of entries) {
+      const child = path.join(directory, entry.name);
+      // Everything in a protected directory is protected, which a file in it shows
+      if (
+        entry.isDirectory() &&
+        !isProtected(path.join(path.relative(root, child), "file"), patterns)
+      ) {
+        directories.push(child);
+      }
+    }
+  }
+  return directories.slice(0, limit);
 }

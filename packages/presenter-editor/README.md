@@ -29,12 +29,12 @@ Edits change as little else as possible. Code from a library outside of your pre
 
 ## Asking for Changes
 
-Choose an agent (Claude or OpenAI) in the settings, and then describe a change you'd like to make to a slide.
+Choose an agent (Claude Code or Codex) in the settings, and then describe a change you'd like to make to a slide. Either one signs in with its own account, like a Claude account or a ChatGPT account, or with an Anthropic or OpenAI API key.
 The agent is told which slide, build, and object you're looking at, and each request can be undone as one step.
 
 Either agent can look at the slides as the editor draws them, so presentations don't need `skia-canvas`. Only one conversation runs at a time.
 
-API keys are kept in your system's keychain or keyring. Conversations are saved in `~/.local/state/presenter-editor`.
+API keys are kept in your system's keychain or keyring, and Codex only keeps one in memory while it runs, so it doesn't replace how you signed in to it. Conversations are saved in `~/.local/state/presenter-editor`.
 
 ## Settings
 
@@ -57,4 +57,4 @@ The editor is a Vite plugin and a page that talk through the API in `src/shared/
 - **Editing:** the page, in `src/client`, decides which of those places to change (`edits/planEdit`) and asks the server to make the change. `SourceEditor` rewrites the code, checks that it still parses, formats it with the presentation's Prettier, and writes all of a change's files or none. Once the presentation reloads, the page checks that the object changed as expected, and undoes the edit if it didn't.
 - **One edit at a time:** every change to the code goes through `EditQueue`, since each one reloads the presentation. `EditHistory` keeps undo and redo.
 - **Components:** `ComponentCatalog` finds components and their options from their types, with the presentation's own TypeScript.
-- **Agents:** `AgentRunner` runs Claude Code as a command, or the OpenAI agent itself with the tools in `fileTools`, and compares files from before and after each run so that it can be undone. Agents see slides through a tool that the page draws (`SlidePictures`), which Claude Code reaches through the editor's MCP server.
+- **Agents:** `AgentRunner` runs Claude Code or Codex as a command, and talks to it in lines of JSON: Claude Code's stream JSON, or Codex's app server. Each agent says how to sandbox it, and the runner compares files from before and after each run so that it can be undone. Agents see slides through a tool that the page draws (`SlidePictures`), which they reach through the editor's MCP server.
