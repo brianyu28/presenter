@@ -11,7 +11,13 @@ interface VimProps {
   readonly onModeChange: (mode: VimModeName, pending: string) => void;
   /** Called after the cursor moves, to scroll to it */
   readonly onMove: () => void;
+  /** Called to scroll so that the line with a position is at the middle, top, or bottom */
+  readonly onScrollTo: (position: number, place: ScrollPlace) => void;
+  /** Returns the first and last lines that can be seen whole, counting from 1 */
+  readonly getVisibleLines: () => { first: number; last: number };
 }
+
+export type ScrollPlace = "center" | "top" | "bottom";
 
 interface TextState {
   readonly text: string;
@@ -32,6 +38,8 @@ interface Target {
 type Parse = "pending" | "done";
 
 const INDENT = "  ";
+/** The second key of zz, zt, and zb, and where each puts the cursor's line */
+const SCROLL_PLACES: Record<string, ScrollPlace> = { z: "center", t: "top", b: "bottom" };
 const OPERATORS = "dcy<>";
 
 export class Vim {
@@ -61,6 +69,8 @@ export class Vim {
   private isReplaying = false;
   /** The selection that this set, to tell when a click has moved it */
   private shown: [number, number] = [-1, -1];
+  /** Where to scroll a line to, like the cursor's for zz, once the cursor has been shown */
+  private scrollRequest: { position: number; place: ScrollPlace } | null = null;
 
   constructor(
     private readonly input: HTMLTextAreaElement,
@@ -120,6 +130,10 @@ export class Vim {
       this.keys = [];
     }
     this.show();
+    if (this.scrollRequest !== null) {
+      this.props.onScrollTo(this.scrollRequest.position, this.scrollRequest.place);
+      this.scrollRequest = null;
+    }
     this.props.onModeChange(this.mode, this.keys.join(""));
     return true;
   }
@@ -232,6 +246,13 @@ export class Vim {
     }
     const key = keys[index++]!;
     const rest = keys.slice(index);
+    if (key === "z") {
+      return this.scroll(rest, count);
+    }
+    if (key === "<C-f>" || key === "<C-b>") {
+      this.scrollPages(key === "<C-f>" ? 1 : -1, count ?? 1);
+      return "done";
+    }
     const isVisual = this.mode === "visual" || this.mode === "visualLine";
     return isVisual
       ? this.runVisual(key, rest, count ?? 1)
@@ -363,6 +384,49 @@ export class Vim {
       this.moveTo(key, target);
     }
     return "done";
+  }
+
+  /** Scrolls the cursor's line, or the line that a count goes to, to the middle, top, or bottom. */
+  private scroll(rest: string[], count: number | null): Parse {
+    if (rest.length === 0) {
+      return "pending";
+    }
+    const place = SCROLL_PLACES[rest[0]!];
+    if (place === undefined) {
+      return "done";
+    }
+    if (count !== null) {
+      // The cursor goes to that line, staying in the same column
+      const text = this.input.value;
+      const column = this.head - getLineStart(text, this.head);
+      const lineStart = getLineOffset(text, Math.min(count, getLineCount(text)));
+      const position = Math.min(lineStart + column, getLineEnd(text, lineStart));
+      this.head = this.mode === "normal" ? this.clamp(position) : position;
+    }
+    this.scrollRequest = { position: this.head, place };
+    return "done";
+  }
+
+  /**
+   * Scrolls forward or back by pages, for Ctrl-F and Ctrl-B. Like Vim, a page keeps two lines of the
+   * one before in sight, and the cursor moves only if it would be out of sight, keeping its column.
+   */
+  private scrollPages(direction: 1 | -1, pages: number): void {
+    const text = this.input.value;
+    const lineCount = getLineCount(text);
+    const { first, last } = this.props.getVisibleLines();
+    const page = Math.max(last - first - 1, 1);
+    const top = Math.min(Math.max(first + direction * page * pages, 1), lineCount);
+    const bottom = Math.min(top + last - first, lineCount);
+    const line = getLineNumber(text, this.head);
+    if (line < top || line > bottom) {
+      const lineStart = getLineStart(text, this.head);
+      this.column ??= this.head - lineStart;
+      const targetStart = getLineOffset(text, line < top ? top : bottom);
+      const targetEnd = getLineEnd(text, targetStart);
+      this.head = Math.min(targetStart + this.column, Math.max(targetStart, targetEnd - 1));
+    }
+    this.scrollRequest = { position: getLineOffset(text, top), place: "top" };
   }
 
   private runOperator(operator: string, rest: string[], times: number, keys: string[]): Parse {
@@ -921,6 +985,16 @@ function getLineEnd(text: string, position: number): number {
 }
 
 /** Counts lines as Vim does, where a line break at the end finishes the last line. */
+/** Returns which line a position is on, counting from 1. */
+function getLineNumber(text: string, position: number): number {
+  let line = 1;
+  for (let index = text.indexOf("\n"); index !== -1 && index < position;) {
+    line++;
+    index = text.indexOf("\n", index + 1);
+  }
+  return line;
+}
+
 function getLineCount(text: string): number {
   const count = text.split("\n").length;
   return text.endsWith("\n") ? count - 1 : count;

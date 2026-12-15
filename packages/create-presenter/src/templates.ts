@@ -16,7 +16,8 @@ const FILENAMES: Record<string, string> = {
 
 /** Adds files from a template, replacing each `{{ name }}` with the matching parameter. */
 export function writeTemplate(
-  templateName: "lib" | "lib-built" | "lib-source" | "presentation" | "prettier",
+  templateName:
+    "lib" | "lib-built" | "lib-source" | "presentation" | "presentation-starter" | "prettier",
   projectDirectory: string,
   params: Record<string, string> = {},
 ): void {

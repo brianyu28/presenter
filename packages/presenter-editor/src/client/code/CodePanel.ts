@@ -1,7 +1,7 @@
 import { CodeFile, CodeSaveResult, Range } from "../../shared/protocol";
 import { createElement } from "../interface/dom";
 import { createIcon } from "../interface/icons";
-import { Vim, VimModeName } from "./vim";
+import { ScrollPlace, Vim, VimModeName } from "./vim";
 
 interface CodePanelProps {
   readonly onRead: (file: string) => Promise<CodeFile>;
@@ -110,6 +110,8 @@ export class CodePanel {
       ? new Vim(this.input, {
           onModeChange: (mode, pending) => this.showVimMode(mode, pending),
           onMove: () => this.revealSelection(),
+          onScrollTo: (position, place) => this.scrollLineTo(position, place),
+          getVisibleLines: () => this.getVisibleLines(),
         })
       : null;
     this.vimMode.hidden = !isOn;
@@ -160,6 +162,35 @@ export class CodePanel {
       input.scrollLeft = right + margin - input.clientWidth;
     }
     this.syncScroll();
+  }
+
+  /** Scrolls so that a position's line is at the middle, top, or bottom, like Vim's zz, zt, and zb. */
+  private scrollLineTo(position: number, place: ScrollPlace): void {
+    const { input } = this;
+    const lineHeight = this.getLineHeight();
+    const padding = this.getPadding();
+    const top = (getLineAt(input.value, position) - 1) * lineHeight + padding;
+    const scrollTops: Record<ScrollPlace, number> = {
+      center: top + lineHeight / 2 - input.clientHeight / 2,
+      top: top - padding,
+      bottom: top + lineHeight + padding - input.clientHeight,
+    };
+    input.scrollTop = Math.max(0, scrollTops[place]);
+    this.syncScroll();
+  }
+
+  /** Returns the first and last lines that can be seen whole, counting from 1. */
+  private getVisibleLines(): { first: number; last: number } {
+    const { clientHeight, scrollTop, value } = this.input;
+    const lineHeight = this.getLineHeight();
+    const padding = this.getPadding();
+    const lineCount = value.split("\n").length;
+    const first = Math.min(
+      Math.max(Math.ceil((scrollTop - padding) / lineHeight) + 1, 1),
+      lineCount,
+    );
+    const last = Math.floor((scrollTop + clientHeight - padding) / lineHeight);
+    return { first, last: Math.min(Math.max(last, first), lineCount) };
   }
 
   /** Measures the code's font, which has the same width for every character. */

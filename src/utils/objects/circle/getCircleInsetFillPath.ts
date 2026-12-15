@@ -1,5 +1,6 @@
 import { Circle } from "../../../objects/Circle";
 import { UnifiedPath2D } from "../../../renderer/browser-canvas/types/UnifiedPath2D";
+import { getCircleCenter } from "./getCircleCenter";
 
 /**
  * Returns a circle path that is smaller than the original by half the stroke width.
@@ -17,6 +18,7 @@ export function getCircleInsetFillPath(
 
   const path = createPath();
   const startAngle = -Math.PI / 2;
-  path.path.arc(circle.x, circle.y, insetRadius, startAngle, startAngle + 2 * Math.PI);
+  const { x, y } = getCircleCenter(circle);
+  path.path.arc(x, y, insetRadius, startAngle, startAngle + 2 * Math.PI);
   return path;
 }
