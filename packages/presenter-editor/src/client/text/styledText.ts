@@ -8,7 +8,7 @@ export type TextStyle = Required<Omit<TextUnit, "text">>;
 export type StyleChanges = Partial<TextStyle>;
 
 /** Some text that all has the same style. */
-export interface StyledRun {
+interface StyledRun {
   readonly text: string;
   readonly style: StyleChanges;
 }
@@ -195,7 +195,7 @@ export function getSharedStyles(text: StyledText, baseStyle: StyleChanges = {}):
   );
 }
 
-export function hasStyle({ style }: StyledRun): boolean {
+function hasStyle({ style }: StyledRun): boolean {
   return Object.keys(style).length > 0;
 }
 

@@ -10,7 +10,7 @@ interface CodePanelProps {
 }
 
 /** What to show, and the part of it to point out */
-export interface CodePlace extends Range {
+interface CodePlace extends Range {
   readonly file: string;
 }
 

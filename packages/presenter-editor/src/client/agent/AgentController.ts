@@ -4,6 +4,7 @@ import { api } from "../api";
 import type { Editor } from "../editor";
 import { createElement } from "../interface/dom";
 import { getSlideSummary, SlideSummary } from "../session/slideChanges";
+import { drawSlide } from "../session/slideImages";
 import { Composer, getChoices } from "./Composer";
 import {
   Conversation,
@@ -11,11 +12,13 @@ import {
   forgetOldChanges,
   getSavedConversation,
   getTitle,
-  Turn,
 } from "./Conversations";
+import { Turn } from "./Turn";
 import { describeView, summarizeView } from "./describeView";
 import { getSlideImage, getThumbnail } from "./pictures";
 
+/** How wide pictures of slides that agents ask for are, in pixels */
+const AGENT_PICTURE_WIDTH = 1280;
 type AgentResult = Extract<AgentEvent, { type: "finish" }>;
 type AgentContext = Pick<AgentRequest, "attachments" | "image" | "view">;
 
@@ -88,7 +91,7 @@ export class AgentController {
   private setRunning(isAgentRunning: boolean): void {
     this.isRunning = isAgentRunning;
     // Moving between slides and builds still works
-    this.editor.panel.element.inert = isAgentRunning;
+    this.editor.propertiesPanel.setLocked(isAgentRunning);
     this.editor.overlay.element.inert = isAgentRunning;
     document.body.classList.toggle("agent-running", isAgentRunning);
     this.updateComposer();
@@ -165,10 +168,11 @@ export class AgentController {
     }
     const isWorking = this.conversations.all.some(({ isRunning }) => isRunning);
     const hasUnread = this.conversations.all.some(({ isUnread }) => isUnread);
-    this.editor.sidePanel.tabButtons.prompts.classList.toggle("unread", isWorking || hasUnread);
-    // Conversations from before can still be read
-    this.editor.sidePanel.tabButtons.prompts.hidden =
-      this.current === undefined && this.conversations.all.length === 0;
+    this.editor.sidePanel.showPromptsState({
+      isUnread: isWorking || hasUnread,
+      // Conversations from before can still be read
+      isShown: this.current !== undefined || this.conversations.all.length > 0,
+    });
 
     const area =
       this.editor.pointing.area === null
@@ -183,6 +187,8 @@ export class AgentController {
           sendKey: this.editor.settings.current.sendKey,
           isReply,
           isRunning: this.isRunning,
+          // Replying to another conversation can't stop the one that's running
+          canStop: !isReply || reply?.isRunning === true,
           area,
           isPointing: this.editor.pointing.isActive && this.pointingComposer === composer,
         });
@@ -252,7 +258,7 @@ export class AgentController {
     const turn = this.conversations.createTurn(conversation, prompt, place);
     const beforeSlide = this.editor.position.slideIndex;
     turn.beforeImage = getThumbnail(this.editor.session, beforeSlide);
-    turn.setStatus("Starting…");
+    turn.startStep("Starting");
     this.clearUndoableTurn();
     conversation.turns.at(-1)?.removeActions();
     conversation.isRunning = true;
@@ -261,12 +267,7 @@ export class AgentController {
     if (this.conversations.current !== conversation) {
       this.conversations.open(conversation);
     }
-    const wasStarted = !this.replyComposer.isFocused;
     this.editor.sidePanel.showTab("prompts", true);
-    // Typing can go on where it was, since a new conversation can be started while this one works
-    if (!wasStarted) {
-      this.replyComposer.focus();
-    }
 
     const { effort, modelId: model } = getChoices(
       agent,
@@ -292,7 +293,9 @@ export class AgentController {
           } else if (event.type === "text") {
             turn.addText(event.text);
           } else if (event.type === "activity") {
-            turn.setStatus(`${event.text}…`);
+            turn.startStep(event.text, event.detail ?? null);
+          } else if (event.type === "picture") {
+            void this.drawForAgent(event);
           } else {
             result = event;
           }
@@ -302,6 +305,43 @@ export class AgentController {
       failure = error instanceof Error ? error.message : String(error);
     }
     await this.finishAgent(conversation, turn, before, result, failure, beforeSlide);
+  }
+
+  /** Draws a slide that the agent asked to see, once the files that it saved have loaded. */
+  private async drawForAgent({
+    build,
+    changedAt,
+    id,
+    slide,
+  }: Extract<AgentEvent, { type: "picture" }>): Promise<void> {
+    const { frame } = this.editor;
+    let image: string | null = null;
+    let error: string | null = null;
+    try {
+      if (frame.session === null || frame.loadStartedAt < changedAt) {
+        await frame.waitForReload();
+      }
+      const { session } = frame;
+      const problem =
+        frame.getBuildError() ??
+        (session === null ? (frame.loadError ?? "it didn’t say why") : null);
+      const slides = session?.presentation.slides ?? [];
+      const buildCount = slides[slide - 1]?.animations.length ?? 0;
+      if (problem !== null || session === null) {
+        error = `The presentation doesn’t load: ${problem}`;
+      } else if (slide < 1 || slide > slides.length) {
+        error = `There are ${slides.length} slides, numbered from 1.`;
+      } else if (build !== null && (build < 0 || build > buildCount)) {
+        error = `Slide ${slide} has builds from 0, before any of them, to ${buildCount}.`;
+      } else {
+        const canvas = createElement("canvas");
+        drawSlide(session, slide - 1, canvas, AGENT_PICTURE_WIDTH, build ?? buildCount);
+        image = canvas.toDataURL("image/png").replace(/^data:image\/png;base64,/, "");
+      }
+    } catch (drawError) {
+      error = `The slide couldn’t be drawn: ${drawError instanceof Error ? drawError.message : String(drawError)}`;
+    }
+    await api.submitPicture({ id, image, error }).catch(console.warn);
   }
 
   private async finishAgent(
@@ -319,7 +359,7 @@ export class AgentController {
     this.setRunning(false);
     this.conversations.update();
     if (result !== null) {
-      this.editor.edits.showHistory({ ...result.history, didChange: false });
+      this.editor.history.show({ ...result.history, didChange: false });
     }
     if (files.length > 0) {
       this.onFilesChange(conversation);
@@ -335,7 +375,12 @@ export class AgentController {
       const fixButton = createElement(
         "button",
         {
-          onclick: () =>
+          onclick: () => {
+            // Only one agent changes the code at a time
+            if (this.isLocked()) {
+              return;
+            }
+            fixButton.disabled = true;
             void this.sendToAgent(
               conversation,
               `The presentation doesn’t load now: ${reason}`,
@@ -351,7 +396,8 @@ export class AgentController {
                 image: null,
                 attachments: [],
               },
-            ),
+            );
+          },
         },
         ["Ask to fix it"],
       );
@@ -386,17 +432,15 @@ export class AgentController {
   /** Puts back the files that a turn changed, as long as they haven't changed since. */
   private undoTurn(conversation: Conversation, turn: Turn): Promise<void> {
     return this.editor.edits.run(async () => {
-      const { edits, frame, messages } = this.editor;
       if (turn.isUndone || this.isLocked() || turn.changes.length === 0) {
         return;
       }
-      const history = await api.revertChanges({ changes: turn.changes });
-      edits.showHistory(history);
-      if (!history.didChange) {
+      const result = await this.editor.edits.save(async () => ({
+        history: await api.revertChanges({ changes: turn.changes }),
+      }));
+      if (result === null || !result.history.didChange) {
         return;
       }
-      frame.expectReload();
-      messages.hideNote();
       turn.isUndone = true;
       this.conversations.change(conversation, () => {
         turn.showChanges();

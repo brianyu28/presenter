@@ -64,13 +64,32 @@ export function getMovement(object: Record<string, unknown>): Record<string, Get
 
 /**
  * Returns the properties that change when an object is dragged by a handle, starting with its size.
- * The opposite side or corner of the object stays where it is.
+ * The opposite side or corner of the object stays where it is, or its center if it's centered.
  */
 export function getResize(
   slideObject: SlideObject,
   handle: Handle,
   /** The size that the object appears to be, in its own coordinates */
   size: { readonly width: number; readonly height: number },
+  isCentered = false,
+): Record<string, GetValue> {
+  const getters = getEdgeResize(slideObject, handle, size, isCentered);
+  // Growing on both sides takes twice as much as the pointer moves
+  return isCentered && handle !== "start" && handle !== "end"
+    ? Object.fromEntries(
+        Object.entries(getters).map(([key, getValue]): [string, GetValue] => [
+          key,
+          (x, y, isProportional) => getValue(x * 2, y * 2, isProportional),
+        ]),
+      )
+    : getters;
+}
+
+function getEdgeResize(
+  slideObject: SlideObject,
+  handle: Handle,
+  size: { readonly width: number; readonly height: number },
+  isCentered: boolean,
 ): Record<string, GetValue> {
   const object = slideObject as ResizableObject;
   if (handle === "start" || handle === "end") {
@@ -98,11 +117,13 @@ export function getResize(
     return {
       x: (...args) => {
         const { width } = getGrowth(...args);
-        return Math.round(values.x + width * (directionX === -1 ? anchorX - 1 : anchorX));
+        const fixed = isCentered ? 0.5 : directionX === -1 ? 1 : 0;
+        return Math.round(values.x + width * (anchorX - fixed));
       },
       y: (...args) => {
         const { height } = getGrowth(...args);
-        return Math.round(values.y + height * (directionY === -1 ? anchorY - 1 : anchorY));
+        const fixed = isCentered ? 0.5 : directionY === -1 ? 1 : 0;
+        return Math.round(values.y + height * (anchorY - fixed));
       },
     };
   };

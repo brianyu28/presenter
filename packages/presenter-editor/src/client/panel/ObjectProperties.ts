@@ -6,6 +6,7 @@ import { createElement } from "../interface/dom";
 import { createField, groupProperties, makeScrubbable } from "./inspector";
 import { createCodeHint } from "./panelParts";
 import { createPropertyInput } from "./propertyInput";
+import { isPlainCode } from "../edits/valueCode";
 
 /** Properties that aren't about how an object looks. */
 const HIDDEN_KEYS = new Set(["objectType", "description"]);
@@ -71,15 +72,16 @@ export class ObjectProperties {
   }
 
   private createField(object: SlideObject, key: string, value: unknown): HTMLElement {
-    const { preview, properties, source, styles } = this.editor;
+    const { preview, propertyEdits, source, styles } = this.editor;
     const { holder, isNew } = source.getTarget(object, key);
     const { choice, site, text } = source.getSource(object, key);
-    const isLocked = choice === null;
+    // Text can only change where the code already has it, rather than as a new option
+    const isLocked = key === "text" ? !source.canChangeText(object) : choice === null;
     const input =
       createPropertyInput(
         key,
         value,
-        (newValue) => properties.change({ [key]: newValue }),
+        (newValue) => propertyEdits.change({ [key]: newValue }),
         () => styles.getColors(),
       ) ?? createElement("span", { className: "complex" }, ["Edit in code"]);
     input.setAttribute("aria-label", key);
@@ -110,21 +112,12 @@ export class ObjectProperties {
             preview.show({ object: main.object, values: { [key]: newValue } });
           }
         },
-        (newValue) => properties.change({ [key]: newValue }),
+        (newValue) => propertyEdits.change({ [key]: newValue }),
         () => preview.clear(),
       );
     }
     return field;
   }
-}
-
-/** Whether code is only a value, so there's nothing about it that the value doesn't show. */
-function isPlainCode(code: string): boolean {
-  return (
-    (/^["'\d\-[]/.test(code) && !code.includes("(")) ||
-    /^[A-Z]\w*\.[A-Z_]+$/.test(code) ||
-    /^(true|false|null|Color\([^()]*\)|\{[^(){}]*\})$/.test(code)
-  );
 }
 
 /** Whether a value can be shown in the panel, as opposed to something like a list of objects. */

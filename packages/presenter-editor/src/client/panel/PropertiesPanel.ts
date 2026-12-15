@@ -1,7 +1,6 @@
 import type { SlideObject } from "presenter";
 
 import type { ComponentCall, ComponentOption } from "../../shared/protocol";
-import { api } from "../api";
 import type { Editor } from "../editor";
 import { createElement } from "../interface/dom";
 import type { FoundItem } from "../session/lists";
@@ -108,15 +107,12 @@ export class PropertiesPanel {
     }
   }
 
-  // Going to parts of the panel
-
-  /** Goes to the selected object's text, to change it. */
-  focusText(): void {
-    this.editor.sidePanel.showTab("properties", true);
-    const input = this.element.querySelector<HTMLTextAreaElement>("textarea:not(:disabled)");
-    input?.focus();
-    input?.select();
+  /** Keeps the panel from being used, like while an agent is changing the code. */
+  setLocked(isLocked: boolean): void {
+    this.element.inert = isLocked;
   }
+
+  // Going to parts of the panel
 
   /** Goes to the selected object's name, to change it. */
   async focusName(): Promise<void> {
@@ -161,7 +157,7 @@ export class PropertiesPanel {
   // Contents
 
   private async createSlideContents(): Promise<HTMLElement[]> {
-    const { animationControls, position, slides, source } = this.editor;
+    const { animationControls, position, slideEdits, source } = this.editor;
     const slide = this.editor.slide!;
     const { presentation } = this.editor.session!;
     const slideCalls = await source.loadSlideCalls(slide);
@@ -169,7 +165,7 @@ export class PropertiesPanel {
     const presentationCalls = await source.loadComponentCalls(
       (await source.loadSlideCalls(presentation)).slice(0, 1),
     );
-    const canChange = slides.canChange(position.slideIndex);
+    const canChange = slideEdits.canChange(position.slideIndex);
 
     const getOrder = (call: ComponentCall, hasHeading: boolean) => (option: ComponentOption) => {
       // A slide's title comes before its notes, whatever order the slide's options are in
@@ -190,13 +186,13 @@ export class PropertiesPanel {
         {
           icon: "copy",
           title: "Duplicate this slide (⌘D)",
-          onClick: () => void slides.duplicate(),
+          onClick: () => void slideEdits.duplicate(),
           isEnabled: canChange,
         },
         {
           icon: "trash",
           title: "Remove this slide",
-          onClick: () => void slides.remove(),
+          onClick: () => void slideEdits.remove(),
           isEnabled: canChange,
         },
       ]),
@@ -254,7 +250,7 @@ export class PropertiesPanel {
 
   /** Shows what can be done with several objects at once. */
   private createMultipleContents(): HTMLElement[] {
-    const { objects, properties, selection } = this.editor;
+    const { objectEdits, propertyEdits, selection } = this.editor;
     const { length } = selection.getAll();
     const createRow = (...groups: IconAction[][]) =>
       createElement(
@@ -268,21 +264,21 @@ export class PropertiesPanel {
           .slice(1),
       );
     const align = (
-      edge: Parameters<typeof properties.align>[0],
+      edge: Parameters<typeof propertyEdits.align>[0],
       icon: IconAction["icon"],
       title: string,
-    ): IconAction => ({ icon, title, onClick: () => void properties.align(edge) });
+    ): IconAction => ({ icon, title, onClick: () => void propertyEdits.align(edge) });
     const distribute = (axis: "x" | "y", icon: IconAction["icon"], title: string): IconAction => ({
       icon,
       title,
-      onClick: () => void properties.distribute(axis),
+      onClick: () => void propertyEdits.distribute(axis),
       isEnabled: length > 2,
     });
     return [
       createTitle(`${length} objects`, [
-        { icon: "group", title: "Group (⌘G)", onClick: () => void objects.group() },
-        { icon: "copy", title: "Duplicate (⌘D)", onClick: () => void objects.duplicate() },
-        { icon: "trash", title: "Remove (Delete)", onClick: () => void objects.remove() },
+        { icon: "group", title: "Group (⌘G)", onClick: () => void objectEdits.group() },
+        { icon: "copy", title: "Duplicate (⌘D)", onClick: () => void objectEdits.duplicate() },
+        { icon: "trash", title: "Remove (Delete)", onClick: () => void objectEdits.remove() },
       ]),
       createElement("p", { className: "hint-text" }, [
         "Drag any of them to move them all. Shift-click to add or remove objects.",
@@ -326,32 +322,32 @@ export class PropertiesPanel {
   }
 
   private getObjectActions({ object }: SelectedObject, found: FoundItem | null): IconAction[] {
-    const { objects } = this.editor;
+    const { objectEdits } = this.editor;
     const ungroup: IconAction = {
       icon: "ungroup",
       title: "Ungroup (⇧⌘G)",
-      onClick: () => void objects.ungroup(),
+      onClick: () => void objectEdits.ungroup(),
       isEnabled: found?.count === 1,
     };
     return [
       {
         icon: "copy",
         title: "Duplicate (⌘D)",
-        onClick: () => void objects.duplicate(),
+        onClick: () => void objectEdits.duplicate(),
         isEnabled: found?.count === 1,
       },
       ...(object.objectType === "Group" ? [ungroup] : []),
       {
         icon: "forward",
         title: "Bring forward, in front of the next object",
-        onClick: () => void objects.reorder(1),
-        isEnabled: objects.canReorder(1),
+        onClick: () => void objectEdits.reorder(1),
+        isEnabled: objectEdits.canReorder(1),
       },
       {
         icon: "backward",
         title: "Send backward, behind the previous object",
-        onClick: () => void objects.reorder(-1),
-        isEnabled: objects.canReorder(-1),
+        onClick: () => void objectEdits.reorder(-1),
+        isEnabled: objectEdits.canReorder(-1),
       },
       {
         icon: "trash",
@@ -359,7 +355,7 @@ export class PropertiesPanel {
           found !== null && found.count > 1
             ? `Remove all ${found.count} (Delete)`
             : "Remove (Delete)",
-        onClick: () => void objects.remove(),
+        onClick: () => void objectEdits.remove(),
         isEnabled: found !== null,
       },
     ];
@@ -371,7 +367,7 @@ export class PropertiesPanel {
     if (found === null || found.count > 1 || found.listCount > 1) {
       return field;
     }
-    const { name } = await api.getItemName(found.item).catch(() => ({ name: null }));
+    const name = await this.editor.source.getItemName(found.item).catch(() => null);
     if (name === null) {
       return field;
     }
@@ -381,7 +377,7 @@ export class PropertiesPanel {
       autocomplete: "off",
       ariaLabel: "Name",
       title: "The name of this object’s variable, which changes everywhere in its file",
-      onchange: () => void this.editor.objects.rename(input.value.trim()),
+      onchange: () => void this.editor.objectEdits.rename(input.value.trim()),
       onkeydown: (event) => {
         if (event.key === "Enter") {
           input.blur();

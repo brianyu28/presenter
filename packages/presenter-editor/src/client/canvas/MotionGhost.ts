@@ -1,5 +1,6 @@
 import type { Editor } from "../editor";
 import { createElement } from "../interface/dom";
+import { getPathKey } from "../session/objects";
 import type { Session } from "../session/PresentationFrame";
 import type { Bounds } from "./hitTesting";
 
@@ -50,14 +51,12 @@ export class MotionGhost {
       return null;
     }
     const { object, path } = selection.main;
-    const key = `${slideIndex}:${buildIndex}:${path.childIndices.join()}`;
+    const key = `${buildIndex}:${getPathKey(path)}`;
     if (this.start?.session !== session || this.start.key !== key) {
       // The slide is drawn as it is before the build, then back again before it's on the screen
       session.renderer.renderSlide(slideIndex, buildIndex - 1);
-      session.hitTester.reset();
-      const bounds = session.hitTester.getBounds(object);
+      const bounds = session.hitTester.measureNow(object);
       session.renderer.renderSlide(slideIndex, buildIndex);
-      session.hitTester.reset();
       this.start = { session, key, bounds };
     }
     return this.start.bounds;

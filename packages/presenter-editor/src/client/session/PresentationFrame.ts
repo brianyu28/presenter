@@ -36,6 +36,8 @@ export class PresentationFrame implements RuntimeHost {
   session: Session | null = null;
   /** Why the presentation didn't load, if that's known */
   loadError: string | null = null;
+  /** When the page in the frame started loading, which has the code from then */
+  loadStartedAt = 0;
   private snapshotTimeout = 0;
   /** A reload that should happen because of a change, which the session is from before */
   private expectedReload: Promise<boolean> | null = null;
@@ -75,6 +77,7 @@ export class PresentationFrame implements RuntimeHost {
   }
 
   onLoad(_runtime: Runtime, window: Window): void {
+    this.loadStartedAt = Date.now();
     this.session = null;
     this.loadError = null;
     // Only errors that stop the presentation from starting need explaining
@@ -125,8 +128,12 @@ export class PresentationFrame implements RuntimeHost {
       queueMicrotask(() => {
         if (this.session === session) {
           window.clearTimeout(this.snapshotTimeout);
-          this.editor.onReady(session);
-          this.hideSnapshot(session);
+          try {
+            this.editor.onReady(session);
+          } finally {
+            // Whatever went wrong, the presentation should still show, and edits should go on
+            this.hideSnapshot(session);
+          }
         }
       });
     } else if (!this.snapshot.hidden) {

@@ -71,3 +71,11 @@ export function areEqual(a: unknown, b: unknown, tolerance = 1e-6): boolean {
     )
   );
 }
+
+/** Properties that hide an object, or part of it, when they're zero, so animations can show it. */
+export const VISIBILITY_KEYS = ["opacity", "drawn", "length"];
+
+/** Whether a property is a fraction that's always between 0 and 1, like opacity. */
+export function isUnitFraction(key: string): boolean {
+  return /^(opacity|drawn)/.test(key);
+}

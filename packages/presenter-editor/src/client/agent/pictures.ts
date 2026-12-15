@@ -1,4 +1,5 @@
 import type { Bounds } from "../canvas/hitTesting";
+import { drawSlide } from "../session/slideImages";
 import { createElement } from "../interface/dom";
 import type { Session } from "../session/PresentationFrame";
 
@@ -41,20 +42,9 @@ export function getThumbnail(session: Session | null, slideIndex: number): strin
   if (!session || !canvas) {
     return null;
   }
-  const { presentation, renderer } = session;
-  const { size, slides } = presentation;
-  const buildIndex = slides[slideIndex]?.animations.length ?? 0;
-  const resolution = THUMBNAIL_WIDTH / size.width;
   try {
-    // Canvases can only use fonts from their own page, so this draws in the presentation's first
-    const source = canvas.ownerDocument.createElement("canvas");
-    const { scale } = renderer.props;
-    renderer.renderCanvas(source, slideIndex, buildIndex, null, scale, resolution);
-    const copy = createElement("canvas", {
-      width: Math.round(size.width * resolution),
-      height: Math.round(size.height * resolution),
-    });
-    copy.getContext("2d")?.drawImage(source, 0, 0, copy.width, copy.height);
+    const copy = createElement("canvas");
+    drawSlide(session, slideIndex, copy, THUMBNAIL_WIDTH);
     return copy.toDataURL("image/webp", 0.8);
   } catch {
     return null;

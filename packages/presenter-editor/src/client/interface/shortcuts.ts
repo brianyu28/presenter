@@ -33,10 +33,14 @@ function getShortcuts({ hasAgent, sendKey }: ShortcutOptions): [string, [string,
         ["[⌘C] [⌘X] [⌘V]", "Copy, cut, and paste"],
         ["[⌘D]", "Duplicate"],
         ["[⌘G] [⇧⌘G]", "Group and ungroup"],
+        ["[⌘]] [⌘[]", "Bring forward, send backward"],
+        ["[⇧⌘]] [⇧⌘[]", "Bring to front, send to back"],
         ["[Delete]", "Remove"],
         ["[⌘] [B], [⌘] [I] while editing text", "Bold, italic"],
         ["Hold [⌥] while dragging", "Duplicate"],
         ["Hold [⌘] while dragging", "Don’t snap"],
+        ["Hold [⌥] while resizing", "Resize from the center"],
+        ["Drag where there’s nothing", "Select what’s in a box"],
       ],
     ],
     [
@@ -75,8 +79,8 @@ function getShortcuts({ hasAgent, sendKey }: ShortcutOptions): [string, [string,
 
 /** Returns keys written like `Hold [⌘] while dragging`, with each key in a box. */
 function createKeys(text: string): (HTMLElement | string)[] {
-  // A bracket can be a key of its own, like `[[]`
-  return [...text.matchAll(/\[(.[^\]]*)\]|([^[]+)/g)].map(([, key, plain]) =>
+  // A bracket can be a key of its own, like `[[]` or `[⌘]]`
+  return [...text.matchAll(/\[(.[^\]]*\]?)\]|([^[]+)/g)].map(([, key, plain]) =>
     key === undefined ? plain! : createElement("kbd", {}, [key]),
   );
 }

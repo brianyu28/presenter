@@ -1,5 +1,5 @@
 /** A line of a file, and whether a change added it, removed it, or left it. */
-export interface DiffLine {
+interface DiffLine {
   readonly type: "same" | "added" | "removed";
   readonly text: string;
 }

@@ -27,24 +27,24 @@ export class ContextMenus {
   /** Shows what can be done to a slide in the list. */
   showSlideMenu(index: number, event: MouseEvent): void {
     event.preventDefault();
-    const { edits, navigation, position, slides } = this.editor;
+    const { edits, navigation, position, slideEdits } = this.editor;
     if (index !== position.slideIndex) {
       navigation.goTo(index);
     }
     void edits.run(() => {
-      const canChange = slides.canChange(index);
+      const canChange = slideEdits.canChange(index);
       showContextMenu(event, [
         {
           label: "Duplicate slide",
           shortcut: "⌘D",
-          onChoose: () => void slides.duplicate(),
+          onChoose: () => void slideEdits.duplicate(),
           isEnabled: canChange,
         },
         { label: "Present from here", onChoose: () => navigation.present() },
         "separator",
         {
           label: "Remove slide",
-          onChoose: () => void slides.remove(),
+          onChoose: () => void slideEdits.remove(),
           isEnabled: canChange,
           isDestructive: true,
         },
@@ -62,7 +62,7 @@ export class ContextMenus {
   }
 
   private createObjectItems(): ContextMenuItem[] {
-    const { objects, panel, selection } = this.editor;
+    const { objectEdits, propertiesPanel, selection } = this.editor;
     const { hasExtras, main } = selection;
     const canEdit = selection.getAll().every((selected) => selection.findItem(selected) !== null);
     const createReorderItem = (
@@ -71,31 +71,37 @@ export class ContextMenus {
       isAll: boolean,
     ): ContextMenuItem => ({
       label,
-      onChoose: () => void objects.reorder(direction, isAll),
-      isEnabled: !hasExtras && objects.canReorder(direction),
+      shortcut: `${isAll ? "⇧" : ""}⌘${direction === 1 ? "]" : "["}`,
+      onChoose: () => void objectEdits.reorder(direction, isAll),
+      isEnabled: !hasExtras && objectEdits.canReorder(direction),
     });
     return [
       {
         label: "Cut",
         shortcut: "⌘X",
-        onChoose: () => void objects.copy(true),
+        onChoose: () => void objectEdits.copy(true),
         isEnabled: canEdit,
       },
-      { label: "Copy", shortcut: "⌘C", onChoose: () => void objects.copy(), isEnabled: canEdit },
+      {
+        label: "Copy",
+        shortcut: "⌘C",
+        onChoose: () => void objectEdits.copy(),
+        isEnabled: canEdit,
+      },
       this.createPasteItem(),
       {
         label: "Duplicate",
         shortcut: "⌘D",
-        onChoose: () => void objects.duplicate(),
+        onChoose: () => void objectEdits.duplicate(),
         isEnabled: canEdit,
       },
       "separator",
       hasExtras
-        ? { label: "Group", shortcut: "⌘G", onChoose: () => void objects.group() }
+        ? { label: "Group", shortcut: "⌘G", onChoose: () => void objectEdits.group() }
         : {
             label: "Ungroup",
             shortcut: "⇧⌘G",
-            onChoose: () => void objects.ungroup(),
+            onChoose: () => void objectEdits.ungroup(),
             isEnabled: main?.object.objectType === "Group" && canEdit,
           },
       createReorderItem("Bring to front", 1, true),
@@ -104,7 +110,7 @@ export class ContextMenus {
       createReorderItem("Send to back", -1, true),
       {
         label: "Rename…",
-        onChoose: () => void panel.focusName(),
+        onChoose: () => void propertiesPanel.focusName(),
         isEnabled: canEdit && !hasExtras,
       },
       ...this.createAskItems(),
@@ -112,7 +118,7 @@ export class ContextMenus {
       {
         label: "Remove",
         shortcut: "⌫",
-        onChoose: () => void objects.remove(),
+        onChoose: () => void objectEdits.remove(),
         isEnabled: canEdit,
         isDestructive: true,
       },
@@ -120,12 +126,12 @@ export class ContextMenus {
   }
 
   private createPasteItem(): ContextMenuItem {
-    const { objects } = this.editor;
+    const { objectEdits } = this.editor;
     return {
       label: "Paste",
       shortcut: "⌘V",
-      onChoose: () => void objects.paste(),
-      isEnabled: objects.canPaste,
+      onChoose: () => void objectEdits.paste(),
+      isEnabled: objectEdits.canPaste,
     };
   }
 

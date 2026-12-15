@@ -11,6 +11,7 @@ import {
 } from "../shared/protocol";
 import { Located, Node, withoutTypes } from "./ast";
 import { Access, findBinding, findFunction, getName, getOwnerName } from "./bindings";
+import { CHANGING_ANIMATIONS } from "./presenterApi";
 import { SourceFiles } from "./SourceFiles";
 import {
   getCalleeName,
@@ -94,7 +95,7 @@ class Tracer {
     const getArgument = (node: Located) => this.createRef(module, 0, node, { canExtend: true });
     let hasValue = false;
     // The first argument of an animation is the object that it's for
-    const isAnimation = ["Animate", "Update"].includes(getCalleeName(call.callee) ?? "");
+    const isAnimation = CHANGING_ANIMATIONS.includes(getCalleeName(call.callee) ?? "");
     const isContent = key === "text" && result === "" && !isAnimation;
     if (isContent && args[0] && args[0].type !== "ObjectExpression") {
       hasValue = this.traceValue(getArgument(args[0]));

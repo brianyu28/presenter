@@ -42,7 +42,7 @@ interface TimelineProps {
   readonly onSeek: (time: number | null) => void;
 }
 
-export interface TimelineLayout {
+interface TimelineLayout {
   readonly isVisible: boolean;
   /** In pixels */
   readonly height: number;
@@ -64,6 +64,17 @@ const MAX_TICK_COUNT = 8;
 /** Shows a slide's builds, and what happens in the current one. */
 export class Timeline {
   private readonly builds = createElement("ol", { className: "builds" });
+
+  /** Says which list in the timeline something is in, if it's in either: the builds or their parts. */
+  findList(target: EventTarget | null): "builds" | "parts" | null {
+    return !(target instanceof Node)
+      ? null
+      : this.builds.contains(target)
+        ? "builds"
+        : this.rows.contains(target)
+          ? "parts"
+          : null;
+  }
   private readonly playButton = createElement(
     "button",
     {

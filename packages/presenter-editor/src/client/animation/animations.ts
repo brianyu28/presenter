@@ -5,7 +5,7 @@ import { areEqual } from "../values";
 export type Build = Slide["animations"][number];
 export type Animation = Exclude<Build, unknown[]>;
 
-export interface ScheduledPart {
+interface ScheduledPart {
   readonly animation: Animation;
   /** When the part starts if it doesn't have a delay, in milliseconds into the build */
   readonly base: number;

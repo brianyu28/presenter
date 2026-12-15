@@ -2,7 +2,7 @@ import type { CodeSaveResult, SiteInfo } from "../../shared/protocol";
 import { api } from "../api";
 import type { Editor } from "../editor";
 import { createElement } from "../interface/dom";
-import { CodePanel } from "./CodePanel";
+import { CodePanel } from "../code/CodePanel";
 
 /** Where the tab that's open next to the slide is remembered */
 const PANEL_TAB_KEY = "presenterEditor:panelTab";
@@ -23,7 +23,7 @@ export class SidePanel {
     onSave: (file, before, code) => this.saveCode(file, before, code),
     onOpenInEditor: (file, line) => void api.openInEditor({ file, line, column: 1 }),
   });
-  readonly tabButtons: Record<PanelTab, HTMLButtonElement> = {
+  private readonly tabButtons: Record<PanelTab, HTMLButtonElement> = {
     properties: createElement(
       "button",
       { title: "Properties (2)", onclick: () => this.showTab("properties") },
@@ -55,10 +55,15 @@ export class SidePanel {
         { className: "tabs" },
         PANEL_TABS.map((tab) => this.tabButtons[tab]),
       ),
-      editor.panel.element,
+      editor.propertiesPanel.element,
       editor.agents.conversations.element,
       this.codePanel.element,
     ]);
+  }
+  /** Shows whether there are conversations to read, and whether there's anything new in them. */
+  showPromptsState({ isShown, isUnread }: { isShown: boolean; isUnread: boolean }): void {
+    this.tabButtons.prompts.classList.toggle("unread", isUnread);
+    this.tabButtons.prompts.hidden = !isShown;
   }
 
   start(): void {
@@ -106,14 +111,14 @@ export class SidePanel {
   showTab(tab: PanelTab, shouldShowPanel = false): void {
     this.tab = tab;
     localStorage.setItem(PANEL_TAB_KEY, tab);
-    this.editor.panel.element.hidden = tab !== "properties";
+    this.editor.propertiesPanel.element.hidden = tab !== "properties";
     this.editor.agents.conversations.element.hidden = tab !== "prompts";
     for (const [name, button] of Object.entries(this.tabButtons)) {
       button.ariaPressed = String(name === tab);
     }
     this.codePanel.setOpen(tab === "code");
     if (tab === "code") {
-      void this.editor.panel.update();
+      void this.editor.propertiesPanel.update();
     }
     if (shouldShowPanel && !this.editor.settings.current.showPanel) {
       void this.editor.settings.save({ showPanel: true });
@@ -143,30 +148,26 @@ export class SidePanel {
     void this.codePanel.show(place, shouldScroll);
   }
 
+  /** Saves code that was typed, after anything else that's changing the code. */
   private async saveCode(
     file: string,
     before: string,
     code: string,
   ): Promise<CodeSaveResult | null> {
-    const { agents, edits, frame, messages } = this.editor;
-    if (agents.isLocked()) {
-      return null;
-    }
-    try {
-      const result = await api.saveCode({ file, before, code });
-      if (result.history !== null) {
-        // A note about the last edit would now change this instead
-        messages.hideNote();
-        edits.showHistory(result.history);
-        if (result.history.didChange) {
-          frame.expectReload();
+    const { edits, messages } = this.editor;
+    let result: CodeSaveResult | null = null;
+    await edits.run(
+      async () => {
+        try {
+          result = await edits.save(() => api.saveCode({ file, before, code }));
+        } catch (error) {
+          messages.showError(error);
         }
-      }
-      return result;
-    } catch (error) {
-      messages.showError(error);
-      return null;
-    }
+      },
+      // Typing can fix code that stops the presentation from loading
+      { canRunWithoutPresentation: true },
+    );
+    return result;
   }
 }
 

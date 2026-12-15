@@ -1,0 +1,82 @@
+import { Located, Node } from "./ast";
+import { getRootIdentifier } from "./declarations";
+import { findScope } from "./scopes";
+import { getCalleeName, SourceModule } from "./SourceModules";
+
+/**
+ * The parts of Presenter.js that the editor finds in a presentation's code by name. If a new version
+ * of Presenter.js changes any of these, this is the one place where the editor has to change too.
+ * The runtime relies on how slides are drawn, which is in `runtime/runtime.ts`.
+ */
+export const PRESENTER = {
+  /** The package that everything is imported from */
+  package: "presenter",
+  slide: "Slide",
+  group: "Group",
+  color: "Color",
+  image: "Image",
+  anchor: "Anchor",
+  animate: "Animate",
+  /** What draws a presentation in a browser, which the editor watches to see what's drawn */
+  renderer: "BrowserCanvasRenderer",
+} as const;
+
+/** The options of a slide that list what's on it and how it's animated. */
+export const SLIDE_LISTS = { objects: "objects", animations: "animations" } as const;
+
+export type SlideListKey = keyof typeof SLIDE_LISTS;
+
+/** Animations that say what they change, like `Animate(box, { x: 900 })`. */
+export const CHANGING_ANIMATIONS: readonly string[] = ["Animate", "Update"];
+
+/** Which argument has the options of each of Presenter.js's animations. */
+export const ANIMATION_OPTIONS_INDEXES: Readonly<Record<string, number>> = {
+  Animate: 2,
+  Update: 2,
+  FadeIn: 1,
+  FadeOut: 1,
+  Show: 1,
+  Hide: 1,
+  Pause: 1,
+};
+
+/** Components from Presenter.js itself that can be added from the toolbar. */
+export const PRESENTER_COMPONENTS: readonly string[] = [
+  "Text",
+  "Rectangle",
+  "Circle",
+  "Line",
+  "Arrow",
+];
+
+/** Options of components that aren't shown, since they're set in other ways. */
+export const IGNORED_OPTIONS: ReadonlySet<string> = new Set([
+  "objectType",
+  SLIDE_LISTS.objects,
+  SLIDE_LISTS.animations,
+  "extras",
+]);
+
+/**
+ * Whether a call is to one of Presenter.js's functions, like `Slide(…)`, by its name. A function
+ * that the file itself defines with the same name is its own, so it doesn't count. Imported ones do,
+ * since presentations often pass Presenter.js's functions along through files of their own.
+ */
+export function isPresenterCall(module: SourceModule, call: Node, name: string): boolean {
+  if (call.type !== "CallExpression" || getCalleeName(call.callee) !== name) {
+    return false;
+  }
+  const root = getRootIdentifier(call.callee as Located);
+  const scope = root && findScope(module, root, root.name);
+  if (!root || scope === null) {
+    return true;
+  }
+  return (
+    scope.type === "Program" &&
+    scope.body.some(
+      (statement) =>
+        statement.type === "ImportDeclaration" &&
+        statement.specifiers.some(({ local }) => local.name === root.name),
+    )
+  );
+}

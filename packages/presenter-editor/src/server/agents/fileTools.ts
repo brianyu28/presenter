@@ -1,15 +1,8 @@
 import { isUtf8 } from "buffer";
-import {
-  existsSync,
-  mkdirSync,
-  readdirSync,
-  readFileSync,
-  realpathSync,
-  statSync,
-  writeFileSync,
-} from "fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "fs";
 import path from "path";
 
+import { contains, findFiles } from "../fileSystem";
 import { AgentTask } from "./Agent";
 
 /** A tool that an agent can ask the editor to use, described with a JSON schema. */
@@ -19,7 +12,6 @@ export interface ToolDefinition {
   readonly parameters: Record<string, unknown>;
 }
 
-const SKIPPED_DIRECTORIES = new Set(["node_modules", "dist", "build"]);
 const MAX_LISTED_FILES = 500;
 const MAX_MATCHES = 200;
 const MAX_LINES = 2000;
@@ -314,38 +306,10 @@ function matches(relativePath: string, pattern: string): boolean {
   return expression.test(normalized);
 }
 
-function findFiles(directory: string, limit: number): string[] {
-  const files: string[] = [];
-  const visit = (current: string) => {
-    for (const entry of readdirSync(current, { withFileTypes: true })) {
-      if (files.length >= limit) {
-        return;
-      }
-      const file = path.join(current, entry.name);
-      if (entry.isFile()) {
-        files.push(file);
-      } else if (
-        entry.isDirectory() &&
-        !entry.name.startsWith(".") &&
-        !SKIPPED_DIRECTORIES.has(entry.name)
-      ) {
-        visit(file);
-      }
-    }
-  };
-  visit(directory);
-  return files;
-}
-
 function readText(file: string): string | null {
   if (statSync(file).size > MAX_FILE_SIZE) {
     return null;
   }
   const contents = readFileSync(file);
   return isUtf8(contents) ? contents.toString("utf8") : null;
-}
-
-function contains(directory: string, file: string): boolean {
-  const relativePath = path.relative(directory, file);
-  return !relativePath.startsWith("..") && !path.isAbsolute(relativePath);
 }

@@ -1,3 +1,4 @@
+import { isUnitFraction } from "../values";
 import { Child, createElement } from "../interface/dom";
 
 /** A section of the inspector, with the properties that it shows in order. */
@@ -98,7 +99,7 @@ const LABELS: Record<string, string> = {
 /** Properties whose values are usually between 0 and 1, so change in smaller steps. */
 const FRACTION_KEYS = /^(opacity|scale|drawn|lineSpacing|length)/;
 
-export interface GroupedProperties {
+interface GroupedProperties {
   readonly name: string;
   readonly main: [string, unknown][];
   readonly minor: [string, unknown][];
@@ -147,7 +148,7 @@ export function groupProperties(
   ].filter(({ main, minor }) => main.length + minor.length > 0);
 }
 
-export function getPropertyLabel(key: string): string {
+function getPropertyLabel(key: string): string {
   return (
     LABELS[key] ??
     key
@@ -157,7 +158,7 @@ export function getPropertyLabel(key: string): string {
   );
 }
 
-export interface FieldProps {
+interface FieldProps {
   readonly key: string;
   readonly input: HTMLElement;
   /** Code that the value comes from, which opens the code when it's clicked */
@@ -216,6 +217,9 @@ export function makeScrubbable(
     let value = startValue;
     let hasMoved = false;
     label.setPointerCapture(event.pointerId);
+    // The panel can be redrawn while scrubbing, so this also listens on the window
+    const listeners = new AbortController();
+    const { signal } = listeners;
     const onMove = (moveEvent: PointerEvent) => {
       const distance = moveEvent.clientX - startX;
       if (!hasMoved && Math.abs(distance) < 3) {
@@ -225,14 +229,15 @@ export function makeScrubbable(
       document.body.classList.add("scrubbing");
       const multiplier = moveEvent.shiftKey ? 10 : moveEvent.altKey ? 0.1 : 1;
       const rounded = Number((startValue + distance * step * multiplier).toFixed(places + 1));
-      value = step < 1 && /^opacity|^drawn/.test(key) ? Math.min(1, Math.max(0, rounded)) : rounded;
+      value = step < 1 && isUnitFraction(key) ? Math.min(1, Math.max(0, rounded)) : rounded;
       input.value = String(value);
       onPreview(value);
     };
     const finish = (isCancelled: boolean) => {
-      label.removeEventListener("pointermove", onMove);
-      label.removeEventListener("lostpointercapture", onLost);
-      window.removeEventListener("keydown", onKey, true);
+      if (signal.aborted) {
+        return;
+      }
+      listeners.abort();
       document.body.classList.remove("scrubbing");
       if (!hasMoved) {
         input.focus();
@@ -244,17 +249,19 @@ export function makeScrubbable(
         onCommit(value);
       }
     };
-    const onLost = () => finish(false);
     const onKey = (keyEvent: KeyboardEvent) => {
       if (keyEvent.key === "Escape") {
         keyEvent.stopPropagation();
-        label.removeEventListener("lostpointercapture", onLost);
-        label.releasePointerCapture(event.pointerId);
         finish(true);
+        if (label.hasPointerCapture(event.pointerId)) {
+          label.releasePointerCapture(event.pointerId);
+        }
       }
     };
-    label.addEventListener("pointermove", onMove);
-    label.addEventListener("lostpointercapture", onLost);
-    window.addEventListener("keydown", onKey, true);
+    window.addEventListener("pointermove", onMove, { signal });
+    window.addEventListener("pointerup", () => finish(false), { signal });
+    window.addEventListener("pointercancel", () => finish(true), { signal });
+    label.addEventListener("lostpointercapture", () => finish(false), { signal });
+    window.addEventListener("keydown", onKey, { capture: true, signal });
   });
 }

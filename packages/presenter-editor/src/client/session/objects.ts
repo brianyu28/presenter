@@ -10,6 +10,31 @@ export interface ObjectPath {
   readonly childIndices: number[];
 }
 
+/** Returns text that's the same for paths to the same place, to compare them or use as a key. */
+export function getPathKey({ childIndices, slideIndex }: ObjectPath): string {
+  return `${slideIndex}:${childIndices.join()}`;
+}
+
+/** Returns the path to another object in the same list. */
+export function getSiblingPath(
+  { childIndices, slideIndex }: ObjectPath,
+  index: number,
+): ObjectPath {
+  return { slideIndex, childIndices: [...childIndices.slice(0, -1), index] };
+}
+
+/** Whether two paths are to objects in the same list. */
+export function areSiblings(path: ObjectPath, other: ObjectPath): boolean {
+  return isSamePath(getSiblingPath(path, 0), getSiblingPath(other, 0));
+}
+
+export function isSamePath(
+  path: ObjectPath | null | undefined,
+  other: ObjectPath | null | undefined,
+): boolean {
+  return path != null && other != null && getPathKey(path) === getPathKey(other);
+}
+
 /** Whatever gives a property its current value: the object itself, or an animation that set it. */
 export interface Holder {
   readonly source: SlideObject | ObjectAnimation;
@@ -104,17 +129,46 @@ export function getLabel(object: SlideObject, name: string = object.objectType):
   return `${name} “${excerpt}”`;
 }
 
+/** Returns the first line of text that has something in it, including all of its styled parts. */
 function getFirstText(content: unknown): string | null {
+  return (
+    getAllText(content)
+      .split("\n")
+      .find((line) => line.trim() !== "") ?? null
+  );
+}
+
+/** Returns all of the text in text content, with lines and paragraphs on lines of their own. */
+function getAllText(content: unknown): string {
   if (typeof content === "string") {
-    return content.trim() === "" ? null : content;
+    return content;
   }
   if (Array.isArray(content)) {
-    return content.reduce<string | null>((text, part) => text ?? getFirstText(part), null);
+    // A list of lists is lines, while a list of strings and units is one line
+    const isLines = content.some((part) => Array.isArray(part) || isParagraph(part));
+    return content.map(getAllText).join(isLines ? "\n" : "");
   }
   if (typeof content !== "object" || content === null) {
-    return null;
+    return "";
   }
   return "text" in content
-    ? getFirstText(content.text)
-    : getFirstText(Object.values(content).filter(Array.isArray));
+    ? getAllText(content.text)
+    : Object.values(content).filter(Array.isArray).map(getAllText).join("\n");
+}
+
+function isParagraph(part: unknown): boolean {
+  return typeof part === "object" && part !== null && !Array.isArray(part) && !("text" in part);
+}
+
+/** Returns the objects in the same list as the one at a path, including it. */
+export function getSiblingsAtPath(
+  presentation: Presentation,
+  { childIndices, slideIndex }: ObjectPath,
+): SlideObject[] {
+  const parentIndices = childIndices.slice(0, -1);
+  if (parentIndices.length === 0) {
+    return presentation.slides[slideIndex]?.objects ?? [];
+  }
+  const parent = getObjectAtPath(presentation, { slideIndex, childIndices: parentIndices });
+  return parent === null ? [] : getChildren(parent);
 }

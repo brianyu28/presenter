@@ -13,7 +13,7 @@ import {
 import { Holder } from "../session/objects";
 import { HelperTarget, solveHelper } from "./solveHelper";
 import { areEqual, simplifyNumber } from "../values";
-import { getTextCode, getValueCode } from "./valueCode";
+import { getTextCode, getValueCode, isPresenterConstant } from "./valueCode";
 
 /** A way to change the code that gives a property its value. */
 type Edit = { readonly module: ModuleKey } & (
@@ -35,7 +35,7 @@ type Edit = { readonly module: ModuleKey } & (
 );
 
 /** Something in a library that other presentations could be using. */
-export interface LibraryItem {
+interface LibraryItem {
   readonly library: string;
   readonly module: ModuleKey;
   readonly name: string;
@@ -105,9 +105,6 @@ const NO_SOURCE: PropertySource = {
   alternative: null,
   lock: null,
 };
-
-/** Constants from Presenter.js itself, which can be replaced without losing any meaning. */
-const REPLACEABLE_CODE = /^(Color\(|(Alignment|Anchor|Color|FontStyle|FontWeight)\.[A-Z_]+$)/;
 
 /**
  * Works out how a property could be changed, given the code that its value comes from. Libraries
@@ -302,7 +299,7 @@ function canChangeInPlace({ action }: TraceStep): boolean {
 }
 
 function isReplaceable({ kind, text }: Expression): boolean {
-  return kind === "value" || kind === "text" || REPLACEABLE_CODE.test(text);
+  return kind === "value" || kind === "text" || isPresenterConstant(text);
 }
 
 /**

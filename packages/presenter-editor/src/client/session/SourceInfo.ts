@@ -2,6 +2,7 @@ import type { Presentation, Slide, SlideObject } from "presenter";
 
 import {
   ComponentCall,
+  ListItem,
   ObjectReference,
   PropertyTrace,
   SiteId,
@@ -30,7 +31,36 @@ export class SourceInfo {
   /** Whether edits can change libraries */
   isEditingSharedCode = false;
 
+  /** Answers from the server about the code, which stay the same until the next reload */
+  private readonly answers = new WeakMap<object, Map<string, Promise<unknown>>>();
+
   constructor(private readonly editor: Editor) {}
+
+  /** Asks the server about the code once for each time the presentation loads. */
+  private ask<T>(key: string, request: () => Promise<T>): Promise<T> {
+    const { session } = this.editor;
+    if (session === null) {
+      return request();
+    }
+    const answers = this.answers.get(session) ?? new Map<string, Promise<unknown>>();
+    this.answers.set(session, answers);
+    let answer = answers.get(key) as Promise<T> | undefined;
+    if (answer === undefined) {
+      answer = request();
+      answers.set(key, answer);
+      // Something that went wrong could work if it's tried again
+      answer.catch(() => answers.delete(key));
+    }
+    return answer;
+  }
+
+  /** Returns the name of the variable that some code is kept in, if it has one. */
+  getItemName(item: ListItem): Promise<string | null> {
+    return this.ask(
+      `name ${item.list} ${item.index}`,
+      async () => (await api.getItemName(item)).name,
+    );
+  }
 
   /** Returns an object with any changes that animations have made to it so far. */
   getCurrentObject(object: SlideObject): SlideObject {
@@ -143,13 +173,20 @@ export class SourceInfo {
    * Returns what to change to give an object's property a new value. That's whatever gives it the
    * value that it has now, unless part of the current build that could change it is selected.
    */
+  /** Whether an object's text can be changed, which has to be where its code already has it. */
+  canChangeText(object: SlideObject): boolean {
+    const { choice, text } = this.getSource(object, "text");
+    return choice !== null && text !== null;
+  }
+
   getTarget(object: SlideObject, key: string): PropertyTarget {
     const holder = getHolder(this.editor.slide!, this.editor.position.buildIndex, object, key);
     const currentValue = holder.props[key];
     const animation =
       object === this.editor.selection.main?.object ? this.editor.build.changedAnimation : null;
     const isInBuild = (this.editor.build.parts as unknown[]).includes(holder.source);
-    return animation === null || isInBuild
+    // What text says is part of the object, rather than something for a build to change
+    return animation === null || isInBuild || key === "text"
       ? { holder, currentValue, isNew: false }
       : {
           holder: { source: animation, props: animation.props, isAnimation: true },
@@ -203,7 +240,8 @@ export class SourceInfo {
       return [];
     }
     try {
-      return await api.getComponentCalls(locations.map(({ id }) => id));
+      const sites = locations.map(({ id }) => id);
+      return await this.ask(`calls ${sites.join()}`, () => api.getComponentCalls(sites));
     } catch (error) {
       // Everything else about the object can still be changed
       console.warn(error);
@@ -212,6 +250,15 @@ export class SourceInfo {
   }
 
   /** Returns an object's label, named after the component that it came from if there is one. */
+  /** Returns the name of the variable that an object, or the component it's for, is kept in. */
+  getVariableName(object: SlideObject): string | null {
+    const frames = this.editor.session?.runtime.framesByObject.get(object) ?? [];
+    const frame = frames.findLast(({ result, site }) => result !== null && this.infos.has(site));
+    // Other parts of a component aren't what its variable is for
+    const isWhole = frame?.result === "" || frame?.result === "group";
+    return (isWhole && this.infos.get(frame.site)?.variable) || null;
+  }
+
   getLabel(object: SlideObject): string {
     const frames = this.editor.session?.runtime.framesByObject.get(object) ?? [];
     const frame = frames.findLast(({ result, site }) => result !== null && this.infos.has(site));

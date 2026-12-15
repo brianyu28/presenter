@@ -14,7 +14,7 @@ import { getPropertySource, getRemoval } from "../edits/planEdit";
 import type { PropertyValues } from "../edits/PropertyEdits";
 import { getHolder, getObjectAtPath } from "../session/objects";
 import { getValueCode } from "../edits/valueCode";
-import { areEqual, simplifyNumber } from "../values";
+import { areEqual, simplifyNumber, VISIBILITY_KEYS } from "../values";
 import { Animation, getParts } from "./animations";
 import type { FoundBuild } from "./CurrentBuild";
 import type { Timing } from "./Timeline";
@@ -27,9 +27,6 @@ export interface AnimationChoice {
   readonly startKey: string | null;
   readonly create: (object: ObjectReference) => NewAnimation;
 }
-
-/** Properties that hide an object when they're zero, for an animation to then show it. */
-const START_KEYS = ["opacity", "drawn", "length"];
 
 /** Changes a slide's animations. */
 export class AnimationEdits {
@@ -296,12 +293,12 @@ export class AnimationEdits {
     key: string,
     buildIndex: number,
   ): { changes: Change[] | null } | null {
-    const { properties, slide } = this.editor;
+    const { propertyEdits, slide } = this.editor;
     const isAnimated = getHolder(slide!, buildIndex - 1, object, key).isAnimation;
     if (isAnimated || (object as unknown as Record<string, unknown>)[key] === 0) {
       return null;
     }
-    return { changes: properties.planOwnEdit(object, { [key]: 0 })?.changes ?? null };
+    return { changes: propertyEdits.planOwnEdit(object, { [key]: 0 })?.changes ?? null };
   }
 
   /** Returns changes that show objects again if nothing is left to show them. */
@@ -324,7 +321,7 @@ export class AnimationEdits {
             key in other.props &&
             (other.props as Record<string, unknown>)[key] !== 0,
         );
-      const keys = START_KEYS.filter(
+      const keys = VISIBILITY_KEYS.filter(
         (key) => key in animation.props && props[key] === 0 && !isShownLater(key),
       );
       if (keys.length > 0) {

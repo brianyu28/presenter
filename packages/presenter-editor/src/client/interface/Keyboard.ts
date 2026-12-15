@@ -36,16 +36,21 @@ export class Keyboard {
     z: (event) => this.undo(event.shiftKey),
     c: () => this.copy(false),
     x: () => this.copy(true),
-    v: () => this.editor.objects.canPaste && this.editor.objects.paste(),
+    v: () => this.editor.objectEdits.canPaste && this.editor.objectEdits.paste(),
     d: () => {
-      const { objects, selection, slides } = this.editor;
-      void (selection.main === null ? slides.duplicate() : objects.duplicate());
+      const { objectEdits, selection, slideEdits } = this.editor;
+      void (selection.main === null ? slideEdits.duplicate() : objectEdits.duplicate());
     },
     g: ({ shiftKey }) => {
-      const { objects } = this.editor;
-      void (shiftKey ? objects.ungroup() : objects.group());
+      const { objectEdits } = this.editor;
+      void (shiftKey ? objectEdits.ungroup() : objectEdits.group());
     },
     a: () => this.editor.selection.selectAll(),
+    // With Shift, these are typed as braces on some keyboards
+    "]": ({ shiftKey }) => this.reorder(1, shiftKey),
+    "[": ({ shiftKey }) => this.reorder(-1, shiftKey),
+    "}": () => this.reorder(1, true),
+    "{": () => this.reorder(-1, true),
     "=": () => this.editor.stage.zoomIn(),
     "+": () => this.editor.stage.zoomIn(),
     "-": () => this.editor.stage.zoomOut(),
@@ -56,7 +61,9 @@ export class Keyboard {
   private readonly keys: Partial<Record<string, KeyAction>> = {
     " ": ({ target }) => {
       // Other buttons are pressed by this key. Like in a presentation, it goes to the next build.
-      const canStep = !(target instanceof HTMLButtonElement) || isInTimeline(target, "ol");
+      const canStep =
+        !(target instanceof HTMLButtonElement) ||
+        this.editor.animationControls.timeline.findList(target) !== null;
       return canStep && this.editor.navigation.step(1);
     },
     ArrowLeft: () => this.editor.navigation.step(-1),
@@ -100,7 +107,7 @@ export class Keyboard {
     { altKey, key, shiftKey }: KeyboardEvent,
     isCommand: boolean,
   ): KeyAction | undefined {
-    const { dragging, navigation, overview, selection } = this.editor;
+    const { nudging, navigation, overview, selection } = this.editor;
     // Objects can't be seen behind all of the slides, so only keys for slides work
     if (overview.gridView.isOpen) {
       const isAllowed = isCommand ? key.toLowerCase() === "z" : GRID_KEYS.has(key);
@@ -117,18 +124,18 @@ export class Keyboard {
     const direction = NUDGE_DIRECTIONS[key];
     if (direction !== undefined && selection.main !== null) {
       const distance = shiftKey ? LARGE_NUDGE : NUDGE;
-      return () => dragging.nudge(direction[0] * distance, direction[1] * distance);
+      return () => nudging.nudge(direction[0] * distance, direction[1] * distance);
     }
     return altKey ? undefined : this.keys[key];
   }
 
   private undo(isRedo: boolean): void {
-    const { dragging, edits } = this.editor;
-    if (dragging.isNudging && !isRedo) {
+    const { history, nudging } = this.editor;
+    if (nudging.isActive && !isRedo) {
       // There's nothing to undo yet, since the movement isn't saved
-      dragging.cancel();
+      nudging.cancel();
     } else {
-      void edits.changeHistory(isRedo ? "redo" : "undo");
+      void history.change(isRedo ? "redo" : "undo");
     }
   }
 
@@ -138,32 +145,44 @@ export class Keyboard {
     if (this.editor.selection.main === null || hasText) {
       return false;
     }
-    void this.editor.objects.copy(isCutting);
+    void this.editor.objectEdits.copy(isCutting);
+    return true;
+  }
+
+  /** Moves the selected object in front of or behind others, if it's the only one selected. */
+  private reorder(direction: 1 | -1, isAll: boolean): boolean {
+    const { objectEdits, selection } = this.editor;
+    if (selection.main === null || selection.hasExtras) {
+      return false;
+    }
+    void objectEdits.reorder(direction, isAll);
     return true;
   }
 
   /** Removes whatever the key is most likely for, which depends on what has the focus. */
   private remove(target: EventTarget | null): void {
-    const { animations, build, objects, overview, selection, slides } = this.editor;
-    if (isInTimeline(target, ".builds")) {
+    const { animations, build, objectEdits, overview, selection, slideEdits } = this.editor;
+    const list = this.editor.animationControls.timeline.findList(target);
+    if (list === "builds") {
       void animations.remove(null);
-    } else if (isInTimeline(target, ".parts")) {
+    } else if (list === "parts") {
       void animations.remove(build.activePartIndex);
     } else if (selection.main !== null) {
-      void objects.remove();
+      void objectEdits.remove();
     } else if (overview.slideList.element.contains(document.activeElement)) {
-      void slides.remove();
+      void slideEdits.remove();
     }
   }
 
   /** Leaves whatever was started last, or selects less. */
   private cancel(): void {
-    const { dragging, overview, pointing, selection } = this.editor;
+    const { dragging, nudging, overview, pointing, selection } = this.editor;
     if (overview.gridView.isOpen) {
       overview.toggleGrid(false);
     } else if (pointing.isActive) {
       pointing.setActive(false);
     } else if (dragging.isActive) {
+      nudging.cancel();
       dragging.cancel();
     } else {
       selection.selectParent();
@@ -174,8 +193,4 @@ export class Keyboard {
     const { settings } = this.editor;
     void settings.save({ [key]: !settings.current[key] });
   }
-}
-
-function isInTimeline(target: EventTarget | null, selector: string): boolean {
-  return target instanceof Element && target.closest(`.timeline ${selector}`) !== null;
 }

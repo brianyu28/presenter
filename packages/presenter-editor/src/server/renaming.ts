@@ -2,11 +2,10 @@ import type { Identifier } from "@babel/types";
 import type MagicString from "magic-string";
 
 import { Located, Node, walk } from "./ast";
-import { getAncestors } from "./bindings";
-import { getUnusedName } from "./codeEdits";
 import { findDeclaration, getRootIdentifier } from "./declarations";
 import { EditorError } from "./EditorError";
-import { findReferences } from "./removeUnused";
+import { getUnusedName } from "./names";
+import { findReferences, getParent, isFunction } from "./scopes";
 import { SourceModule } from "./SourceModules";
 
 export interface RenamableVariable {
@@ -80,7 +79,7 @@ export function renameVariable(
       continue;
     }
     done.add(reference.start);
-    const parent = getAncestors(module, reference).at(-2);
+    const parent = getParent(module, reference);
     const isShorthand = parent?.type === "ObjectProperty" && parent.shorthand;
     // Other files import it by the name that it's exported as
     const isExport =
@@ -95,15 +94,16 @@ export function renameVariable(
 
 /** Whether a name is where a variable or parameter is declared, rather than where it's used. */
 function isBinding(node: Node, parent: Node | null): boolean {
+  if (parent !== null && isFunction(parent)) {
+    // Methods have keys rather than names of their own
+    const id = "id" in parent ? parent.id : null;
+    return parent.params.includes(node as never) || id === node;
+  }
   switch (parent?.type) {
     case "VariableDeclarator":
       return parent.id === node;
     case "AssignmentPattern":
       return parent.left === node;
-    case "FunctionDeclaration":
-    case "FunctionExpression":
-    case "ArrowFunctionExpression":
-      return parent.params.includes(node as never) || ("id" in parent && parent.id === node);
     case "ClassDeclaration":
     case "ClassExpression":
       return parent.id === node;
@@ -113,6 +113,8 @@ function isBinding(node: Node, parent: Node | null): boolean {
       return parent.elements.includes(node as never);
     case "RestElement":
       return parent.argument === node;
+    case "TSParameterProperty":
+      return parent.parameter === node;
     case "ImportSpecifier":
     case "ImportDefaultSpecifier":
     case "ImportNamespaceSpecifier":

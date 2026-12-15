@@ -19,10 +19,13 @@ export class Overlay {
   /** Outlines for the other objects that are selected */
   private readonly extraOutlines: HTMLElement[] = [];
 
+  private readonly handleElements = new Map<string, HTMLElement>();
+
   constructor(private readonly editor: Editor) {
-    const { ghost, pointing } = editor;
+    const { ghost, pointerInput, pointing } = editor;
     this.element = createElement("div", { className: "overlay" }, [
       pointing.areaBox,
+      pointerInput.selectionBox,
       ghost.box,
       ghost.path,
       this.hoverOutline,
@@ -96,24 +99,34 @@ export class Overlay {
     const size = Math.min(bounds.width, bounds.height) * scale;
     const isLine = "startX" in object;
     this.outline.classList.toggle("line", isLine);
-    this.outline.replaceChildren(
-      ...getHandles(object)
-        // Handles would otherwise cover something small, so that it couldn't be moved
-        .filter((handle) => isLine || size >= MINIMUM_SIZE_FOR_HANDLES || handle === "se")
-        .map((handle) => {
-          const element = createElement("div", { className: `handle ${handle}` });
+    const handles = getHandles(object)
+      // Handles would otherwise cover something small, so that it couldn't be moved
+      .filter((handle) => isLine || size >= MINIMUM_SIZE_FOR_HANDLES || handle === "se")
+      .map((handle) => {
+        // These are placed every time anything moves, so the elements are kept for next time
+        let element = this.handleElements.get(handle);
+        if (element === undefined) {
+          element = createElement("div", { className: `handle ${handle}` });
           element.dataset["handle"] = handle;
-          if (handle === "start" || handle === "end") {
-            const values = object as unknown as Record<string, number>;
-            const point = transform.transformPoint({
-              x: values[`${handle}X`]!,
-              y: values[`${handle}Y`]!,
-            });
-            element.style.left = `${(point.x - bounds.x) * scale}px`;
-            element.style.top = `${(point.y - bounds.y) * scale}px`;
-          }
-          return element;
-        }),
-    );
+          this.handleElements.set(handle, element);
+        }
+        if (handle === "start" || handle === "end") {
+          const values = object as unknown as Record<string, number>;
+          const point = transform.transformPoint({
+            x: values[`${handle}X`]!,
+            y: values[`${handle}Y`]!,
+          });
+          element.style.left = `${(point.x - bounds.x) * scale}px`;
+          element.style.top = `${(point.y - bounds.y) * scale}px`;
+        }
+        return element;
+      });
+    const current = [...this.outline.children];
+    if (
+      handles.length !== current.length ||
+      handles.some((handle, index) => handle !== current[index])
+    ) {
+      this.outline.replaceChildren(...handles);
+    }
   }
 }

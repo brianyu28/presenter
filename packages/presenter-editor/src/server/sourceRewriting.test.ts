@@ -8,7 +8,7 @@ import path from "path";
 
 import type { Located } from "./ast";
 import { copyItem, pasteItem } from "./clipboard";
-import { ImportEditor } from "./codeEdits";
+import { ImportEditor } from "./ImportEditor";
 import { findThemeGroups } from "./DeckTools";
 import { SourceEditor } from "./SourceEditor";
 import { SourceFiles } from "./SourceFiles";
@@ -16,6 +16,8 @@ import MagicString from "magic-string";
 
 import type { ListItemType } from "../shared/protocol";
 import { getListCode, getListValue } from "./listOptions";
+import { removeFromList } from "./listEdits";
+import { removeUnused } from "./removeUnused";
 import { findRenamableVariable, renameVariable } from "./renaming";
 import { SourceModule, SourceModules } from "./SourceModules";
 
@@ -138,6 +140,81 @@ export const B = Slide({ objects: [text], animations: [FadeIn(text)] });
     expect(output.toString()).toContain(`const greeting = Text("Hi");`);
     expect(output.toString()).toContain(`export const labels = { text: greeting };`);
     expect(output.toString()).toContain(`objects: [greeting], animations: [FadeIn(greeting)]`);
+  });
+
+  it("leaves alone properties, methods, and types that have the same name", async () => {
+    const module = await load(
+      new SourceModules(),
+      "/project/src/slides/c.ts",
+      `import { Slide, Text } from "presenter";
+
+interface Labels { title: string }
+const title = Text("Hi");
+const labels = { title() { return 1; } };
+const size = labels?.title;
+
+export const C = Slide({ objects: [title] });
+`,
+    );
+    const found = findRenamableVariable(module, findElement(module, "title"))!;
+    const output = new MagicString(module.code);
+    renameVariable(output, module, found, "heading");
+    expect(output.toString()).toContain(`interface Labels { title: string }`);
+    expect(output.toString()).toContain(`const heading = Text("Hi");`);
+    expect(output.toString()).toContain(`{ title() { return 1; } }`);
+    expect(output.toString()).toContain(`labels?.title;`);
+    expect(output.toString()).toContain(`objects: [heading]`);
+  });
+});
+
+describe("removing objects", () => {
+  it("keeps a comment that's about the rest of the list", async () => {
+    const module = await load(
+      new SourceModules(),
+      "/project/src/slides/a.ts",
+      `export const objects = [
+  // Shapes
+
+  circle,
+  box,
+];
+`,
+    );
+    const elements = module.lists[0]!.elements as Located[];
+    const output = new MagicString(module.code);
+    removeFromList(output, module.code, elements, [elements[0]!]);
+    expect(output.toString()).toBe(`export const objects = [
+  // Shapes
+
+  box,
+];
+`);
+  });
+
+  it("removes what was only there for an object, but not what another slide uses", async () => {
+    const module = await load(
+      new SourceModules(),
+      "/project/src/slides/a.ts",
+      `import { Circle, FadeIn, Rectangle, Slide } from "presenter";
+
+const circle = Circle({ radius: 10 });
+const box = Rectangle({ width: 10 });
+
+export const A = Slide({ objects: [circle, box], animations: [FadeIn(circle)] });
+export const B = Slide({ objects: [box], animations: [FadeIn(box)] });
+`,
+    );
+    const elements = module.lists[0]!.elements as Located[];
+    const output = new MagicString(module.code);
+    removeFromList(output, module.code, elements, elements);
+    removeUnused(output, module, elements, { areObjects: true });
+    expect(output.toString()).toBe(`import { FadeIn, Rectangle, Slide } from "presenter";
+
+const box = Rectangle({ width: 10 });
+
+export const A = Slide({ objects: [], animations: [] });
+export const B = Slide({ objects: [box], animations: [FadeIn(box)] });
+`);
   });
 });
 

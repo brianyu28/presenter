@@ -3,6 +3,7 @@ import path from "path";
 import { AgentDetails } from "../../shared/protocol";
 import { DEFAULT_CHOICE } from "../../shared/settings";
 import { AgentOutput, CommandAgent } from "./Agent";
+import { PICTURE_SERVER_NAME, PICTURE_TOOL_ID } from "./pictureTool";
 
 /** The parts of Claude Code's events that matter here. */
 interface ClaudeEvent {
@@ -129,6 +130,7 @@ export const claudeCode: CommandAgent = {
     effort,
     guidance,
     model,
+    pictureServer,
     protectedFiles,
     readableDirectories,
   }) => [
@@ -148,6 +150,21 @@ export const claudeCode: CommandAgent = {
       `--disallowed-tools=Edit(${getRulePath(directory)})`,
     ]),
     ...protectedFiles.map((pattern) => `--disallowed-tools=Edit(${pattern})`),
+    // The editor's own MCP server, which draws slides, is the only one that it has
+    ...(pictureServer === null
+      ? []
+      : [
+          `--mcp-config=${JSON.stringify({
+            mcpServers: {
+              [PICTURE_SERVER_NAME]: {
+                type: "http",
+                url: pictureServer.url,
+                headers: { Authorization: `Bearer ${pictureServer.token}` },
+              },
+            },
+          })}`,
+          `--allowed-tools=${PICTURE_TOOL_ID}`,
+        ]),
   ],
 
   getInput: ({ attachments, image, prompt }) => {
@@ -183,6 +200,9 @@ export const claudeCode: CommandAgent = {
       if (part?.type === "content_block_start" && part.content_block?.type === "text") {
         return [{ type: "text", text: "\n\n" }];
       }
+      if (part?.type === "content_block_start" && part.content_block?.type === "thinking") {
+        return [{ type: "activity", text: "Thinking" }];
+      }
       return part?.delta?.type === "text_delta"
         ? [{ type: "text", text: part.delta.text ?? "" }]
         : [];
@@ -194,7 +214,11 @@ export const claudeCode: CommandAgent = {
     if (type === "assistant") {
       return (message?.content ?? [])
         .filter((block) => block.type === "tool_use")
-        .map((block): AgentOutput => ({ type: "activity", text: describeTool(block) }));
+        .map((block): AgentOutput => ({ type: "activity", ...describeTool(block) }));
+    }
+    // What tools return comes back as if the user said it, and then Claude decides what to do next
+    if (type === "user" && message?.content?.some((block) => block.type === "tool_result")) {
+      return [{ type: "activity", text: "Thinking" }];
     }
     if (type === "result" && (is_error || subtype !== "success")) {
       const reason = result || errors?.join(" ") || "";
@@ -243,20 +267,35 @@ function getRulePath(directory: string): string {
   return `/${directory.split(path.sep).join("/")}/**`;
 }
 
-function describeTool({ input, name }: ContentBlock): string {
+function describeTool({ input, name }: ContentBlock): { text: string; detail?: string } {
   const file = input?.["file_path"];
   const fileName = typeof file === "string" ? path.basename(file) : "a file";
   switch (name) {
     case "Read":
-      return `Reading ${fileName}`;
+      return { text: `Reading ${fileName}` };
     case "Edit":
     case "Write":
-      return `Editing ${fileName}`;
-    case "Bash":
-      return String(input?.["description"] ?? "Running a command");
+      return { text: `Editing ${fileName}` };
+    case "Bash": {
+      const command = String(input?.["command"] ?? "");
+      const description = input?.["description"];
+      return {
+        text:
+          typeof description === "string" && description !== "" ? description : "Running a command",
+        ...(command === "" ? {} : { detail: command }),
+      };
+    }
     case "Skill":
-      return `Using the ${String(input?.["skill"])} skill`;
+      return { text: `Using the ${String(input?.["skill"])} skill` };
+    case PICTURE_TOOL_ID:
+      return { text: `Looking at slide ${String(input?.["slide"])}` };
+    case "Grep":
+    case "Glob":
+      return {
+        text: "Searching the code",
+        ...(typeof input?.["pattern"] === "string" ? { detail: input["pattern"] } : {}),
+      };
     default:
-      return "Searching the code";
+      return { text: "Searching the code" };
   }
 }

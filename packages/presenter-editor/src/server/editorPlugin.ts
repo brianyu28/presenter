@@ -7,6 +7,7 @@ import type { Plugin } from "vite";
 
 import { AGENT_PATH, AgentRequest, Api, EDITOR_PATH, TOKEN_HEADER } from "../shared/protocol";
 import { AgentRunner, getFileChange } from "./agents/AgentRunner";
+import { answerMcpMessage } from "./agents/pictureTool";
 import { AnimationEditor } from "./AnimationEditor";
 import { ComponentCatalog } from "./ComponentCatalog";
 import { ConversationStore } from "./ConversationStore";
@@ -18,10 +19,17 @@ import { SettingsStore } from "./SettingsStore";
 import { SlideCode } from "./SlideCode";
 import { SlideEditor } from "./SlideEditor";
 import { SourceEditor } from "./SourceEditor";
-import { isSourceFile as isCodeFile, SourceFiles } from "./SourceFiles";
+import { Duplicator } from "./Duplicator";
+import { isCodeFile } from "./fileSystem";
+import { ListEditor } from "./ListEditor";
+import { OptionEditor } from "./OptionEditor";
+import { SlideFiles } from "./SlideFiles";
+import { SourceFiles } from "./SourceFiles";
 import { SourceModules } from "./SourceModules";
 import { traceProperties } from "./traceProperties";
 
+/** Where agents find the editor's MCP server, which draws slides for them */
+const MCP_PATH = "mcp";
 const ASSETS: Record<string, string> = {
   "client.css": "text/css",
   "client.js": "text/javascript",
@@ -41,7 +49,16 @@ export function editorPlugin(root: string): Plugin {
   const editor = new SourceEditor(modules, files);
   const catalog = new ComponentCatalog(files);
   const slideCode = new SlideCode(modules, files, editor);
-  const slideEditor = new SlideEditor(modules, files, slideCode, catalog);
+  const slideFiles = new SlideFiles(modules, files, catalog);
+  const slideEditor = new SlideEditor(
+    files,
+    slideCode,
+    catalog,
+    slideFiles,
+    new Duplicator(modules),
+  );
+  const listEditor = new ListEditor(modules, slideCode, slideFiles);
+  const optionEditor = new OptionEditor(slideCode, catalog);
   const animationEditor = new AnimationEditor(modules, slideCode, catalog);
   const settings = new SettingsStore(files.root);
   const agentRunner = new AgentRunner(files, editor, settings);
@@ -68,8 +85,8 @@ export function editorPlugin(root: string): Plugin {
         library,
         name,
       })),
-    getComponentCalls: (request) => slideEditor.getComponentCalls(request),
-    setOption: (request) => slideEditor.setOption(request),
+    getComponentCalls: (request) => optionEditor.getComponentCalls(request),
+    setOption: (request) => optionEditor.setOption(request),
     addObject: (request) => slideEditor.addObject(request),
     addImage: (request) => slideEditor.addImage(request),
     duplicateObjects: (request) => slideEditor.duplicateObjects(request),
@@ -77,13 +94,14 @@ export function editorPlugin(root: string): Plugin {
     pasteObjects: (request) => slideEditor.pasteObjects(request),
     addSlide: (request) => slideEditor.addSlide(request),
     duplicateSlide: (request) => slideEditor.duplicateSlide(request),
-    removeItems: (request) => slideEditor.removeItems(request),
-    moveItem: (request) => slideEditor.moveItem(request),
-    groupItems: (request) => slideEditor.groupItems(request),
-    ungroupItem: (request) => slideEditor.ungroupItem(request),
-    getGroupOptions: (request) => slideEditor.getGroupOptions(request),
-    getItemName: (request) => slideEditor.getItemName(request),
-    renameItem: (request) => slideEditor.renameItem(request),
+    removeItems: (request) => listEditor.removeItems(request),
+    moveItem: (request) => listEditor.moveItem(request),
+    moveItems: (request) => listEditor.moveItems(request),
+    groupItems: (request) => listEditor.groupItems(request),
+    ungroupItem: (request) => listEditor.ungroupItem(request),
+    getGroupOptions: (request) => listEditor.getGroupOptions(request),
+    getItemName: (request) => listEditor.getItemName(request),
+    renameItem: (request) => listEditor.renameItem(request),
 
     getAnimationMethods: (request) => animationEditor.getAnimationMethods(request),
     addAnimation: (request) => animationEditor.addAnimation(request),
@@ -106,7 +124,8 @@ export function editorPlugin(root: string): Plugin {
         isEditable: files.isEditable(realFile),
       };
     },
-    saveCode: ({ before, code, file }) => {
+    saveCode: ({ before, code, file: savedFile }) => {
+      const file = path.resolve(files.root, savedFile);
       if (!isCodeFile(file) || !files.isEditable(file)) {
         throw new EditorError("This file can't be changed here.");
       }
@@ -157,6 +176,10 @@ export function editorPlugin(root: string): Plugin {
       conversationStore.save(conversation);
       return null;
     },
+    submitPicture: (picture) => {
+      agentRunner.pictures.receive(picture);
+      return null;
+    },
     deleteConversation: ({ id }) => {
       const deleted = conversationStore.delete(id);
       if (deleted?.reference) {
@@ -173,7 +196,7 @@ export function editorPlugin(root: string): Plugin {
     async transform(code, id) {
       // Positions need to match the file, which they won't if something else has changed the code
       if (
-        !isSourceFile(id) ||
+        !isTracedFile(id) ||
         !path.isAbsolute(id) ||
         !existsSync(id) ||
         readFileSync(id, "utf8") !== code
@@ -187,7 +210,7 @@ export function editorPlugin(root: string): Plugin {
           files.getLibraryName(id) === null,
           async (source) => {
             const importedId = (await this.resolve(source, id))?.id;
-            return importedId !== undefined && isSourceFile(importedId) ? importedId : null;
+            return importedId !== undefined && isTracedFile(importedId) ? importedId : null;
           },
         );
       } catch {
@@ -204,6 +227,24 @@ export function editorPlugin(root: string): Plugin {
     },
 
     configureServer(server) {
+      // The components that can be added change as files are added and removed
+      for (const change of ["add", "unlink", "change"] as const) {
+        server.watcher.on(change, (file: string) => {
+          catalog.noticeFile(file, change);
+          // Pictures of slides for agents wait for changes to the presentation to load
+          if ((server.moduleGraph.getModulesByFile(file)?.size ?? 0) > 0) {
+            agentRunner.pictures.noticeChange();
+          }
+        });
+      }
+      server.httpServer?.on("listening", () => {
+        const address = server.httpServer?.address();
+        if (address !== null && typeof address === "object") {
+          const host =
+            address.family === "IPv6" && address.address === "::1" ? "[::1]" : "127.0.0.1";
+          agentRunner.setPictureUrl(`http://${host}:${address.port}${EDITOR_PATH}${MCP_PATH}`);
+        }
+      });
       server.middlewares.use((request, response, next) => {
         const url = new URL(request.url ?? "/", "http://localhost");
         if (!url.pathname.startsWith(EDITOR_PATH)) {
@@ -221,6 +262,8 @@ export function editorPlugin(root: string): Plugin {
           send(response, 200, "text/html", getEditorPage(token, server.config.base));
         } else if (contentType !== undefined) {
           send(response, 200, contentType, readFileSync(path.join(assetsDirectory, name), "utf8"));
+        } else if (name === MCP_PATH) {
+          void handleMcpRequest(agentRunner, request, response);
         } else if (name.startsWith("api/") && request.method === "POST") {
           if (request.headers[TOKEN_HEADER] !== token) {
             send(response, 403, "text/plain", "Not allowed");
@@ -259,6 +302,45 @@ async function handleApiRequest(
     const message = error instanceof Error ? error.message : String(error);
     const isStale = error instanceof StaleCodeError;
     send(response, 400, "application/json", JSON.stringify({ error: message, isStale }));
+  }
+}
+
+/**
+ * Answers the agent that's running when it uses the editor's MCP server, which only it can. Each
+ * message gets a JSON answer, rather than a stream.
+ */
+async function handleMcpRequest(
+  agentRunner: AgentRunner,
+  request: IncomingMessage,
+  response: ServerResponse,
+): Promise<void> {
+  const token = /^Bearer (.+)$/.exec(request.headers.authorization ?? "")?.[1];
+  if (!agentRunner.canUsePictures(token)) {
+    send(response, 403, "text/plain", "Not allowed");
+    return;
+  }
+  if (request.method !== "POST") {
+    // There's nothing to stream, which the method for waiting for messages is for
+    send(response, 405, "text/plain", "Only POST is supported");
+    return;
+  }
+  try {
+    const answer = await answerMcpMessage(JSON.parse(await readBody(request)), (slide, build) =>
+      agentRunner.pictures.draw(slide, build),
+    );
+    if (answer === null) {
+      response.writeHead(202).end();
+    } else {
+      send(response, 200, "application/json", JSON.stringify(answer));
+    }
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    send(
+      response,
+      400,
+      "application/json",
+      JSON.stringify({ jsonrpc: "2.0", id: null, error: { code: -32700, message } }),
+    );
   }
 }
 
@@ -322,8 +404,9 @@ function send(response: ServerResponse, status: number, contentType: string, bod
   response.end(body);
 }
 
-function isSourceFile(id: string): boolean {
-  return /\.[cm]?[jt]sx?$/.test(id) && !id.includes("/node_modules/");
+/** Whether a file is one whose calls are traced, which is any code that isn't installed. */
+function isTracedFile(id: string): boolean {
+  return isCodeFile(id) && !/[/\\]node_modules[/\\]/.test(id);
 }
 
 function isLocalHost(host: string | undefined): boolean {

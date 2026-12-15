@@ -117,6 +117,8 @@ export interface SiteInfo extends Range {
   readonly callee: string;
   /** The library that the call is in, or null if it's in the presentation */
   readonly library: string | null;
+  /** The `const` that the call's result is kept in, if the call is its whole value */
+  readonly variable: string | null;
 }
 
 /** A change to a source file. */
@@ -502,11 +504,30 @@ export interface SavedConversation {
   readonly turns: SavedTurn[];
 }
 
+/** A slide that the page drew for an agent, as a PNG in base 64, or why it couldn't. */
+export interface SlidePicture {
+  readonly id: string;
+  readonly image: string | null;
+  readonly error: string | null;
+}
+
 /** Something that happens while an agent works, which are sent as lines of JSON. */
 export type AgentEvent =
   | { readonly type: "conversation"; readonly conversation: AgentConversation }
   | { readonly type: "text"; readonly text: string }
-  | { readonly type: "activity"; readonly text: string }
+  /** What an agent has started to do, with the command that it's running, if it is */
+  | { readonly type: "activity"; readonly text: string; readonly detail?: string }
+  /**
+   * Asks the page to draw a slide for the agent, from 1, at a build or at its end if that's null,
+   * once it has loaded files that changed at the time given. It answers with `submitPicture`.
+   */
+  | {
+      readonly type: "picture";
+      readonly id: string;
+      readonly slide: number;
+      readonly build: number | null;
+      readonly changedAt: number;
+    }
   /** Always the last event */
   | {
       readonly type: "finish";
@@ -577,6 +598,11 @@ export interface Api {
 
   removeItems(request: { items: ListItem[] }): Result<HistoryState>;
   moveItem(request: { item: ListItem; index: number }): Result<HistoryState>;
+  /**
+   * Moves items in the same list next to each other, in the order that they're in, as one step.
+   * The first one ends up at `index` in the new order, as with `moveItem`.
+   */
+  moveItems(request: { items: ListItem[]; index: number }): Result<HistoryState>;
   /** Puts objects that are in the same list into a group */
   groupItems(request: { items: ListItem[] }): Result<HistoryState>;
   ungroupItem(request: { item: ListItem }): Result<HistoryState>;
@@ -639,6 +665,8 @@ export interface Api {
   revertChanges(request: { changes: TurnChange[] }): Result<HistoryState>;
   getConversations(request: Record<string, never>): Result<SavedConversation[]>;
   saveConversation(request: { conversation: SavedConversation }): Result<null>;
+  /** Answers an agent's request to see a slide. */
+  submitPicture(request: SlidePicture): Result<null>;
   deleteConversation(request: { id: string }): Result<null>;
   /** Stops the agent that's running, which still finishes and keeps what it's changed. */
   stopAgent(request: Record<string, never>): null;

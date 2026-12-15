@@ -186,7 +186,7 @@ export class CurrentBuild {
   setChangingOriginal(isChangingOriginal: boolean): void {
     this.isChangingOriginal = isChangingOriginal;
     this.editor.overlay.showSelection();
-    void this.editor.panel.update();
+    void this.editor.propertiesPanel.update();
   }
 }
 

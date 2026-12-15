@@ -1,11 +1,7 @@
-import type {
-  Expression as ExpressionNode,
-  Function as FunctionNode,
-  Statement,
-  VariableDeclaration,
-} from "@babel/types";
+import type { Function as FunctionNode, Statement, VariableDeclaration } from "@babel/types";
 
-import { getChildNodes, Located, Node, walk, withoutTypes } from "./ast";
+import { isReference, Located, Node, walk, withoutTypes } from "./ast";
+import { getAncestors, getDeclaration, getDeclaredNames, isFunction } from "./scopes";
 import { SourceModule, SourceModules } from "./SourceModules";
 
 export type { FunctionNode };
@@ -80,82 +76,6 @@ export function getOwnerName(module: SourceModule, { end, start }: Located): str
     (candidate) => candidate.start <= start && candidate.end >= end,
   );
   return statement === undefined ? null : (getDeclaredNames(statement)[0] ?? null);
-}
-
-/** Returns the names of the values that a statement declares, including destructured ones. */
-export function getDeclaredNames(statement: Statement): string[] {
-  if (statement.type === "ImportDeclaration") {
-    return statement.specifiers.map(({ local }) => local.name);
-  }
-  const declaration = getDeclaration(statement);
-  if (declaration?.type === "FunctionDeclaration" || declaration?.type === "ClassDeclaration") {
-    return declaration.id ? [declaration.id.name] : [];
-  }
-  return declaration?.type === "VariableDeclaration"
-    ? declaration.declarations.flatMap(({ id }) => getPatternNames(id))
-    : [];
-}
-
-/** Returns the names that a pattern like `{ x, y: [a, b] }` declares. */
-function getPatternNames(pattern: Node): string[] {
-  switch (pattern.type) {
-    case "Identifier":
-      return [pattern.name];
-    case "AssignmentPattern":
-      return getPatternNames(pattern.left);
-    case "RestElement":
-      return getPatternNames(pattern.argument);
-    case "ArrayPattern":
-      return pattern.elements.flatMap((element) => (element ? getPatternNames(element) : []));
-    case "ObjectPattern":
-      return pattern.properties.flatMap((property) =>
-        getPatternNames(property.type === "RestElement" ? property : property.value),
-      );
-    default:
-      return [];
-  }
-}
-
-/**
- * Returns the innermost scope that declares a name, as seen from somewhere in a module, like the
- * function that has it as a parameter. Returns null if nothing in the module declares it.
- */
-export function findScope(module: SourceModule, from: Located, name: string): Node | null {
-  return getAncestors(module, from).findLast((scope) => declaresInScope(scope, name)) ?? null;
-}
-
-/** Whether a block, function, or loop declares a name of its own. */
-export function declaresInScope(scope: Node, name: string): boolean {
-  if (isFunction(scope)) {
-    return scope.params.some((param) => getPatternNames(param).includes(name));
-  }
-  switch (scope.type) {
-    case "Program":
-    case "BlockStatement":
-      return scope.body.some((statement) => getDeclaredNames(statement).includes(name));
-    case "ForStatement":
-      return scope.init?.type === "VariableDeclaration" && declares(scope.init, name);
-    case "ForOfStatement":
-    case "ForInStatement":
-      return scope.left.type === "VariableDeclaration" && declares(scope.left, name);
-    case "CatchClause":
-      return scope.param ? getPatternNames(scope.param).includes(name) : false;
-    default:
-      return false;
-  }
-}
-
-/** Returns the nodes that contain a node, starting with the whole program. */
-export function getAncestors(module: SourceModule, { end, start }: Located): Node[] {
-  const ancestors: Node[] = [];
-  let current: Node | undefined = module.ast.program;
-  while (current !== undefined) {
-    ancestors.push(current);
-    current = (getChildNodes(current) as Located[]).find(
-      (child) => child.start <= start && child.end >= end,
-    );
-  }
-  return ancestors;
 }
 
 function findInScope(
@@ -270,40 +190,24 @@ function findExport(
   visited.add(module);
 
   const { program } = module.ast;
-  const { body } = program;
-  const findLocal = (localName: string): Binding => {
-    const binding = findInScope(modules, module, program, localName) ?? UNKNOWN;
+  for (const exported of getExports(module)) {
+    if (exported.name !== name) {
+      continue;
+    }
+    if (exported.source !== null) {
+      const source = modules.getImport(module, exported.source);
+      return source && findExport(modules, source, exported.localName!, visited);
+    }
+    if (exported.localName === null) {
+      return exported.node !== null && isFunction(exported.node)
+        ? { type: "function", fn: exported.node }
+        : UNKNOWN;
+    }
+    const binding = findInScope(modules, module, program, exported.localName) ?? UNKNOWN;
     return binding.type === "constant" ? { ...binding, isExported: true } : binding;
-  };
-
-  for (const statement of body) {
-    if (statement.type === "ExportDefaultDeclaration" && name === "default") {
-      const { declaration } = statement;
-      if (declaration.type === "Identifier") {
-        return findLocal(declaration.name);
-      }
-      return isFunction(declaration) ? { type: "function", fn: declaration } : UNKNOWN;
-    }
-    if (statement.type === "ExportNamedDeclaration") {
-      if (
-        statement.declaration &&
-        findInStatement(modules, module, program, statement, name) !== null
-      ) {
-        return findLocal(name);
-      }
-      for (const specifier of statement.specifiers) {
-        if (specifier.type === "ExportSpecifier" && getName(specifier.exported) === name) {
-          if (!statement.source) {
-            return findLocal(specifier.local.name);
-          }
-          const source = modules.getImport(module, statement.source.value);
-          return source && findExport(modules, source, specifier.local.name, visited);
-        }
-      }
-    }
   }
 
-  for (const statement of body) {
+  for (const statement of program.body) {
     if (statement.type === "ExportAllDeclaration") {
       const source = modules.getImport(module, statement.source.value);
       const binding = source && findExport(modules, source, name, visited);
@@ -313,6 +217,62 @@ function findExport(
     }
   }
   return null;
+}
+
+/** Something that a module exports by name. */
+interface Export {
+  /** What other modules import it as */
+  readonly name: string;
+  /** What the module itself calls it, if it has a name in the module */
+  readonly localName: string | null;
+  /** What's exported, if it doesn't have a name in the module, like `export default () => …` */
+  readonly node: Node | null;
+  /** The module that it comes from, if it's exported from another one */
+  readonly source: string | null;
+}
+
+/** Returns what a module exports by name, in order, other than what `export *` adds. */
+export function getExports(module: SourceModule): Export[] {
+  return module.ast.program.body.flatMap((statement): Export[] => {
+    if (statement.type === "ExportDefaultDeclaration") {
+      const { declaration } = statement;
+      return declaration.type === "Identifier"
+        ? [{ name: "default", localName: declaration.name, node: null, source: null }]
+        : [{ name: "default", localName: null, node: declaration, source: null }];
+    }
+    if (statement.type !== "ExportNamedDeclaration") {
+      return [];
+    }
+    const declared = getDeclaredNames(statement).map((localName): Export => ({
+      name: localName,
+      localName,
+      node: null,
+      source: null,
+    }));
+    const specified = statement.specifiers.flatMap((specifier): Export[] => {
+      const exportedName = getName(specifier.exported);
+      return specifier.type === "ExportSpecifier" && exportedName !== null
+        ? [
+            {
+              name: exportedName,
+              localName: specifier.local.name,
+              node: null,
+              source: statement.source?.value ?? null,
+            },
+          ]
+        : [];
+    });
+    return [...declared, ...specified];
+  });
+}
+
+/** Returns the name that a module exports one of its own values as, if it does. */
+export function findExportName(module: SourceModule, localName: string): string | null {
+  return (
+    getExports(module).find(
+      (exported) => exported.source === null && exported.localName === localName,
+    )?.name ?? null
+  );
 }
 
 /** Returns how to get a variable's value from what's being destructured, or null if it's not there. */
@@ -361,10 +321,7 @@ function findInPattern(pattern: Node, name: string): Access[] | "unknown" | null
 function countNames(scope: Node, name: string): number {
   let count = 0;
   walk(scope, (node, parent) => {
-    const isKey =
-      (parent?.type === "MemberExpression" && parent.property === node && !parent.computed) ||
-      (parent?.type === "ObjectProperty" && parent.key === node && !parent.computed);
-    if (node.type === "Identifier" && node.name === name && !isKey) {
+    if (isReference(node, parent) && (node as { name: string }).name === name) {
       count++;
     }
   });
@@ -375,25 +332,7 @@ function declares({ declarations }: VariableDeclaration, name: string): boolean 
   return declarations.some(({ id }) => findInPattern(id, name) !== null);
 }
 
-function getDeclaration(statement: Statement): Statement | ExpressionNode | null | undefined {
-  return statement.type === "ExportNamedDeclaration" ||
-    statement.type === "ExportDefaultDeclaration"
-    ? (statement.declaration as Statement | null | undefined)
-    : statement;
-}
-
 /** Returns the name of a property, import, or export. */
 export function getName(node: Node): string | null {
   return node.type === "Identifier" ? node.name : node.type === "StringLiteral" ? node.value : null;
-}
-
-function isFunction(node: Node): node is Located<FunctionNode> {
-  return [
-    "FunctionDeclaration",
-    "FunctionExpression",
-    "ArrowFunctionExpression",
-    "ObjectMethod",
-    "ClassMethod",
-    "ClassPrivateMethod",
-  ].includes(node.type);
 }

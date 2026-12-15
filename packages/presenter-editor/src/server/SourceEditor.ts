@@ -4,10 +4,13 @@ import path from "path";
 import MagicString from "magic-string";
 
 import { Change, HistoryState } from "../shared/protocol";
-import { applyChanges, ImportEditor } from "./codeEdits";
+import { parseSource } from "./ast";
+import { applyChanges } from "./codeEdits";
 import { EditorError, StaleCodeError } from "./EditorError";
+import { isCodeFile } from "./fileSystem";
 import { Formatter } from "./formatCode";
-import { isSourceFile, SourceFiles } from "./SourceFiles";
+import { ImportEditor } from "./ImportEditor";
+import { SourceFiles } from "./SourceFiles";
 import { SourceModule, SourceModules } from "./SourceModules";
 
 /** What's in a file, or null if there isn't one. Anything that isn't code is a buffer. */
@@ -86,7 +89,7 @@ export class SourceEditor {
           file,
           before: oldContents,
           after:
-            newContents === null || !isSourceFile(file)
+            newContents === null || !isCodeFile(file)
               ? newContents
               : await this.formatter.format(
                   file,
@@ -177,7 +180,21 @@ export class SourceEditor {
           : { ...edit, after: await this.formatter.format(file, before, after) };
       }),
     );
-    return formattedEdits.filter(({ before, after }) => before !== after);
+    const changed = formattedEdits.filter(({ before, after }) => before !== after);
+    // An edit should never break a file, but if it would, it's better to not make it at all
+    for (const { after, file } of changed) {
+      if (typeof after === "string" && isCodeFile(file)) {
+        try {
+          parseSource(after, file);
+        } catch (cause) {
+          throw new EditorError(
+            `This would have left ${path.basename(file)} with code that doesn't work, so nothing was changed.`,
+            { cause },
+          );
+        }
+      }
+    }
+    return changed;
   }
 
   undo(): HistoryState {
@@ -253,16 +270,33 @@ function writeEdits(edits: FileChange[]): void {
   // Files are added before anything uses them, and removed after nothing does
   const getOrder = ({ after, before }: FileChange) =>
     before === null ? 0 : after === null ? 2 : 1;
-  for (const { after, file } of edits.toSorted((a, b) => getOrder(a) - getOrder(b))) {
-    if (isUnchanged(file, after)) {
-      continue;
+  const written: FileChange[] = [];
+  try {
+    for (const edit of edits.toSorted((a, b) => getOrder(a) - getOrder(b))) {
+      if (!isUnchanged(edit.file, edit.after)) {
+        written.push(edit);
+        writeContents(edit.file, edit.after);
+      }
     }
-    if (after === null) {
-      rmSync(file);
-    } else {
-      mkdirSync(path.dirname(file), { recursive: true });
-      writeFileSync(file, after);
+  } catch (error) {
+    // A step is all or nothing, so files that were already written are put back
+    for (const { before, file } of written.toReversed()) {
+      try {
+        writeContents(file, before);
+      } catch {
+        // The original error says more about what went wrong
+      }
     }
+    throw error;
+  }
+}
+
+function writeContents(file: string, contents: Contents): void {
+  if (contents === null) {
+    rmSync(file, { force: true });
+  } else {
+    mkdirSync(path.dirname(file), { recursive: true });
+    writeFileSync(file, contents);
   }
 }
 

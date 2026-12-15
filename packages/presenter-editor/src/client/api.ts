@@ -61,6 +61,7 @@ export const api = {
   duplicateSlide: (item: ListItem) => request("duplicateSlide", { item }),
   removeItems: (items: ListItem[]) => request("removeItems", { items }),
   moveItem: (item: ListItem, index: number) => request("moveItem", { item, index }),
+  moveItems: (items: ListItem[], index: number) => request("moveItems", { items, index }),
   groupItems: (body: Body<"groupItems">) => request("groupItems", body),
   ungroupItem: (item: ListItem) => request("ungroupItem", { item }),
   getGroupOptions: (item: ListItem) => request("getGroupOptions", { item }),
@@ -90,6 +91,7 @@ export const api = {
   revertChanges: (body: Body<"revertChanges">) => request("revertChanges", body),
   getConversations: () => request("getConversations", {}),
   saveConversation: (body: Body<"saveConversation">) => request("saveConversation", body),
+  submitPicture: (body: Body<"submitPicture">) => request("submitPicture", body),
   deleteConversation: (body: Body<"deleteConversation">) => request("deleteConversation", body),
   /** Runs an agent until it finishes, and reports what it does along the way. */
   async runAgent(body: AgentRequest, onEvent: (event: AgentEvent) => void): Promise<void> {

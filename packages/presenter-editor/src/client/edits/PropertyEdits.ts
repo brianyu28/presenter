@@ -67,7 +67,7 @@ export class PropertyEdits {
     if (changes.length === 0 || this.editor.agents.isLocked()) {
       return;
     }
-    const { panel, preview, source } = this.editor;
+    const { propertiesPanel, preview, source } = this.editor;
     // Shows the change right away, since working out how to make it takes a moment
     preview.show(...changes.map(({ selected, values }) => ({ object: selected.object, values })));
     let didChange = false;
@@ -81,7 +81,7 @@ export class PropertyEdits {
     } finally {
       if (!didChange) {
         preview.clear();
-        void panel.update();
+        void propertiesPanel.update();
       }
     }
   }
@@ -92,7 +92,7 @@ export class PropertyEdits {
     const selections = selection.getAll();
     await source.loadSources(selections.map(({ object }) => object));
     const planned = selections.flatMap((selected, index) => {
-      const edit = this.planOwnEdit(selected.object, values[index] ?? {});
+      const { edit } = this.planOwnParts(selected.object, values[index] ?? {});
       return edit === null || edit.changes.length === 0 ? [] : [{ selected, edit }];
     });
     if (planned.length > 0) {
@@ -124,6 +124,27 @@ export class PropertyEdits {
     }));
     const plan = planEdit(session!.runtime, targets, INPUT_SETTINGS);
     return [plan?.edit, plan?.alternative].find((option) => option?.subject === "") ?? null;
+  }
+
+  /**
+   * Plans as much of a change to an object itself as it can, leaving out properties that come from
+   * code that it shares, like the body of a function that made it. Its sources need to be loaded.
+   */
+  planOwnParts(
+    object: SlideObject,
+    values: PropertyValues,
+  ): { edit: PlannedEdit | null; skipped: string[] } {
+    const edit = this.planOwnEdit(object, values);
+    if (edit !== null) {
+      return { edit, skipped: [] };
+    }
+    const keys = Object.keys(values);
+    const own = keys.filter((key) => this.planOwnEdit(object, { [key]: values[key] }) !== null);
+    const ownValues = Object.fromEntries(own.map((key) => [key, values[key]]));
+    return {
+      edit: own.length === 0 ? null : this.planOwnEdit(object, ownValues),
+      skipped: keys.filter((key) => !own.includes(key)),
+    };
   }
 
   /** Changes one object, and offers other ways to change it. Returns whether it was changed. */
@@ -210,7 +231,7 @@ export class PropertyEdits {
     const names = await Promise.all(
       changes.map(async ({ selected }) => {
         const found = selection.findItem(selected);
-        return found === null ? null : (await api.getItemName(found.item)).name;
+        return found === null ? null : await source.getItemName(found.item);
       }),
     );
     const adjusted = changes.map((change, index): ObjectChange => {
@@ -377,14 +398,14 @@ export class PropertyEdits {
   }
 
   /** Explains why an object can't be changed, and offers what can be done about it. */
-  showLock(object: SlideObject, sources: PropertySource[]): void {
+  showLock(object: SlideObject, sources: PropertySource[], reason?: string): void {
     const { header, messages, source } = this.editor;
     const lock = sources.find((other) => other.lock !== null)?.lock;
     const location = source.getLocation(object);
     messages.showNote(
       lock
         ? `This comes from shared code in ${lock.library}${lock.isEditable ? "." : ", which can’t be changed here."}`
-        : "The code for this cannot be edited visually.",
+        : (reason ?? "The code for this cannot be edited visually."),
       lock?.isEditable === true && header.createSharedCodeButton(),
       location !== undefined &&
         createElement("button", { onclick: () => void api.openInEditor(location) }, ["Open code"]),

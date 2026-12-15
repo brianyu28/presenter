@@ -3,7 +3,14 @@ import type { SlideObject } from "presenter";
 import type { Point } from "../canvas/hitTesting";
 import type { Editor } from "../editor";
 import { findItem, FoundItem } from "./lists";
-import { findAncestry, getChildren, getObjectAtPath, getPathToObject, ObjectPath } from "./objects";
+import {
+  findAncestry,
+  getChildren,
+  getObjectAtPath,
+  getPathToObject,
+  isSamePath,
+  ObjectPath,
+} from "./objects";
 
 export interface SelectedObject {
   readonly path: ObjectPath;
@@ -38,7 +45,7 @@ export class Selection {
       object === null || slide === null
         ? null
         : getPathToObject(slide, position.slideIndex, [...parents, object]);
-    if (path?.childIndices.join() !== this.main?.path.childIndices.join()) {
+    if (!isSamePath(path, this.main?.path) && (path !== null || this.main !== null)) {
       build.isChangingOriginal = false;
     }
     this.main =
@@ -187,8 +194,7 @@ export class Selection {
     if (main === null || path === null) {
       return;
     }
-    const isSamePath = ({ childIndices }: ObjectPath) =>
-      childIndices.join() === path.childIndices.join();
+    const isAtPath = (other: ObjectPath) => isSamePath(other, path);
     if (object === main.object) {
       // The next one becomes the main one
       const extras = this.getExtras();
@@ -197,8 +203,8 @@ export class Selection {
       }
       return;
     }
-    if (this.extraPaths.some(isSamePath)) {
-      this.extraPaths = this.extraPaths.filter((other) => !isSamePath(other));
+    if (this.extraPaths.some(isAtPath)) {
+      this.extraPaths = this.extraPaths.filter((other) => !isAtPath(other));
     } else {
       this.extraPaths = [...this.extraPaths, path];
       void source.loadInfos(object).then(() => source.loadTraces(object));
@@ -261,6 +267,6 @@ export class Selection {
 
   private show(): void {
     this.editor.overlay.showSelection();
-    void this.editor.panel.update();
+    void this.editor.propertiesPanel.update();
   }
 }

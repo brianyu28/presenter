@@ -11,7 +11,7 @@ export class Header {
   /** The presentation's title */
   private readonly title = createElement("button", {
     className: "deck-title",
-    onclick: () => void this.editor.panel.focusPresentation(),
+    onclick: () => void this.editor.propertiesPanel.focusPresentation(),
   });
   private readonly sharedCodeLabel = createElement("span", {}, ["Edit shared code"]);
   private readonly sharedCodeButton = createElement(
@@ -98,8 +98,8 @@ export class Header {
         [createIcon("play"), "Present"],
       ),
       createSeparator(),
-      editor.edits.undoButton,
-      editor.edits.redoButton,
+      editor.history.undoButton,
+      editor.history.redoButton,
       createSeparator(),
       createElement(
         "button",
@@ -138,7 +138,7 @@ export class Header {
   }
 
   private setEditingSharedCode(isEditing: boolean): void {
-    const { messages, panel, source } = this.editor;
+    const { messages, propertiesPanel, source } = this.editor;
     source.isEditingSharedCode = isEditing;
     const label = isEditing ? "Done editing shared code" : "Edit shared code";
     this.sharedCodeLabel.textContent = label;
@@ -147,7 +147,7 @@ export class Header {
     this.fit();
     document.body.classList.toggle("editing-shared-code", isEditing);
     messages.hideNote();
-    void panel.update();
+    void propertiesPanel.update();
   }
 
   /** Leaves out the shared code button's label when the header doesn't have room for it. */

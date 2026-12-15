@@ -22,16 +22,10 @@ export class DeckStyles {
   async setThemeValue(group: ThemeGroup, value: ThemeValue, text: string): Promise<boolean> {
     let didSucceed = false;
     await this.editor.edits.run(async () => {
-      const { agents, edits, frame } = this.editor;
-      if (agents.isLocked()) {
-        return;
-      }
-      const history = await api.setThemeValue({ file: group.file, value, text });
-      edits.showHistory(history);
-      didSucceed = true;
-      if (history.didChange) {
-        await frame.waitForReload();
-      }
+      const result = await this.editor.edits.save(async () => ({
+        history: await api.setThemeValue({ file: group.file, value, text }),
+      }));
+      didSucceed = result !== null;
     });
     return didSucceed;
   }

@@ -286,7 +286,7 @@ export class AnimationControls {
         const options = otherCall.options.filter(
           (option) => !MINOR_ANIMATION_KEYS.has(option.name),
         );
-        return this.editor.panel.options.createSections({
+        return this.editor.propertiesPanel.options.createSections({
           call: { ...otherCall, options },
           getOwner: () => this.editor.build.activeAnimation,
           heading: `${otherCall.name} options`,

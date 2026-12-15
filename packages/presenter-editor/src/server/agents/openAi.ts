@@ -6,7 +6,14 @@ import path from "path";
 import { AgentDetails, AgentModel } from "../../shared/protocol";
 import { DEFAULT_CHOICE, toRecord } from "../../shared/settings";
 import { AgentOutput, AgentTask, BuiltInAgent } from "./Agent";
-import { describeFileTool, FILE_TOOLS, FileTools } from "./fileTools";
+import { describeFileTool, FILE_TOOLS, FileTools, ToolDefinition } from "./fileTools";
+import {
+  describePicture,
+  PICTURE_TOOL_DESCRIPTION,
+  PICTURE_TOOL_NAME,
+  PICTURE_TOOL_PARAMETERS,
+  readPictureRequest,
+} from "./pictureTool";
 
 /** Can be changed to use another server that works the same way, like a proxy. */
 const BASE_URL_VARIABLE = "OPENAI_BASE_URL";
@@ -22,6 +29,11 @@ const DETAILS_TIMEOUT = 10_000;
 const OTHER_MODELS =
   /audio|realtime|transcribe|tts|search|image|instruct|embedding|moderation|computer|research|-\d{4}(-\d{2}-\d{2})?$/;
 /** Replaces pictures from earlier messages, which are out of date and would be sent every time */
+const PICTURE_TOOL: ToolDefinition = {
+  name: PICTURE_TOOL_NAME,
+  description: PICTURE_TOOL_DESCRIPTION,
+  parameters: PICTURE_TOOL_PARAMETERS,
+};
 const OLD_IMAGE_TEXT = "(A picture from earlier, which is left out to keep requests small.)";
 
 /** An item in what OpenAI's Responses API is given and returns, which is saved as it is. */
@@ -96,7 +108,11 @@ export const openAi: BuiltInAgent = {
           model,
           instructions,
           input: history,
-          tools: FILE_TOOLS.map((tool) => ({ type: "function", strict: true, ...tool })),
+          tools: [...FILE_TOOLS, PICTURE_TOOL].map((tool) => ({
+            type: "function",
+            strict: true,
+            ...tool,
+          })),
           store: false,
           stream: true,
           ...(getEfforts(model).length > 0 && {
@@ -106,24 +122,32 @@ export const openAi: BuiltInAgent = {
           }),
         });
         const calls = output.filter(({ type }) => type === "function_call");
-        // Only saved along with what each call returned, since one can't be sent without the other
-        history.push(
-          ...output,
-          ...calls.map((call) => {
-            const input = parseArguments(call["arguments"]);
-            const name = String(call["name"]);
+        const results: Item[] = [];
+        // Pictures can't be what a tool returns, so they're sent after, as if from the person
+        const pictures: Item[] = [];
+        for (const call of calls) {
+          const input = parseArguments(call["arguments"]);
+          const name = String(call["name"]);
+          let result: string;
+          if (name === PICTURE_TOOL_NAME) {
+            const picture = await drawPicture(task, input, onOutput);
+            result = typeof picture === "string" ? picture : "The picture is in the next message.";
+            if (typeof picture !== "string") {
+              pictures.push(picture);
+            }
+          } else {
             onOutput({ type: "activity", text: describeFileTool(name, input) });
-            return {
-              type: "function_call_output",
-              call_id: call["call_id"],
-              output: tools.run(name, input),
-            };
-          }),
-        );
+            result = tools.run(name, input);
+          }
+          results.push({ type: "function_call_output", call_id: call["call_id"], output: result });
+        }
+        // Only saved along with what each call returned, since one can't be sent without the other
+        history.push(...output, ...results, ...pictures);
         writeHistory(id, history);
         if (calls.length === 0) {
           return null;
         }
+        onOutput({ type: "activity", text: "Thinking" });
         if (signal.aborted) {
           return "Stopped.";
         }
@@ -309,6 +333,30 @@ function getEfforts(id: string): string[] {
 }
 
 /** Gives the guide to Presenter.js along with the instructions, since it can't load skills. */
+/** Gets a picture of a slide from the editor, as a message, or what went wrong. */
+async function drawPicture(
+  task: AgentTask,
+  input: Record<string, unknown>,
+  onOutput: (output: Output) => void,
+): Promise<Item | string> {
+  const request = readPictureRequest(input);
+  if (typeof request === "string") {
+    return request;
+  }
+  onOutput({ type: "activity", text: `Looking at slide ${request.slide}` });
+  const result = await task.drawSlide(request.slide, request.build);
+  if ("error" in result) {
+    return result.error;
+  }
+  return {
+    role: "user",
+    content: [
+      { type: "input_text", text: describePicture(request.slide, request.build) },
+      { type: "input_image", image_url: `data:image/png;base64,${result.image}`, detail: "auto" },
+    ],
+  };
+}
+
 function createInstructions({ guidance, skillDirectory }: AgentTask): string {
   const skillFile = skillDirectory && path.join(skillDirectory, "SKILL.md");
   if (skillFile === null || !existsSync(skillFile)) {

@@ -9,6 +9,8 @@ import { CurrentBuild } from "./animation/CurrentBuild";
 import { api } from "./api";
 import { DragGuides } from "./canvas/DragGuides";
 import { Dragging } from "./canvas/Dragging";
+import { Nudging } from "./canvas/Nudging";
+import { PointerInput } from "./canvas/PointerInput";
 import { MotionGhost } from "./canvas/MotionGhost";
 import { Overlay } from "./canvas/Overlay";
 import { Playback } from "./canvas/Playback";
@@ -30,6 +32,7 @@ import { SlideOverview } from "./interface/SlideOverview";
 import { DeckStyles } from "./panel/DeckStyles";
 import { PropertiesPanel } from "./panel/PropertiesPanel";
 import { SidePanel } from "./panel/SidePanel";
+import { EditHistory } from "./session/EditHistory";
 import { EditQueue } from "./session/EditQueue";
 import { Navigation, Position } from "./session/Navigation";
 import { PresentationFrame, Session } from "./session/PresentationFrame";
@@ -56,6 +59,7 @@ export class Editor {
 
   // The presentation
   readonly frame = new PresentationFrame(this);
+  readonly history = new EditHistory(this);
   readonly edits = new EditQueue(this);
   readonly navigation = new Navigation(this);
   readonly selection = new Selection(this);
@@ -67,24 +71,26 @@ export class Editor {
   readonly playback = new Playback(this);
   readonly pointing = new Pointing(this);
   readonly ghost = new MotionGhost(this);
+  readonly pointerInput = new PointerInput(this);
   readonly overlay = new Overlay(this);
   readonly stage = new Stage(this);
   readonly guides = new DragGuides(this);
   readonly dragging = new Dragging(this);
+  readonly nudging = new Nudging(this);
   readonly textEditor = new TextEditor(this);
 
   // Changes
-  readonly properties = new PropertyEdits(this);
-  readonly objects = new ObjectEdits(this);
+  readonly propertyEdits = new PropertyEdits(this);
+  readonly objectEdits = new ObjectEdits(this);
   readonly insertion = new ObjectInsertion(this);
-  readonly slides = new SlideEdits(this);
+  readonly slideEdits = new SlideEdits(this);
   readonly animations = new AnimationEdits(this);
 
   // Panels, which show what's above
   readonly animationControls = new AnimationControls(this);
   readonly agents = new AgentController(this);
   readonly styles = new DeckStyles(this);
-  readonly panel = new PropertiesPanel(this);
+  readonly propertiesPanel = new PropertiesPanel(this);
   readonly sidePanel = new SidePanel(this);
   readonly header = new Header(this);
 
@@ -131,7 +137,8 @@ export class Editor {
     messages.showMessage("Loading presentation…");
     this.header.start();
     this.stage.start();
-    this.dragging.start();
+    this.pointerInput.start();
+    this.nudging.start();
     this.keyboard.start();
     this.overlay.element.addEventListener("contextmenu", (event) =>
       this.contextMenus.showObjectMenu(event),
@@ -142,7 +149,7 @@ export class Editor {
     this.frame.start();
     void settings.load().then(() => agents.load());
     // Edits from before the page was refreshed can still be undone
-    api.getHistory().then((history) => this.edits.showHistory(history), console.warn);
+    api.getHistory().then((history) => this.history.show(history), console.warn);
   }
 
   /** Draws the slide again, after something has changed how it looks. */
@@ -155,29 +162,33 @@ export class Editor {
   /** Shows a presentation that has loaded, which could be because of an edit. */
   onReady(session: Session): void {
     const { build, edits, insertion, navigation, overview, selection } = this;
-    const { slides, title } = session.presentation;
-    this.overlay.element.hidden = false;
-    document.title = `${title} – Presenter Editor`;
-    this.header.setTitle(title);
-    this.styles.onReady(session.presentation);
-    this.messages.onReady();
-    this.stage.layOut();
+    try {
+      const { slides, title } = session.presentation;
+      this.overlay.element.hidden = false;
+      document.title = `${title} – Presenter Editor`;
+      this.header.setTitle(title);
+      this.styles.onReady(session.presentation);
+      this.messages.onReady();
+      this.stage.layOut();
 
-    const result = edits.getResult(session);
-    const position = result.position ?? this.position;
-    const slideIndex = Math.min(position.slideIndex, slides.length - 1);
-    const buildCount = slides[slideIndex]?.animations.length ?? 0;
-    overview.onReady(session, slideIndex);
-    navigation.showBuild(slideIndex, Math.min(position.buildIndex, buildCount));
-    if (result.partIndex !== undefined) {
-      build.activePartIndex = result.partIndex;
+      const result = edits.getResult(session);
+      const position = result.position ?? this.position;
+      const slideIndex = Math.min(position.slideIndex, slides.length - 1);
+      const buildCount = slides[slideIndex]?.animations.length ?? 0;
+      overview.onReady(session, slideIndex);
+      navigation.showBuild(slideIndex, Math.min(position.buildIndex, buildCount));
+      if (result.partIndex !== undefined) {
+        build.activePartIndex = result.partIndex;
+      }
+      if (result.selection !== undefined) {
+        selection.selectPaths(result.selection);
+      } else {
+        selection.restore();
+      }
+    } finally {
+      // Something going wrong in showing it mustn't keep edits waiting
+      edits.finishEdit(session);
     }
-    if (result.selection !== undefined) {
-      selection.selectPaths(result.selection);
-    } else {
-      selection.restore();
-    }
-    edits.finishEdit(session);
     if (insertion.components.length === 0) {
       void insertion.loadComponents();
     }
@@ -185,6 +196,7 @@ export class Editor {
 
   /** Stops using a presentation, since it's about to reload. */
   onUnload(): void {
+    this.nudging.cancel();
     this.dragging.cancel();
     this.textEditor.close(true);
     this.playback.cancel();
@@ -229,7 +241,7 @@ export class Editor {
     this.sidePanel.setWidth(panelWidth);
     this.agents.updateComposer();
     if (this.sidePanel.isShowing("code")) {
-      void this.panel.update();
+      void this.propertiesPanel.update();
     }
   }
 }

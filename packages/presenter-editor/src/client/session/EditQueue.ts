@@ -1,14 +1,11 @@
 import type { HistoryState } from "../../shared/protocol";
 import { api, StaleCodeError } from "../api";
 import type { Editor } from "../editor";
-import { createElement } from "../interface/dom";
-import { createIcon } from "../interface/icons";
 import type { ObjectPath } from "./objects";
 import { RELOAD_TIMEOUT, Session } from "./PresentationFrame";
-import { findChangedSlide, getSlideStates } from "./slideChanges";
 
 /** What an edit should do to the presentation, once it reloads. */
-export interface ExpectedResult {
+interface ExpectedResult {
   /** Whether the presentation is how the edit was meant to make it */
   readonly isCorrect: (session: Session) => boolean;
   /** What to show once the edit is finished, if it's not what was there before */
@@ -52,17 +49,28 @@ const RECHECK_DELAY = 500;
  * starts, rather than when it's added, since both could be different objects by then.
  */
 export class EditQueue {
-  readonly undoButton = this.createHistoryButton("undo", "Undo", "⌘Z");
-  readonly redoButton = this.createHistoryButton("redo", "Redo", "⇧⌘Z");
   private readonly queue: QueuedAction[] = [];
   private isRunning = false;
-  private pendingEdit: PendingEdit | null = null;
-  /** The slides from before undoing or redoing something, to find out what that changed */
-  private slidesBeforeHistory: string[] | null = null;
+  private pending: PendingEdit | null = null;
+
+  private readonly beforeRunHooks: (() => void)[] = [];
 
   constructor(private readonly editor: Editor) {}
 
   /** Whether something is changing the code, or the presentation hasn't loaded with a change yet. */
+  private get pendingEdit(): PendingEdit | null {
+    return this.pending;
+  }
+
+  /**
+   * Notes the edit that the presentation is reloading because of. Lists that act on where objects
+   * are, like the layers, can't be used until then, since those places could change.
+   */
+  private setPendingEdit(edit: PendingEdit | null): void {
+    this.pending = edit;
+    document.body.classList.toggle("saving-edit", edit !== null);
+  }
+
   get isBusy(): boolean {
     return this.isRunning || !this.editor.frame.isReady;
   }
@@ -76,9 +84,16 @@ export class EditQueue {
    * Does something as soon as nothing else is changing the presentation, which is straight away if
    * nothing is. An action can make several edits, one after another, but shouldn't call this itself.
    */
+  /**
+   * Calls a function before each action is queued, like to save a movement from the arrow keys, so
+   * that whatever comes next happens to the object where it was moved to.
+   */
+  beforeRun(hook: () => void): void {
+    this.beforeRunHooks.push(hook);
+  }
+
   run(action: Action, options: ActionOptions = {}): Promise<void> {
-    // Whatever comes after a movement should happen to the object where it was moved to
-    this.editor.dragging.finishNudge();
+    this.beforeRunHooks.forEach((hook) => hook());
     return new Promise((finish) => {
       const previous = this.queue.at(-1);
       if (options.key !== undefined && previous?.key === options.key) {
@@ -121,6 +136,10 @@ export class EditQueue {
       // Something else has changed the code, so this is planned again once that has loaded
       if (await frame.waitForReload()) {
         await action();
+      } else {
+        this.editor.messages.showNote(
+          "The code changed, and the presentation didn’t load after that, so that wasn’t done.",
+        );
       }
     }
   }
@@ -144,7 +163,7 @@ export class EditQueue {
    * whether it changed anything and had the right effect. If it had a different one, it's undone.
    */
   async send(request: () => Promise<HistoryState>, expected: ExpectedResult): Promise<boolean> {
-    const { agents, messages, panel, playback, preview } = this.editor;
+    const { agents, messages, propertiesPanel, playback, preview } = this.editor;
     if (agents.isLocked()) {
       preview.clear();
       return false;
@@ -160,7 +179,7 @@ export class EditQueue {
         finish: (didSucceed) => {
           window.clearTimeout(timeout);
           if (this.pendingEdit === pendingEdit) {
-            this.pendingEdit = null;
+            this.setPendingEdit(null);
           }
           resolve(didSucceed);
         },
@@ -169,7 +188,7 @@ export class EditQueue {
         pendingEdit.finish(false);
         messages.showMessage("The code was changed, but the presentation hasn’t reloaded.");
       }, RELOAD_TIMEOUT);
-      this.pendingEdit = pendingEdit;
+      this.setPendingEdit(pendingEdit);
     });
 
     let history: HistoryState;
@@ -178,16 +197,39 @@ export class EditQueue {
     } catch (error) {
       this.pendingEdit?.finish(false);
       preview.clear();
-      void panel.update();
+      void propertiesPanel.update();
       throw error;
     }
-    this.showHistory(history);
+    this.editor.history.show(history);
     if (!history.didChange) {
       this.pendingEdit?.finish(false);
       preview.clear();
-      void panel.update();
+      void propertiesPanel.update();
     } else if (history.note !== undefined) {
       messages.showNote(history.note);
+    }
+    return result;
+  }
+
+  /**
+   * Changes the code in a way that doesn't need checking, like code that was typed or undoing, as
+   * part of an action. Waits for the presentation to reload if it changed anything.
+   */
+  async save<T extends { history: HistoryState | null }>(
+    request: () => Promise<T>,
+  ): Promise<T | null> {
+    const { agents, frame, messages } = this.editor;
+    if (agents.isLocked()) {
+      return null;
+    }
+    messages.hideNote();
+    const result = await request();
+    if (result.history !== null) {
+      this.editor.history.show(result.history);
+      if (result.history.didChange) {
+        frame.expectReload();
+        await frame.waitForReload();
+      }
     }
     return result;
   }
@@ -195,10 +237,10 @@ export class EditQueue {
   /** Returns what to show after a reload because of the edit that caused it, if it worked. */
   getResult(session: Session): Omit<ExpectedResult, "isCorrect"> {
     const { pendingEdit } = this;
-    if (pendingEdit?.isCorrect(session) === true) {
+    if (pendingEdit !== null && isCorrect(pendingEdit, session)) {
       return pendingEdit;
     }
-    const slideIndex = this.findChangedSlide(session);
+    const slideIndex = this.editor.history.takeChangedSlide(session);
     return slideIndex === null
       ? {}
       : { position: { slideIndex, buildIndex: 0 }, selection: [], partIndex: null };
@@ -207,7 +249,7 @@ export class EditQueue {
   /** Finishes the edit that caused a reload, or undoes it if it didn't work. */
   finishEdit(session: Session): void {
     const { pendingEdit } = this;
-    if (pendingEdit?.isCorrect(session) === true) {
+    if (pendingEdit !== null && isCorrect(pendingEdit, session)) {
       pendingEdit.finish(true);
     } else if (pendingEdit !== null) {
       this.undoEdit("That edit didn’t have the right effect on the slide, so it was undone.");
@@ -230,7 +272,7 @@ export class EditQueue {
       }
       this.clear();
       try {
-        this.showHistory(await api.undo());
+        this.editor.history.show(await api.undo());
         this.editor.frame.expectReload();
         this.editor.messages.showMessage(message, true, true);
       } catch (error) {
@@ -240,59 +282,14 @@ export class EditQueue {
     }, RECHECK_DELAY);
     return true;
   }
+}
 
-  /** Undoes or redoes the last thing that changed the code. */
-  changeHistory(method: "undo" | "redo"): Promise<void> {
-    const { agents, frame, messages, session } = this.editor;
-    const action = async () => {
-      if (agents.isLocked()) {
-        return;
-      }
-      messages.hideNote();
-      const current = this.editor.session ?? session;
-      const history = await api[method]();
-      this.showHistory(history);
-      if (history.didChange) {
-        this.slidesBeforeHistory ??= current && getSlideStates(current.presentation);
-        frame.expectReload();
-      }
-    };
-    return this.run(action, { canRunWithoutPresentation: true });
-  }
-
-  /** Returns a slide that undoing or redoing changed, if none of it was on the current one. */
-  private findChangedSlide({ presentation }: Session): number | null {
-    const before = this.slidesBeforeHistory;
-    this.slidesBeforeHistory = null;
-    return before === null
-      ? null
-      : findChangedSlide(before, presentation, this.editor.position.slideIndex);
-  }
-
-  /** Shows whether there's anything to undo or redo, after something that can change that. */
-  showHistory({ canRedo, canUndo, didChange }: HistoryState): void {
-    this.undoButton.disabled = !canUndo;
-    this.redoButton.disabled = !canRedo;
-    if (didChange) {
-      this.editor.agents.onFilesChange();
-    }
-  }
-
-  private createHistoryButton(
-    method: "undo" | "redo",
-    label: string,
-    shortcut: string,
-  ): HTMLButtonElement {
-    return createElement(
-      "button",
-      {
-        className: "icon-button",
-        disabled: true,
-        title: `${label} (${shortcut})`,
-        ariaLabel: label,
-        onclick: () => void this.changeHistory(method),
-      },
-      [createIcon(method)],
-    );
+/** Whether an edit did what it should have, which it didn't if checking that fails. */
+function isCorrect({ isCorrect }: ExpectedResult, session: Session): boolean {
+  try {
+    return isCorrect(session);
+  } catch (error) {
+    console.warn(error);
+    return false;
   }
 }

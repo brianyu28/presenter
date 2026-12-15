@@ -132,3 +132,27 @@ function getKnownCode(
       : [{ key: "paragraph", value: paragraph, text: props }, ...unitsCode];
   });
 }
+
+// What code means, from its text
+
+/** Constants from Presenter.js itself, which can be replaced without losing any meaning. */
+const PRESENTER_CONSTANT = /^(Color\(|(Alignment|Anchor|Color|FontStyle|FontWeight)\.[A-Z_]+$)/;
+
+/** Whether code is a constant from Presenter.js, like `Anchor.CENTER` or `Color("#fff")`. */
+export function isPresenterConstant(code: string): boolean {
+  return PRESENTER_CONSTANT.test(code);
+}
+
+/** Whether code is only a number, like `40`, rather than something calculated. */
+export function isNumberCode(code: string): boolean {
+  return /^-?[\d._]+$/.test(code);
+}
+
+/** Whether code is only a value, so there's nothing about it that the value doesn't show. */
+export function isPlainCode(code: string): boolean {
+  return (
+    (/^["'\d\-[]/.test(code) && !code.includes("(")) ||
+    /^[A-Z]\w*\.[A-Z_]+$/.test(code) ||
+    /^(true|false|null|Color\([^()]*\)|\{[^(){}]*\})$/.test(code)
+  );
+}

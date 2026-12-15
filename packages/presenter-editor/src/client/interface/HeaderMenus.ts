@@ -2,7 +2,9 @@ import type { Component, ExportKind } from "../../shared/protocol";
 import { api } from "../api";
 import type { Editor } from "../editor";
 import type { PanelTab } from "../panel/SidePanel";
-import { createExportContents, createImagesContents, createThemeContents } from "./deckTools";
+import { createExportContents } from "./tools/exports";
+import { createImagesContents } from "./tools/images";
+import { createThemeContents } from "./tools/theme";
 import { Child, createElement } from "./dom";
 import { createIcon, IconName } from "./icons";
 import { createComponentList } from "./menu";
@@ -35,11 +37,11 @@ export class HeaderMenus {
   constructor(private readonly editor: Editor) {}
 
   createSlideMenu(close: () => void): Child[] {
-    const { insertion, slides } = this.editor;
+    const { insertion, slideEdits } = this.editor;
     const input = createElement("input", { placeholder: "Title", ariaLabel: "Title" });
     const add = (component: Component | null) => {
       close();
-      void slides.add(component, input.value.trim());
+      void slideEdits.add(component, input.value.trim());
     };
     const form = createElement(
       "form",

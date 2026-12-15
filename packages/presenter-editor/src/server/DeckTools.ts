@@ -1,13 +1,15 @@
 import type { Expression, ObjectExpression } from "@babel/types";
 import { spawn } from "child_process";
-import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "fs";
+import { existsSync, readFileSync, realpathSync, statSync } from "fs";
 import path from "path";
 
 import { DeckImage, ExportKind, HistoryState, ThemeGroup, ThemeValue } from "../shared/protocol";
 import { Located, parseSource } from "./ast";
 import { EditorError } from "./EditorError";
 import { SourceEditor } from "./SourceEditor";
-import { isSourceFile, SourceFiles } from "./SourceFiles";
+import { contains, findFiles, isCodeFile, readPackageJson } from "./fileSystem";
+import { PRESENTER } from "./presenterApi";
+import { SourceFiles } from "./SourceFiles";
 
 const IMAGE_FILE = /\.(avif|gif|jpe?g|png|svg|webp)$/i;
 /** Exports can take a while for long presentations, in milliseconds */
@@ -77,8 +79,9 @@ export class DeckTools {
   }
 
   /** Changes the code for a color or font in a theme, if it's still what it was. */
-  setThemeValue(file: string, value: ThemeValue, text: string): Promise<HistoryState> {
-    if (!this.files.isEditable(file) || !isSourceFile(file)) {
+  setThemeValue(themeFile: string, value: ThemeValue, text: string): Promise<HistoryState> {
+    const file = path.resolve(this.files.root, themeFile);
+    if (!this.files.isEditable(file) || !isCodeFile(file)) {
       throw new EditorError("This file can't be changed here.");
     }
     const code = readFileSync(file, "utf8");
@@ -92,7 +95,7 @@ export class DeckTools {
   /** Exports the presentation with its own copy of Presenter.js, and returns the file. */
   async export(kind: ExportKind): Promise<string> {
     const type = EXPORT_TYPES[kind];
-    const cli = path.join(this.files.root, "node_modules", "presenter", "dist", "cli.mjs");
+    const cli = path.join(this.files.root, "node_modules", PRESENTER.package, "dist", "cli.mjs");
     if (type === undefined) {
       throw new EditorError("This presentation can't be exported that way.");
     }
@@ -149,15 +152,14 @@ export class DeckTools {
         .filter(
           (directory) =>
             !directory.split(path.sep).includes("node_modules") &&
-            readPackageName(directory) !== "presenter",
+            readPackageJson(directory)?.name !== PRESENTER.package,
         ),
     ];
-    return [...new Set(directories.flatMap(findFiles))].filter(isSourceFile);
+    return [...new Set(directories.flatMap(findFiles))].filter(isCodeFile);
   }
 
   private isInPresentation(file: string): boolean {
-    const relativePath = path.relative(this.files.root, file);
-    return !relativePath.startsWith("..") && !path.isAbsolute(relativePath);
+    return contains(this.files.root, file);
   }
 }
 
@@ -263,7 +265,7 @@ function readColor(node: Expression): ThemeValue["color"] {
   if (
     node.type !== "CallExpression" ||
     node.callee.type !== "Identifier" ||
-    node.callee.name !== "Color"
+    node.callee.name !== PRESENTER.color
   ) {
     return null;
   }
@@ -292,16 +294,6 @@ function readColor(node: Expression): ThemeValue["color"] {
   return null;
 }
 
-function findFiles(directory: string): string[] {
-  return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
-    const file = path.join(directory, entry.name);
-    if (entry.name.startsWith(".") || entry.name === "node_modules" || entry.name === "dist") {
-      return [];
-    }
-    return entry.isDirectory() ? findFiles(file) : entry.isFile() ? [file] : [];
-  });
-}
-
 /** Runs a command, and returns what it printed if it finishes without failing. */
 function run(command: string, args: string[], cwd: string): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -322,15 +314,4 @@ function run(command: string, args: string[], cwd: string): Promise<string> {
       }
     });
   });
-}
-
-function readPackageName(directory: string): string | null {
-  try {
-    const contents = JSON.parse(readFileSync(path.join(directory, "package.json"), "utf8")) as {
-      name?: string;
-    };
-    return contents.name ?? null;
-  } catch {
-    return null;
-  }
 }

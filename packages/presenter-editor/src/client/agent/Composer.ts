@@ -26,7 +26,10 @@ interface ComposerState {
   readonly sendKey: Settings["sendKey"];
   /** Whether this continues a conversation */
   readonly isReply: boolean;
+  /** Whether an agent is working, in any conversation, which only one can at a time */
   readonly isRunning: boolean;
+  /** Whether this box's button stops the agent that's working */
+  readonly canStop: boolean;
   /** Describes the part of the slide that's pointed to, if any */
   readonly area: string | null;
   readonly isPointing: boolean;
@@ -81,7 +84,7 @@ export class Composer {
   private readonly modelMenu = createElement("div", { className: "model-menu" });
   private readonly sendButton = createElement("button", {
     className: "primary",
-    onclick: () => (this.state?.isRunning ? this.props.onStop() : this.send()),
+    onclick: () => (this.isStoppable ? this.props.onStop() : this.send()),
   });
 
   readonly element = createElement(
@@ -123,10 +126,17 @@ export class Composer {
 
   update(state: ComposerState): void {
     this.state = state;
-    const { agent, isReply, sendKey } = state;
+    const { agent, canStop, isReply, isRunning, sendKey } = state;
     const placeholder = isReply ? `Reply to ${agent.name}…` : "Describe a change…";
-    this.input.placeholder = placeholder;
+    // Only one conversation can change the code at a time, so nothing can be sent until it's done
+    this.input.disabled = isRunning;
+    this.input.placeholder = !isRunning
+      ? placeholder
+      : canStop
+        ? `${agent.name} is working…`
+        : "Wait for the other conversation to finish…";
     this.input.ariaLabel = placeholder;
+    this.pointButton.disabled = isRunning;
     this.input.title =
       sendKey === "enter"
         ? `Runs ${agent.name}. Press Enter to send, or Option+Enter for a new line. Paste or drop images to send them too.`
@@ -299,9 +309,14 @@ export class Composer {
       this.input.style.height = "auto";
       this.input.style.height = `${this.input.scrollHeight + 2}px`;
     }
-    const isRunning = this.state?.isRunning === true;
-    this.sendButton.textContent = isRunning ? "Stop" : "Send";
-    this.sendButton.disabled = !isRunning && this.input.value.trim() === "";
+    const isStoppable = this.isStoppable;
+    this.sendButton.textContent = isStoppable ? "Stop" : "Send";
+    this.sendButton.disabled =
+      !isStoppable && (this.state?.isRunning === true || this.input.value.trim() === "");
+  }
+
+  private get isStoppable(): boolean {
+    return this.state?.isRunning === true && this.state.canStop;
   }
 }
 

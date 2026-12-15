@@ -3,7 +3,7 @@ import type { SlideObject } from "presenter";
 import type { Editor } from "../editor";
 
 /** A property that's shown with a new value before it's in the code. */
-export interface PropertyPreview {
+interface PropertyPreview {
   readonly key: string;
   readonly props: Record<string, unknown>;
   readonly value: unknown;

@@ -6,11 +6,13 @@ import type {
 } from "@babel/types";
 import type MagicString from "magic-string";
 
-import { getVariables, Located, Node, Variable, walk, withoutTypes } from "./ast";
-import { findScope, getAncestors, getName } from "./bindings";
-import { removeFromList, removeStatement, removeWithLine } from "./codeEdits";
-import { findDeclaration, getRootIdentifier } from "./declarations";
+import { getVariables, isReference, isTypeName, Located, Node, walk, withoutTypes } from "./ast";
+import { getName } from "./bindings";
+import { findDeclaration, findLocalFunction, getRootIdentifier } from "./declarations";
 import { EditorError } from "./EditorError";
+import { removeFromList, removeStatement, removeWithLine } from "./listEdits";
+import { SLIDE_LISTS } from "./presenterApi";
+import { findReferences, findScope, getAncestors } from "./scopes";
 import { SourceModule } from "./SourceModules";
 
 /**
@@ -34,19 +36,31 @@ export function removeUnused(
   removed.push(...removeAnimations(output, module, [...new Set(animated)]));
 
   // Each definition that's removed could leave others without anything that uses them
+  const removedDeclarations = new Set<Node>();
   for (let index = 0; index < removed.length; index++) {
+    // Each variable only needs to be checked once for each removed node that uses it
+    const checked = new Set<string>();
     for (const variable of getVariables(removed[index]!)) {
+      const scope = findScope(module, variable, variable.name) as Located | null;
+      const key = `${variable.name}@${scope?.start}`;
+      if (scope === null || checked.has(key)) {
+        continue;
+      }
+      checked.add(key);
+      // Imports are left to `removeImports`, which checks all of them at once
+      const declaration = findDeclaration(module, variable);
+      if (declaration === null || removedDeclarations.has(declaration.statement)) {
+        continue;
+      }
       if (findReferences(module, variable).some((node) => !isRemoved(node))) {
         continue;
       }
-      const declaration = findDeclaration(module, variable);
-      if (declaration !== null) {
-        const { declaration: list, statement } = declaration;
-        const isOnly = list.declarations.length === 1 && statement === (list as Located);
-        if (isOnly && !isRemoved(statement)) {
-          removeStatement(output, module.code, statement);
-          removed.push(statement);
-        }
+      const { declaration: list, statement } = declaration;
+      const isOnly = list.declarations.length === 1 && statement === (list as Located);
+      if (isOnly && !isRemoved(statement)) {
+        removeStatement(output, module.code, statement);
+        removed.push(statement);
+        removedDeclarations.add(statement);
       }
     }
   }
@@ -77,7 +91,7 @@ function findAnimationUses(
       const use = getPathEnd(module, node, path);
       return use === null ? [] : [use];
     });
-  const isStillShown = references.some((node) => isInProperty(module, node, "objects"));
+  const isStillShown = references.some((node) => isInProperty(module, node, SLIDE_LISTS.objects));
   if (!isStillShown) {
     return references;
   }
@@ -109,12 +123,13 @@ function findOwnAnimations(module: SourceModule, item: Located): Located | null 
     (node) =>
       node.type === "ObjectExpression" &&
       node.properties.some(
-        (property) => property.type === "ObjectProperty" && getName(property.key) === "objects",
+        (property) =>
+          property.type === "ObjectProperty" && getName(property.key) === SLIDE_LISTS.objects,
       ),
   ) as Located<ObjectExpression> | undefined;
   const property = props?.properties.find(
     (other): other is ObjectProperty =>
-      other.type === "ObjectProperty" && getName(other.key) === "animations",
+      other.type === "ObjectProperty" && getName(other.key) === SLIDE_LISTS.animations,
   );
   return property === undefined ? null : resolveList(module, property.value as Located);
 }
@@ -131,7 +146,7 @@ function resolveList(module: SourceModule, node: Located): Located {
 function findAnimationLists(module: SourceModule): Located[] {
   const lists: Located[] = [];
   walk(module.ast.program, (node) => {
-    if (node.type === "ObjectProperty" && getName(node.key) === "animations") {
+    if (node.type === "ObjectProperty" && getName(node.key) === SLIDE_LISTS.animations) {
       lists.push(resolveList(module, node.value as Located));
     }
   });
@@ -232,11 +247,14 @@ export function removeImports(output: MagicString, module: SourceModule, removed
   const usedNames = new Set<string>();
   for (const statement of module.ast.program.body) {
     if (statement.type !== "ImportDeclaration") {
-      walk(statement, (node) => {
+      walk(statement, (node, parent) => {
         if (isRemoved(node as Located)) {
           return false;
         }
-        if (node.type === "Identifier" || node.type === "JSXIdentifier") {
+        // Types count too, since an import can be used only as a type
+        if (isReference(node, parent) || isTypeName(node, parent)) {
+          usedNames.add((node as { name: string }).name);
+        } else if (node.type === "JSXIdentifier") {
           usedNames.add(node.name);
         }
         return true;
@@ -263,42 +281,14 @@ export function removeImports(output: MagicString, module: SourceModule, removed
   }
 }
 
-/**
- * Returns everywhere that a variable is used, other than where it's defined, leaving out other
- * variables that have the same name somewhere else.
- */
-export function findReferences(module: SourceModule, variable: Variable): Located[] {
-  const definition = findDeclaration(module, variable)?.declarator.id as Located | undefined;
-  const scope = findScope(module, variable, variable.name);
-  return getVariables(module.ast.program).filter(
-    (other) =>
-      other.name === variable.name &&
-      other.start !== definition?.start &&
-      findScope(module, other, other.name) === scope,
-  );
-}
-
 /** Whether an argument of a function, like `b` in `appear(a, b)`, is part of a list of them. */
 function takesRest(module: SourceModule, call: Located<CallExpression>, index: number): boolean {
   const { callee } = call;
   if (callee.type !== "Identifier") {
     return false;
   }
-  const scope = findScope(module, callee as Located, callee.name);
-  let found: Node | null = null;
-  walk((scope ?? module.ast.program) as Node, (node) => {
-    if (node.type === "FunctionDeclaration" && node.id?.name === callee.name) {
-      found = node;
-    } else if (
-      node.type === "VariableDeclarator" &&
-      node.id.type === "Identifier" &&
-      node.id.name === callee.name
-    ) {
-      found = node.init ?? null;
-    }
-  });
-  const fn = found as Node | null;
-  if (fn === null || !("params" in fn) || !Array.isArray(fn.params)) {
+  const fn = findLocalFunction(module, callee as Located, callee.name);
+  if (fn === null) {
     return false;
   }
   const params = fn.params as Node[];
@@ -311,7 +301,9 @@ function isOnSlide(module: SourceModule, node: Located): boolean {
   const root = getRootIdentifier(node);
   return (
     root !== null &&
-    findReferences(module, root).some((reference) => isInProperty(module, reference, "objects"))
+    findReferences(module, root).some((reference) =>
+      isInProperty(module, reference, SLIDE_LISTS.objects),
+    )
   );
 }
 

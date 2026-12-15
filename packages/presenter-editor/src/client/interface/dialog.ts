@@ -1,6 +1,6 @@
 import { createElement } from "./dom";
 
-interface ConfirmOptions {
+export interface ConfirmOptions {
   readonly title: string;
   readonly message: string;
   /** What the button that goes ahead says, like "Ungroup" */

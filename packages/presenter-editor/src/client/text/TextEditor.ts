@@ -3,8 +3,11 @@ import type { SlideObject } from "presenter";
 import type { Editor } from "../editor";
 import type { PropertyValues } from "../edits/PropertyEdits";
 import { createElement } from "../interface/dom";
+import { INPUT_SETTINGS } from "../edits/planEdit";
+import { confirmAction } from "../interface/dialog";
 import { areEqual } from "../values";
 import {
+  getString,
   getStyledText,
   getTextContent,
   StyledText,
@@ -41,9 +44,14 @@ export class TextEditor {
 
   constructor(private readonly editor: Editor) {}
 
+  /** Whether an element is part of the text that's being edited, or its toolbar. */
+  contains(element: Element): boolean {
+    return this.current?.element.contains(element) ?? false;
+  }
+
   /** Lets a text object's text be changed, as part of an action. */
   async open(object: SlideObject): Promise<void> {
-    const { agents, overlay, panel, preview, source, stage, styles } = this.editor;
+    const { agents, overlay, propertyEdits, preview, source, stage, styles } = this.editor;
     this.close(true);
     if (agents.isLocked()) {
       return;
@@ -58,8 +66,15 @@ export class TextEditor {
     if (!drawing || !bounds || !canvasRect) {
       return;
     }
-    if (text === null || source.getSource(object, "text").choice === null) {
-      panel.focusText();
+    if (text === null || !source.canChangeText(object)) {
+      const textSource = source.getSource(object, "text");
+      propertyEdits.showLock(
+        object,
+        [textSource],
+        textSource.text === null
+          ? "This text is made by code, so it can only be changed there."
+          : undefined,
+      );
       return;
     }
 
@@ -119,6 +134,10 @@ export class TextEditor {
     if (!shouldSave || areEqual(field.text, initialText)) {
       return;
     }
+    if (getString(field.text).trim() === "") {
+      void this.offerRemoval(initialContent);
+      return;
+    }
     const { styles, text } = takeSharedStyles(field.text, initialText);
     const content = getTextContent(text, initialContent);
     const values: PropertyValues = {
@@ -126,8 +145,50 @@ export class TextEditor {
       ...styles,
     };
     if (Object.keys(values).length > 0) {
-      this.editor.properties.change(values);
+      void this.editor.edits.run(async () => {
+        if (this.isStillSelected(initialContent, getString(field.text))) {
+          await this.editor.propertyEdits.changeSelected([values], INPUT_SETTINGS);
+        }
+      });
     }
+  }
+
+  /** Offers to remove text that was all deleted, since there'd be nothing left to see or select. */
+  private async offerRemoval(initialContent: unknown): Promise<void> {
+    const shouldRemove = await confirmAction({
+      title: "Remove this text?",
+      message: "All of its text was deleted, so it would be empty.",
+      action: "Remove",
+      isDestructive: true,
+    });
+    if (shouldRemove) {
+      await this.editor.edits.run(async () => {
+        if (this.isStillSelected(initialContent, null)) {
+          await this.editor.objectEdits.removeSelected();
+        }
+      });
+    }
+  }
+
+  /**
+   * Whether the text that was edited is still the selected object, which it may not be if the
+   * presentation reloaded because of something else. If not, what was typed is copied instead.
+   */
+  private isStillSelected(initialContent: unknown, typed: string | null): boolean {
+    const { messages, selection, source } = this.editor;
+    const main = selection.getAll().length === 1 ? selection.main : null;
+    if (main !== null && areEqual(source.getCurrentState(main.object)["text"], initialContent)) {
+      return true;
+    }
+    if (typed !== null) {
+      void navigator.clipboard.writeText(typed).catch(() => {});
+    }
+    messages.showNote(
+      typed === null
+        ? "The text changed in the meantime, so it wasn’t removed."
+        : "The text changed in the code while you were typing, so what you typed was copied instead of saved.",
+    );
+    return false;
   }
 
   private readonly onPointerDown = ({ target }: PointerEvent): void => {

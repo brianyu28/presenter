@@ -1,11 +1,11 @@
-import type { Group, Presentation, SlideObject } from "presenter";
+import type { Group, SlideObject } from "presenter";
 
 import type { Clip, ListItem } from "../../shared/protocol";
 import { api } from "../api";
 import type { Editor } from "../editor";
-import { confirmAction } from "../interface/dialog";
+import { confirmAction, ConfirmOptions } from "../interface/dialog";
 import { findItem, FoundItem } from "../session/lists";
-import { getChildren, getObjectAtPath, ObjectPath } from "../session/objects";
+import { getSiblingPath, getSiblingsAtPath, isSamePath, ObjectPath } from "../session/objects";
 import type { SelectedObject } from "../session/Selection";
 import { NEW_OBJECT_OFFSET, offsetPosition } from "./placement";
 import type { PropertyValues } from "./PropertyEdits";
@@ -47,7 +47,7 @@ export class ObjectEdits {
    */
   duplicate(values?: PropertyValues[]): Promise<void> {
     return this.editor.edits.run(async () => {
-      const { edits, insertion, properties, selection, source } = this.editor;
+      const { edits, insertion, propertyEdits, selection, source } = this.editor;
       const objects = this.findSelected("duplicated");
       if (objects === null || !this.checkIsOwnCode(objects, "duplicated")) {
         return;
@@ -60,12 +60,15 @@ export class ObjectEdits {
       await source.loadSources(objects.map(({ selected }) => selected.object));
       const { path, siblingCount } = objects[0]!.selected;
       const objectCounts = insertion.getObjectCounts();
+      const plans = objects.map(({ selected }, index) =>
+        propertyEdits.planOwnParts(selected.object, copyValues[index]!),
+      );
       const didSucceed = await edits.send(
         () =>
           api.duplicateObjects({
             objects: objects.map(({ found, selected }, index) => ({
               item: found.item,
-              changes: properties.planOwnEdit(selected.object, copyValues[index]!)?.changes ?? [],
+              changes: plans[index]!.edit?.changes ?? [],
             })),
           }),
         {
@@ -74,12 +77,12 @@ export class ObjectEdits {
           selection: getCopyPaths(objects),
         },
       );
-      if (didSucceed) {
-        insertion.describeOtherSlides(objectCounts, "Duplicated");
-      }
       // Values that don't come from the code that was copied can only change once there's a copy
       if (didSucceed && selection.main !== null) {
-        await properties.amendSelected(copyValues);
+        await propertyEdits.amendSelected(copyValues);
+      }
+      if (didSucceed && !insertion.describeOtherSlides(objectCounts, "Duplicated")) {
+        this.describeSharedPosition(plans.flatMap(({ skipped }) => skipped));
       }
     });
   }
@@ -119,7 +122,7 @@ export class ObjectEdits {
   paste(): Promise<void> {
     return this.editor.edits.run(async () => {
       const { clipboard } = this;
-      const { insertion, position, properties, selection } = this.editor;
+      const { insertion, position, propertyEdits, selection } = this.editor;
       if (clipboard === null) {
         return;
       }
@@ -137,7 +140,7 @@ export class ObjectEdits {
         clipboard.pasteCount++;
       }
       const offset = NEW_OBJECT_OFFSET * clipboard.pasteCount;
-      await properties.amendSelected(
+      await propertyEdits.amendSelected(
         selection.getAll().map(({ object }, index) => {
           const animated = values[index] ?? {};
           const state = { ...(object as unknown as Record<string, unknown>), ...animated };
@@ -170,28 +173,34 @@ export class ObjectEdits {
   }
 
   /** Puts what's in the selected group in its place. */
-  ungroup(): Promise<void> {
-    return this.editor.edits.run(async () => {
-      const { edits, messages, selection } = this.editor;
-      const { main } = selection;
-      if (main?.object.objectType !== "Group") {
-        messages.showNote("Select a group to ungroup it.");
+  /**
+   * Ungroups the selected group. Asking first, if that's needed, happens between turns, so that
+   * other edits can go on while the question is open.
+   */
+  async ungroup(): Promise<void> {
+    let question: ConfirmOptions | null = null;
+    let groupPath: ObjectPath | null = null;
+    await this.editor.edits.run(async () => {
+      const found = this.findUngroupable();
+      if (found !== null) {
+        groupPath = found.main.path;
+        question = await this.getUngroupQuestion(found.main.object, found.found.item);
+      }
+    });
+    if (groupPath === null || (question !== null && !(await confirmAction(question)))) {
+      return;
+    }
+    await this.editor.edits.run(async () => {
+      const found = this.findUngroupable();
+      // Anything else that changes in the meantime would need asking about again
+      if (found === null || !isSamePath(found.main.path, groupPath)) {
         return;
       }
-      const found = selection.findItem(main);
-      if (found === null || found.count > 1 || found.listCount > 1) {
-        messages.showNote(
-          "This group is made by a component, a library, or a loop, so it can’t be ungrouped here.",
-        );
-        return;
-      }
-      if (!(await this.confirmUngroup(main.object, found.item))) {
-        return;
-      }
+      const { main } = found;
       const { path, siblingCount } = main;
       const childCount = (main.object as Group).objects.length;
       const index = path.childIndices.at(-1)!;
-      await edits.send(() => api.ungroupItem(found.item), {
+      await this.editor.edits.send(() => api.ungroupItem(found.found.item), {
         isCorrect: ({ presentation }) =>
           getSiblingsAtPath(presentation, path).length === siblingCount - 1 + childCount,
         selection: Array.from({ length: childCount }, (_, offset) =>
@@ -199,6 +208,24 @@ export class ObjectEdits {
         ),
       });
     });
+  }
+
+  /** Finds the selected group and its code, or explains why it can't be ungrouped. */
+  private findUngroupable(): { main: SelectedObject; found: FoundItem } | null {
+    const { messages, selection } = this.editor;
+    const { main } = selection;
+    if (main?.object.objectType !== "Group") {
+      messages.showNote("Select a group to ungroup it.");
+      return null;
+    }
+    const found = selection.findItem(main);
+    if (found === null || found.count > 1 || found.listCount > 1) {
+      messages.showNote(
+        "This group is made by a component, a library, or a loop, so it can’t be ungrouped here.",
+      );
+      return null;
+    }
+    return { main, found };
   }
 
   rename(name: string): Promise<void> {
@@ -227,6 +254,62 @@ export class ObjectEdits {
     return main !== null && this.findReorderTarget(main, direction, false) !== null;
   }
 
+  /**
+   * Moves several objects that are next to each other in the code in front of or behind another
+   * one, keeping them in the same order, and selects them.
+   */
+  moveAllTo(paths: ObjectPath[], targetPath: ObjectPath): Promise<void> {
+    return this.editor.edits.run(async () => {
+      const { edits, messages, selection, session } = this.editor;
+      selection.selectPaths(paths);
+      const objects = this.findSelected("moved");
+      const { main } = selection;
+      if (objects === null || main === null || session === null) {
+        return;
+      }
+      const siblings = selection.getSiblings(main.parents);
+      const targetIndex = targetPath.childIndices.at(-1)!;
+      const target = findItem(session.runtime, siblings, targetIndex);
+      if (
+        target === null ||
+        objects.some(({ found }) => found.item.list !== target.item.list || found.count > 1)
+      ) {
+        messages.showNote(
+          "These are created separately in the code, so their order can’t be changed here.",
+        );
+        return;
+      }
+      const indices = objects.map(({ found }) => found.item.index);
+      if (indices.includes(target.item.index)) {
+        return;
+      }
+      // They go past the target, which is where the first one is dragged to
+      const isForward = targetIndex > paths[0]!.childIndices.at(-1)!;
+      const before = indices.filter((index) => index < target.item.index).length;
+      const position = target.item.index - before + (isForward ? 1 : 0);
+      // Where they end up is only known when each one in the list is one object
+      const offset = target.startIndex - target.item.index;
+      const isOneEach = objects.every(
+        ({ found }) => found.startIndex - found.item.index === offset,
+      );
+      const { path, siblingCount } = main;
+      await edits.send(
+        () =>
+          api.moveItems(
+            objects.map(({ found }) => found.item),
+            position,
+          ),
+        {
+          isCorrect: ({ presentation }) =>
+            getSiblingsAtPath(presentation, path).length === siblingCount,
+          selection: isOneEach
+            ? indices.map((_, order) => getSiblingPath(path, offset + position + order))
+            : [],
+        },
+      );
+    });
+  }
+
   /** Moves an object to where another one next to it is, counting from the back. */
   moveTo(path: ObjectPath, targetIndex: number): Promise<void> {
     return this.editor.edits.run(async () => {
@@ -249,9 +332,22 @@ export class ObjectEdits {
     });
   }
 
+  /** Says if a copy couldn't go where it was meant to, because of code it shares with the original. */
+  private describeSharedPosition(skipped: string[]): void {
+    const keys = [...new Set(skipped)].filter((key) =>
+      ["x", "y", "startX", "startY"].includes(key),
+    );
+    if (keys.length > 0) {
+      this.editor.messages.showNote(
+        `The copy has the same ${formatList(keys.map((key) => key.replace(/^start/, "").toLowerCase()))} as the original, since that comes from code they share.`,
+      );
+    }
+  }
+
   // Parts of the actions above, for when it's already their turn
 
-  private async removeSelected(): Promise<void> {
+  /** Removes what's selected, for an action that's already running. */
+  async removeSelected(): Promise<void> {
     const { edits, messages } = this.editor;
     const objects = this.findSelected("removed");
     if (objects === null) {
@@ -271,14 +367,17 @@ export class ObjectEdits {
     }
   }
 
-  /** Asks before ungrouping, if it would lose something that the group does. */
-  private async confirmUngroup(group: SlideObject, item: ListItem): Promise<boolean> {
+  /** Returns what to ask before ungrouping, if it would lose something that the group does. */
+  private async getUngroupQuestion(
+    group: SlideObject,
+    item: ListItem,
+  ): Promise<ConfirmOptions | null> {
     const animationCount = this.editor
       .slide!.animations.flat()
       .filter((animation) => "object" in animation && animation.object === group).length;
     const { hasOptions, names } = await api.getGroupOptions(item);
     if (!hasOptions && animationCount === 0) {
-      return true;
+      return null;
     }
     // Both of these are lost, so they're asked about together
     const animations = animationCount === 1 ? "animation" : `${animationCount} animations`;
@@ -290,12 +389,12 @@ export class ObjectEdits {
         `${hasOptions ? "It also" : "Ungrouping"} removes the group’s ${animations}.`,
       "What was in the group keeps its own options and animations.",
     ].filter((sentence) => sentence !== false);
-    return confirmAction({
+    return {
       title: hasOptions ? "Ungroup and reset the group?" : "Ungroup and remove its animations?",
       message: sentences.join(" "),
       action: "Ungroup",
       isDestructive: true,
-    });
+    };
   }
 
   /** Returns what an object should trade places with to go in front of others, or behind them. */
@@ -375,10 +474,6 @@ function getIndex({ selected }: EditableObject): number {
   return selected.path.childIndices.at(-1)!;
 }
 
-function getSiblingPath({ childIndices, slideIndex }: ObjectPath, index: number): ObjectPath {
-  return { slideIndex, childIndices: [...childIndices.slice(0, -1), index] };
-}
-
 function getUniqueItems(objects: EditableObject[]): FoundItem[] {
   const founds = new Map(
     objects.map(({ found }) => [`${found.item.list}:${found.item.index}`, found]),
@@ -398,18 +493,6 @@ function getCopyPaths(objects: EditableObject[]): ObjectPath[] {
   return objects.map((object) =>
     getSiblingPath(object.selected.path, getLast(object) + 1 + byCopyIndex.indexOf(object)),
   );
-}
-
-function getSiblingsAtPath(
-  presentation: Presentation,
-  { childIndices, slideIndex }: ObjectPath,
-): SlideObject[] {
-  const parentIndices = childIndices.slice(0, -1);
-  if (parentIndices.length === 0) {
-    return presentation.slides[slideIndex]?.objects ?? [];
-  }
-  const parent = getObjectAtPath(presentation, { slideIndex, childIndices: parentIndices });
-  return parent === null ? [] : getChildren(parent);
 }
 
 /** Joins things like “a, b, and c”. */

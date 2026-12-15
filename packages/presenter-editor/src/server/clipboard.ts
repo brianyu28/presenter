@@ -3,9 +3,21 @@ import path from "path";
 import type { ImportDeclaration } from "@babel/types";
 
 import { Clip, ClipDefinition, ClipImport, ClipName } from "../shared/protocol";
-import { Located, Node, walk, withoutTypes } from "./ast";
-import { getAncestors, getDeclaredNames, getName } from "./bindings";
-import { findDeclaration, findGroupChildren, getRootIdentifier } from "./declarations";
+import { isReference, Located, Node, Variable, walk, withoutTypes } from "./ast";
+import { getName } from "./bindings";
+import {
+  findDeclaration,
+  findGroupChildren,
+  findTopLevelDeclaration,
+  getRootIdentifier,
+} from "./declarations";
+import {
+  declaresInScope,
+  getAncestors,
+  getDeclaredNames,
+  getPatternNames,
+  isFunction,
+} from "./scopes";
 import { EditorError } from "./EditorError";
 import { getCalleeName, SourceModule } from "./SourceModules";
 
@@ -32,11 +44,11 @@ export function copyItem(
   const innerNames = getInnerNames(node);
   const names: ClipName[] = [];
   walk(node, (child, parent) => {
-    if (child.type === "Identifier" && isReference(child, parent) && !innerNames.has(child.name)) {
-      const { end, start } = child as Located;
+    if (isReference(child, parent) && !innerNames.has((child as Variable).name)) {
+      const { end, name, start } = child as Variable;
       const isShorthand = parent?.type === "ObjectProperty" && parent.shorthand;
       names.push({
-        name: child.name,
+        name,
         start: start - node.start,
         end: end - node.start,
         isShorthand,
@@ -68,12 +80,7 @@ export function copyItem(
   );
   const definitions: ClipDefinition[] = [];
   for (const name of localNames) {
-    const declaration = findDeclaration(module, {
-      type: "Identifier",
-      name,
-      start: module.code.length,
-      end: module.code.length,
-    } as Located);
+    const declaration = findTopLevelDeclaration(module, name);
     const init = declaration?.declarator.init as Located | undefined;
     if (
       init !== undefined &&
@@ -122,7 +129,7 @@ export function pasteItem(
   const isSameFile = clip.file === module.file;
   for (const definition of clip.definitions) {
     const { clip: definitionClip, isObject, name } = definition;
-    const declaration = isSameFile ? findTopLevel(module, name) : null;
+    const declaration = isSameFile ? findTopLevelDeclaration(module, name) : null;
     // A group's copy has copies of what's in it, so that changing them doesn't change the original
     if (!isObject && declaration !== null) {
       if (declaration.statement.start > position) {
@@ -143,7 +150,7 @@ export function pasteItem(
   const missingName = clip.localNames.find(
     (name) =>
       !localNames.has(name) &&
-      (!isSameFile || findTopLevel(module, name) === null) &&
+      (!isSameFile || findTopLevelDeclaration(module, name) === null) &&
       !clip.definitions.some((definition) => definition.name === name),
   );
   if (missingName !== undefined) {
@@ -173,80 +180,20 @@ export function pasteItem(
   return text;
 }
 
-/** Whether an identifier refers to a variable, rather than being something like a property's name. */
-function isReference(node: Node, parent: Node | null): boolean {
-  if (parent === null) {
-    return true;
-  }
-  switch (parent.type) {
-    case "MemberExpression":
-    case "OptionalMemberExpression":
-      return parent.object === node || parent.computed;
-    case "ObjectProperty":
-      return parent.value === node || parent.computed;
-    case "ObjectMethod":
-    case "ClassMethod":
-    case "ClassProperty":
-      return parent.computed && parent.key === node;
-    case "TSTypeReference":
-    case "TSQualifiedName":
-    case "TSPropertySignature":
-    case "LabeledStatement":
-    case "BreakStatement":
-    case "ContinueStatement":
-      return false;
-    default:
-      return true;
-  }
-}
-
 /** Returns the names that code declares itself, like the parameters of a function in it. */
 function getInnerNames(node: Node): Set<string> {
   const names = new Set<string>();
-  const addPattern = (pattern: Node) =>
-    walk(pattern, (child, parent) => {
-      if (
-        child.type === "Identifier" &&
-        (parent?.type !== "ObjectProperty" || parent.value === child)
-      ) {
-        names.add(child.name);
-      }
-      // Default values aren't declarations
-      return child.type !== "AssignmentPattern" || void addPattern(child.left);
-    });
   walk(node, (child) => {
-    if (
-      child.type === "ArrowFunctionExpression" ||
-      child.type === "FunctionExpression" ||
-      child.type === "FunctionDeclaration"
-    ) {
-      child.params.forEach(addPattern);
-    } else if (child.type === "VariableDeclarator") {
-      addPattern(child.id);
-    } else if (child.type === "CatchClause" && child.param) {
-      addPattern(child.param);
-    }
+    const patterns = isFunction(child)
+      ? child.params
+      : child.type === "VariableDeclarator"
+        ? [child.id]
+        : child.type === "CatchClause" && child.param
+          ? [child.param]
+          : [];
+    patterns.forEach((pattern) => getPatternNames(pattern).forEach((name) => names.add(name)));
   });
   return names;
-}
-
-/** Whether a block or function that contains the item declares a name. */
-function declaresInScope(scope: Node, name: string): boolean {
-  if (
-    scope.type === "ArrowFunctionExpression" ||
-    scope.type === "FunctionExpression" ||
-    scope.type === "FunctionDeclaration"
-  ) {
-    const params = new Set<string>();
-    for (const param of scope.params) {
-      walk(param, (child) => void (child.type === "Identifier" && params.add(child.name)));
-    }
-    return params.has(name);
-  }
-  if (scope.type === "BlockStatement") {
-    return scope.body.some((statement) => getDeclaredNames(statement).includes(name));
-  }
-  return false;
 }
 
 function findImport(module: SourceModule, name: string): ClipImport | null {
@@ -270,12 +217,6 @@ function findImport(module: SourceModule, name: string): ClipImport | null {
     }
   }
   return null;
-}
-
-/** Finds a constant that's defined at the top level of a file. */
-function findTopLevel(module: SourceModule, name: string) {
-  const end = module.code.length;
-  return findDeclaration(module, { type: "Identifier", name, start: end, end } as Located);
 }
 
 function getRelativeSource(file: string, source: string): string {

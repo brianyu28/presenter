@@ -1,3 +1,4 @@
+import type { PictureResult } from "./SlidePictures";
 import { AgentDetails, ApiKeyProvider, Attachment } from "../../shared/protocol";
 
 /** What to ask an agent to do. */
@@ -25,6 +26,13 @@ export interface AgentTask {
   readonly protectedFiles: string[];
   /** The guide to Presenter.js that the editor downloaded, if the agent doesn't have its own */
   readonly skillDirectory: string | null;
+  /**
+   * The editor's MCP server, with the tool to see slides, for an agent that's a command. Requests
+   * to it need the token. It's null if the editor's address isn't known.
+   */
+  readonly pictureServer: { readonly url: string; readonly token: string } | null;
+  /** Gets a picture of a slide from the editor, for agents that the editor runs itself */
+  readonly drawSlide: (slide: number, build: number | null) => Promise<PictureResult>;
 }
 
 /** Something that an agent says about its progress. */
@@ -32,8 +40,11 @@ export type AgentOutput =
   | { readonly type: "conversation"; readonly id: string }
   /** More of what it's saying to the user */
   | { readonly type: "text"; readonly text: string }
-  /** What it's started to do, like "Reading TitleSlide.ts" */
-  | { readonly type: "activity"; readonly text: string }
+  /**
+   * What it's started to do, like "Reading TitleSlide.ts", with more about it, like a command. It's
+   * "Thinking" once a tool has finished, until it does something else.
+   */
+  | { readonly type: "activity"; readonly text: string; readonly detail?: string }
   | { readonly type: "error"; readonly message: string };
 
 /** An API key that an agent uses, which is saved by the editor or set in its environment. */

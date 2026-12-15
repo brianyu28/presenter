@@ -13,6 +13,13 @@ const PADDING = 24;
 /** Space kept below the slide for the box to ask for a change, in pixels */
 const COMPOSER_SPACE = 58;
 
+interface Measurement {
+  readonly canvas: HTMLCanvasElement;
+  readonly canvasRect: DOMRect;
+  readonly stageRect: DOMRect;
+  readonly scale: number;
+}
+
 /** Where the slide is on the screen, which depends on how far it's zoomed in. */
 export class Stage {
   readonly element: HTMLElement;
@@ -48,6 +55,8 @@ export class Stage {
   ]);
   /** How much bigger the slide is than it'd be if it fit in the window */
   private zoom = 1;
+  /** Where the canvas was measured to be, which is kept until the next frame */
+  private measured: Measurement | null = null;
 
   constructor(private readonly editor: Editor) {
     const { frame, overlay } = editor;
@@ -61,6 +70,7 @@ export class Stage {
 
   start(): void {
     new ResizeObserver(() => this.layOut()).observe(this.workspace);
+    this.workspace.addEventListener("scroll", () => (this.measured = null), { passive: true });
     this.workspace.addEventListener(
       "wheel",
       (event) => {
@@ -120,45 +130,69 @@ export class Stage {
       isZoomed ? Math.round(size) : space - 2 * Math.round((space - size) / 2);
     this.element.style.width = `${round(width * scale, clientWidth)}px`;
     this.element.style.height = `${round(height * scale, clientHeight)}px`;
+    this.measured = null;
     this.editor.overlay.showSelection();
   }
 
   /** Returns the size of a canvas pixel on the screen. */
   getCanvasScale(): number {
-    const canvas = this.editor.session?.renderer.state.canvas;
-    return canvas ? canvas.getBoundingClientRect().width / canvas.width : 1;
+    return this.measure()?.scale ?? 1;
   }
 
   /** Returns where the pointer is on the canvas. */
   getPoint({ clientX, clientY }: Pick<MouseEvent, "clientX" | "clientY">): Point {
-    const stageRect = this.editor.overlay.element.getBoundingClientRect();
-    const canvasRect = this.getCanvasRect();
-    const scale = this.getCanvasScale();
+    const measured = this.measure();
+    const stageRect = measured?.stageRect ?? this.editor.overlay.element.getBoundingClientRect();
+    const scale = measured?.scale ?? 1;
     return {
-      x: (clientX - stageRect.left - (canvasRect?.left ?? 0)) / scale,
-      y: (clientY - stageRect.top - (canvasRect?.top ?? 0)) / scale,
+      x: (clientX - stageRect.left - (measured?.canvasRect.left ?? 0)) / scale,
+      y: (clientY - stageRect.top - (measured?.canvasRect.top ?? 0)) / scale,
     };
   }
 
   /** Returns where a box on the canvas is in the overlay, or null if there isn't a canvas yet. */
   getOverlayBounds({ height, width, x, y }: Bounds): Bounds | null {
-    const canvasRect = this.getCanvasRect();
-    const scale = this.getCanvasScale();
-    return canvasRect === undefined
-      ? null
-      : {
-          x: canvasRect.left + x * scale,
-          y: canvasRect.top + y * scale,
-          width: width * scale,
-          height: height * scale,
-        };
+    const measured = this.measure();
+    if (measured === null) {
+      return null;
+    }
+    const { canvasRect, scale } = measured;
+    return {
+      x: canvasRect.left + x * scale,
+      y: canvasRect.top + y * scale,
+      width: width * scale,
+      height: height * scale,
+    };
   }
 
   getDrawing(object: SlideObject): Drawing | undefined {
     return this.editor.session?.runtime.drawings.get(object);
   }
 
-  private getCanvasRect(): DOMRect | undefined {
-    return this.editor.session?.renderer.state.canvas?.getBoundingClientRect();
+  /**
+   * Measures where the canvas is. Showing the selection uses this for every object, so it's only
+   * measured once a frame, unless the layout changes before then.
+   */
+  private measure(): Measurement | null {
+    const canvas = this.editor.session?.renderer.state.canvas;
+    if (!canvas) {
+      return null;
+    }
+    if (this.measured?.canvas !== canvas) {
+      const canvasRect = canvas.getBoundingClientRect();
+      this.measured = {
+        canvas,
+        canvasRect,
+        stageRect: this.editor.overlay.element.getBoundingClientRect(),
+        scale: canvasRect.width / canvas.width,
+      };
+      const measured = this.measured;
+      requestAnimationFrame(() => {
+        if (this.measured === measured) {
+          this.measured = null;
+        }
+      });
+    }
+    return this.measured;
   }
 }

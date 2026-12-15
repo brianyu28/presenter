@@ -1,4 +1,5 @@
 import { spawn } from "child_process";
+import { randomUUID } from "crypto";
 import { accessSync, constants, existsSync, mkdtempSync, realpathSync, rmSync, statSync } from "fs";
 import { homedir, tmpdir } from "os";
 import path from "path";
@@ -23,6 +24,8 @@ import { claudeCode } from "./claudeCode";
 import { KeyStore } from "./KeyStore";
 import { openAi } from "./openAi";
 import { SkillStore } from "./SkillStore";
+import { PICTURE_TOOL_NAME } from "./pictureTool";
+import { SlidePictures } from "./SlidePictures";
 
 const AGENTS: Agent[] = [claudeCode, openAi];
 /** How long an agent has to stop by itself, in milliseconds */
@@ -43,12 +46,27 @@ export class AgentRunner {
   private wasStopped = false;
   private readonly skills = new SkillStore();
   readonly keys = new KeyStore(hasCommand);
+  readonly pictures = new SlidePictures();
+  /** Where the editor's MCP server is, once the server is listening */
+  private pictureUrl: string | null = null;
+  /** What the agent that's running has to send to use the MCP server, which only it can */
+  private pictureToken: string | null = null;
 
   constructor(
     private readonly files: SourceFiles,
     private readonly editor: SourceEditor,
     private readonly settings: SettingsStore,
   ) {}
+
+  /** Notes where the editor's server is, so that agents can ask it for pictures of slides. */
+  setPictureUrl(url: string): void {
+    this.pictureUrl = url;
+  }
+
+  /** Whether a request to the MCP server is from the agent that's running. */
+  canUsePictures(token: string | undefined): boolean {
+    return this.pictureToken !== null && token === this.pictureToken;
+  }
 
   /** Returns the agents that can be used, and what each says about itself. */
   getAgents(): Promise<AgentInfo[]> {
@@ -193,6 +211,12 @@ export class AgentRunner {
 
     this.isRunning = true;
     this.wasStopped = false;
+    this.pictures.begin(onEvent);
+    const pictureToken = randomUUID();
+    this.pictureToken = pictureToken;
+    const pictureServer =
+      this.pictureUrl === null ? null : { url: this.pictureUrl, token: pictureToken };
+    const canSeeSlides = agent.kind === "builtIn" || pictureServer !== null;
     const outputDirectory = realpathSync(mkdtempSync(path.join(tmpdir(), "presenter-editor-")));
     try {
       const libraries = this.files.getLibraries();
@@ -214,6 +238,7 @@ export class AgentRunner {
           getRealPath(path.join(this.files.root, "node_modules/presenter")),
           getSkillGuidance(agent, skillDirectory),
           canRunCommands ? outputDirectory : null,
+          canSeeSlides,
         ),
         image: request.image,
         attachments: request.attachments,
@@ -231,6 +256,8 @@ export class AgentRunner {
         ],
         protectedFiles: PROTECTED_FILES,
         skillDirectory,
+        pictureServer,
+        drawSlide: (slide, build) => this.pictures.draw(slide, build),
       };
 
       const changedDirectories = [this.files.root, ...editableDirectories];
@@ -265,6 +292,8 @@ export class AgentRunner {
       });
     } finally {
       rmSync(outputDirectory, { recursive: true, force: true });
+      this.pictures.end();
+      this.pictureToken = null;
       this.isRunning = false;
     }
   }
@@ -497,6 +526,7 @@ function createGuidance(
   libraryDirectory: string,
   skillGuidance: string,
   outputDirectory: string | null,
+  canSeeSlides: boolean,
 ): string {
   return `
 You're changing a presentation made with Presenter.js, a library for writing slides in TypeScript. The person you're helping is looking at it in a visual editor, which reloads whenever you save a file. The presentation is in ${root}, and paths that don't start with a slash are from there.
@@ -505,25 +535,35 @@ You're changing a presentation made with Presenter.js, a library for writing sli
 - A slide's \`objects\` are how it starts out. Its \`animations\` are a list of builds, which play one at a time as the presenter advances. Each build is one animation, or a list of them that play together. Build 0 is the slide before any of them.
 - The build on the screen is only where they happen to be. Requests about how something looks, or about what's on the slide, usually mean the slide itself, even from a later build. Change or add animations if they ask for something to happen, like appearing, moving, or changing at some point. If an earlier build already animates what you're changing, make sure that the end result is still what they asked for.
 - Keep changes small, and match how the code is already written. Use the components, constants, and theme that the presentation and its libraries already have. ${skillGuidance} The library's types are in ${libraryDirectory}.
-- ${outputDirectory === null ? FILES_GUIDANCE : getCommandGuidance(outputDirectory)} Save a new file before saving anything that imports it.
+- ${outputDirectory === null ? FILES_GUIDANCE : getCommandGuidance(outputDirectory, canSeeSlides)} Save a new file before saving anything that imports it.${canSeeSlides ? `\n- ${PICTURE_GUIDANCE}` : ""}
 - Don't change libraries outside of the presentation unless the message says that you can. If a request needs that, say that they can turn on "Edit shared code".
 - Your last message is shown in a small box as plain text. Say what you changed in a sentence or two, without code or formatting. If a request could mean very different things, ask about it instead of guessing.
 `.trim();
 }
 
 const FILES_GUIDANCE =
-  "You can only read and edit files, so you can't run anything. The editor plays what you changed " +
-  "as soon as you finish, so there's no need to say that you couldn't check it. Read what you " +
-  "need to be sure that names, imports, and types are right.";
+  "You can't run commands. The editor plays what you changed as soon as you finish, so there's no " +
+  "need to say that you couldn't check it. Read what you need to be sure that names, imports, and " +
+  "types are right.";
 
-function getCommandGuidance(outputDirectory: string): string {
+const PICTURE_GUIDANCE =
+  `To see a slide, use the ${PICTURE_TOOL_NAME} tool, which shows it exactly as the editor draws ` +
+  "it once your changes have loaded, or why the presentation doesn't load. Use it instead of " +
+  "rendering slides any other way, even if a guide says to. Look at a slide if you changed how it " +
+  "looks in a way that could go wrong, like its layout, and skip that for simple changes, since " +
+  "the person is waiting and sees what you changed as soon as you finish.";
+
+function getCommandGuidance(outputDirectory: string, canSeeSlides: boolean): string {
+  const rendering = canSeeSlides
+    ? `Save anything that you make to check your work in ${outputDirectory}.`
+    : "If you changed how something looks in a way that could go wrong, like its layout, render " +
+      `only that slide and look at it, and save the images in ${outputDirectory}. Skip that for ` +
+      "simple changes, since the person is waiting and the editor plays what you changed as soon " +
+      "as you finish.";
   return (
     "You can run commands, but they can't use the network or change files outside of the " +
     "presentation. Don't install anything, start a server, or use Git to change anything. Check " +
-    "types after changing code. If you changed how something looks in a way that could go wrong, " +
-    "like its layout, render only that slide and look at it, and save the images in " +
-    `${outputDirectory}. Skip that for simple changes, since the person is waiting and the editor ` +
-    "plays what you changed as soon as you finish."
+    `types after changing code. ${rendering}`
   );
 }
 

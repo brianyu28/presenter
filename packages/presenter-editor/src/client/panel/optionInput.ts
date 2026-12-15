@@ -4,8 +4,6 @@ import { createElement } from "../interface/dom";
 import { getString, getStyledText, isPlain } from "../text/styledText";
 import { isColor } from "../values";
 
-export type OptionValue = Parameters<Parameters<typeof createOptionInput>[1]>[0];
-
 /**
  * Creates an input for a component's option, or returns null if it can only be changed in code.
  * An option that isn't set shows its default value as a placeholder.

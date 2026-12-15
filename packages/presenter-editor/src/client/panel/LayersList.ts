@@ -5,7 +5,13 @@ import type { Editor } from "../editor";
 import { createElement } from "../interface/dom";
 import { createIcon, IconName } from "../interface/icons";
 import { findItem } from "../session/lists";
-import { getChildren, ObjectPath } from "../session/objects";
+import {
+  areSiblings,
+  getChildren,
+  getSiblingPath,
+  isSamePath,
+  ObjectPath,
+} from "../session/objects";
 
 const ICONS: Partial<Record<string, IconName>> = {
   Text: "text",
@@ -21,6 +27,8 @@ interface Layer {
   readonly object: SlideObject;
   readonly path: ObjectPath;
   readonly children: SlideObject[];
+  /** What the object is called, with which one of that name it is, to keep track of it as it moves */
+  readonly key: string;
 }
 
 /**
@@ -28,9 +36,12 @@ interface Layer {
  * front of or behind others that are in the same place in the code, including within a group.
  */
 export class LayersList {
-  /** The groups that were opened or closed, by where they are */
+  /** The groups that were opened or closed, by what they're called */
   private readonly openGroups = new Map<string, boolean>();
-  private dragged: ObjectPath | null = null;
+  /** The objects being dragged, starting with the one that the pointer is on */
+  private dragged: ObjectPath[] | null = null;
+  /** The row that was chosen last without Shift, which Shift-clicking selects from */
+  private anchor: ObjectPath | null = null;
   private dropRow: HTMLElement | null = null;
 
   constructor(private readonly editor: Editor) {}
@@ -48,20 +59,31 @@ export class LayersList {
 
   /** Returns every object that's listed, which need to have their code loaded to be named. */
   getObjects(): SlideObject[] {
-    const visit = ({ children, object, path }: Layer): SlideObject[] => [
-      object,
-      ...(this.isOpen(path) ? this.getLayers(children, path.childIndices).flatMap(visit) : []),
+    const visit = (layer: Layer): SlideObject[] => [
+      layer.object,
+      ...(this.isOpen(layer) ? this.getChildLayers(layer).flatMap(visit) : []),
     ];
     return this.getLayers(this.editor.slide?.objects ?? [], []).flatMap(visit);
   }
 
-  private getLayers(objects: SlideObject[], parentIndices: number[]): Layer[] {
-    const { slideIndex } = this.editor.position;
-    return objects.map((object, index) => ({
-      object,
-      path: { slideIndex, childIndices: [...parentIndices, index] },
-      children: getChildren(object),
-    }));
+  private getLayers(objects: SlideObject[], parentIndices: number[], parentKey = ""): Layer[] {
+    const { position, source } = this.editor;
+    const counts = new Map<string, number>();
+    return objects.map((object, index) => {
+      const label = source.getLabel(object);
+      const count = counts.get(label) ?? 0;
+      counts.set(label, count + 1);
+      return {
+        object,
+        path: { slideIndex: position.slideIndex, childIndices: [...parentIndices, index] },
+        children: getChildren(object),
+        key: `${parentKey}/${label}#${count}`,
+      };
+    });
+  }
+
+  private getChildLayers({ children, key, path }: Layer): Layer[] {
+    return this.getLayers(children, path.childIndices, key);
   }
 
   private createList(layers: Layer[]): HTMLElement {
@@ -75,33 +97,38 @@ export class LayersList {
     const { children, object, path } = layer;
     const { overlay, selection, session, source } = this.editor;
     const drawing = session?.runtime.drawings.get(object);
-    const isOpen = children.length > 0 && this.isOpen(path);
+    const label = source.getLabel(object);
+    const name = source.getVariableName(object);
+    const isOpen = children.length > 0 && this.isOpen(layer);
     const row = createElement(
       "button",
       {
         className: "layer",
         draggable: this.canMove(path, siblings),
         ariaPressed: String(selection.has(object)),
-        onclick: (event) => selection.choosePath(path, event.shiftKey),
+        onclick: (event) => this.choose(path, event),
         onpointerenter: () => overlay.showHover(object),
         onpointerleave: () => overlay.showHover(null),
       },
-      [createIcon(ICONS[object.objectType] ?? "component"), source.getLabel(object)],
+      [createIcon(ICONS[object.objectType] ?? "component"), name ?? label],
     );
+    if (name !== null) {
+      row.title = label;
+    }
     row.classList.toggle("invisible", drawing === undefined || !isVisible(drawing));
     this.addDragging(row, path);
     const item = createElement("li", {}, [
       createElement("div", { className: "layer-row" }, [
-        children.length > 0 && this.createToggle(path, isOpen),
+        children.length > 0 && this.createToggle(layer, isOpen),
         row,
       ]),
-      isOpen && this.createList(this.getLayers(children, path.childIndices)),
+      isOpen && this.createList(this.getChildLayers(layer)),
     ]);
     item.style.setProperty("--depth", String(path.childIndices.length - 1));
     return item;
   }
 
-  private createToggle(path: ObjectPath, isOpen: boolean): HTMLElement {
+  private createToggle({ key }: Layer, isOpen: boolean): HTMLElement {
     const label = isOpen ? "Hide what’s inside" : "Show what’s inside";
     return createElement(
       "button",
@@ -111,8 +138,8 @@ export class LayersList {
         ariaLabel: label,
         ariaExpanded: String(isOpen),
         onclick: () => {
-          this.openGroups.set(getKey(path), !isOpen);
-          void this.editor.panel.update();
+          this.openGroups.set(this.getOpenKey(key), !isOpen);
+          void this.editor.propertiesPanel.update();
         },
       },
       ["›"],
@@ -120,17 +147,41 @@ export class LayersList {
   }
 
   /** Whether a group shows what's in it, which it does to begin with if that's selected. */
-  private isOpen(path: ObjectPath): boolean {
+  private isOpen({ key, path }: Layer): boolean {
     const selected = this.editor.selection.main?.path.childIndices;
     const isAroundSelected = path.childIndices.every((index, depth) => selected?.[depth] === index);
-    return this.openGroups.get(getKey(path)) ?? isAroundSelected;
+    return this.openGroups.get(this.getOpenKey(key)) ?? isAroundSelected;
+  }
+
+  private getOpenKey(key: string): string {
+    return `${this.editor.position.slideIndex}${key}`;
+  }
+
+  /**
+   * Selects an object, like in a list of files: ⌘ adds it or takes it out, and Shift selects
+   * everything from the one chosen before.
+   */
+  private choose(path: ObjectPath, { ctrlKey, metaKey, shiftKey }: MouseEvent): void {
+    const { edits, selection } = this.editor;
+    const anchor = this.anchor ?? selection.main?.path ?? null;
+    if (shiftKey && anchor !== null && areSiblings(anchor, path)) {
+      const [start, end] = [getIndex(anchor), getIndex(path)].sort((a, b) => a - b);
+      const others = Array.from({ length: end! - start! + 1 }, (_, offset) =>
+        getSiblingPath(path, start! + offset),
+      ).filter((other) => !isSamePath(other, anchor));
+      // The one chosen first stays the main one
+      void edits.run(() => selection.selectPaths([anchor, ...others]));
+      return;
+    }
+    this.anchor = path;
+    selection.choosePath(path, metaKey || ctrlKey || shiftKey);
   }
 
   // Dragging
 
   private addDragging(row: HTMLElement, path: ObjectPath): void {
     row.addEventListener("dragstart", (event) => {
-      this.dragged = path;
+      this.dragged = this.getDragged(path);
       event.dataTransfer?.setData("text/plain", row.textContent ?? "");
       this.editor.overlay.showHover(null);
     });
@@ -139,15 +190,18 @@ export class LayersList {
       if (this.dragged !== null && this.canDrop(this.dragged, path)) {
         event.preventDefault();
         // What's in front is listed first, so moving forward is moving up
-        const isForward = getIndex(path) > getIndex(this.dragged);
+        const isForward = getIndex(path) > getIndex(this.dragged[0]!);
         this.showDropPosition(row, isForward ? "drop-before" : "drop-after");
       }
     });
     row.addEventListener("dragleave", () => this.showDropPosition(null));
     row.addEventListener("drop", (event) => {
       event.preventDefault();
-      if (this.dragged !== null) {
-        void this.editor.objects.moveTo(this.dragged, getIndex(path));
+      const { objectEdits } = this.editor;
+      if (this.dragged?.length === 1) {
+        void objectEdits.moveTo(this.dragged[0]!, getIndex(path));
+      } else if (this.dragged !== null) {
+        void objectEdits.moveAllTo(this.dragged, path);
       }
       this.finishDragging();
     });
@@ -171,16 +225,19 @@ export class LayersList {
     return found !== null && found.count < siblings.length;
   }
 
-  private canDrop(from: ObjectPath, to: ObjectPath): boolean {
-    const getParentKey = ({ childIndices }: ObjectPath) => childIndices.slice(0, -1).join();
-    return getParentKey(from) === getParentKey(to) && getIndex(from) !== getIndex(to);
+  private canDrop(dragged: ObjectPath[], to: ObjectPath): boolean {
+    return dragged.every((from) => areSiblings(from, to) && !isSamePath(from, to));
+  }
+
+  /** Returns what dragging a row moves: everything that's selected, if the row is. */
+  private getDragged(path: ObjectPath): ObjectPath[] {
+    const selected = this.editor.selection.getAll().map(({ path: other }) => other);
+    return selected.some((other) => isSamePath(other, path))
+      ? [path, ...selected.filter((other) => !isSamePath(other, path))]
+      : [path];
   }
 }
 
 function getIndex({ childIndices }: ObjectPath): number {
   return childIndices.at(-1)!;
-}
-
-function getKey({ childIndices, slideIndex }: ObjectPath): string {
-  return `${slideIndex}:${childIndices.join()}`;
 }

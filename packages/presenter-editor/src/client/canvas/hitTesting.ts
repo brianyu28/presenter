@@ -1,6 +1,7 @@
 import type { SlideObject } from "presenter";
 
 import type { Drawing, Runtime } from "../../runtime/runtime";
+import { getChildren } from "../session/objects";
 
 export interface Point {
   readonly x: number;
@@ -37,6 +38,20 @@ export class HitTester {
   /** Forgets where objects are, which is needed after they change. */
   reset(): void {
     this.boundsByObject.clear();
+  }
+
+  /** Forgets where some objects are, and what's in them, after only they have changed. */
+  forget(objects: readonly SlideObject[]): void {
+    for (const object of objects) {
+      this.boundsByObject.delete(object);
+      this.forget(getChildren(object));
+    }
+  }
+
+  /** Measures an object as it's drawn now, without remembering it, like for a moment in a build. */
+  measureNow(object: SlideObject): Bounds | null {
+    const drawing = this.runtime.drawings.get(object);
+    return drawing === undefined ? null : this.measure(drawing);
   }
 
   /** Returns the frontmost of some siblings at a point, given in the order they're drawn. */

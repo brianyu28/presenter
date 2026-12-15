@@ -1,6 +1,6 @@
 import type { Editor } from "../editor";
 import type { Session } from "../session/PresentationFrame";
-import { GridView } from "./deckTools";
+import { GridView } from "./GridView";
 import { createElement } from "./dom";
 import { createIcon } from "./icons";
 import { SlideList } from "./SlideList";
@@ -10,11 +10,11 @@ export class SlideOverview {
   readonly slideList = new SlideList({
     onSelect: (index) => this.editor.navigation.goTo(index),
     onContextMenu: (index, event) => this.editor.contextMenus.showSlideMenu(index, event),
-    onMove: (from, to) => void this.editor.slides.move(from, to),
+    onMove: (from, to) => void this.editor.slideEdits.move(from, to),
   });
   readonly gridView = new GridView({
     onSelect: (index) => this.editor.navigation.goTo(index),
-    onMove: (from, to) => void this.editor.slides.move(from, to),
+    onMove: (from, to) => void this.editor.slideEdits.move(from, to),
     onClose: () => this.toggleGrid(false),
     getSections: () => this.getSlideSections(),
   });
