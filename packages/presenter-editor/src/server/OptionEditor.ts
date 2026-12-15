@@ -1,0 +1,268 @@
+import type { CallExpression, ObjectProperty } from "@babel/types";
+
+import {
+  Api,
+  ColorValue,
+  ComponentCall,
+  ComponentOption,
+  HistoryState,
+  ListValue,
+  OptionPath,
+  OptionType,
+  StaticValue,
+} from "../shared/protocol";
+import { Located, Node, withoutTypes } from "./ast";
+import { getName } from "./bindings";
+import { addProperties } from "./codeEdits";
+import { ComponentCatalog } from "./ComponentCatalog";
+import { Option } from "./componentTypes";
+import { EditorError } from "./EditorError";
+import { insertAfterItem } from "./listEdits";
+import { getListCode, getListValue, isListValue } from "./listOptions";
+import { isPresenterCall, PRESENTER } from "./presenterApi";
+import { Draft, SlideCode } from "./SlideCode";
+import { getCalleeName, SourceModule } from "./SourceModules";
+import { getStaticValue } from "./traceProperties";
+
+type Request<K extends keyof Api> = Parameters<Api[K]>[0];
+
+/** Reads and changes the options that code passes to components, like a circle's color. */
+export class OptionEditor {
+  constructor(
+    private readonly slideCode: SlideCode,
+    private readonly catalog: ComponentCatalog,
+  ) {}
+
+  getComponentCalls({ sites }: Request<"getComponentCalls">): ComponentCall[] {
+    return sites.flatMap((site) => {
+      const { call, module } = this.slideCode.getCall(site);
+      const options = this.catalog.getCallOptions(module.file, call.start, call.end);
+      const name = getCalleeName(call.callee);
+      return options === null || name === null
+        ? []
+        : [{ site, name, options: options.map((option) => describeOption(module, call, option)) }];
+    });
+  }
+
+  setOption({ path: optionPath, site, value }: Request<"setOption">): Promise<HistoryState> {
+    const { call, module } = this.slideCode.getCall(site);
+    const option = this.catalog
+      .getCallOptions(module.file, call.start, call.end)
+      ?.find((other) => other.path.join() === optionPath.join());
+    if (option === undefined) {
+      throw new EditorError("This can't be changed here.");
+    }
+
+    const draft = this.slideCode.createDraft(module);
+    const [index, key] = option.path;
+    const args = call.arguments as Located[];
+    const argument = args[index];
+    const existing = findOptionValue(call, option.path);
+    const text = getOptionCode(
+      draft,
+      option.type,
+      value,
+      existing,
+      existing?.node.start ?? argument?.start ?? call.start,
+    );
+    if (existing !== null) {
+      const shorthand = existing.shorthand === null ? "" : `${existing.shorthand}: `;
+      draft.output.update(existing.node.start, existing.node.end, shorthand + text);
+    } else if (argument !== undefined && key === undefined) {
+      draft.output.update(argument.start, argument.end, text);
+    } else if (argument !== undefined && key !== undefined) {
+      const { end, start, type } = withoutTypes(argument);
+      const isEmpty =
+        type === "NullLiteral" || module.code.slice(argument.start, argument.end) === "undefined";
+      if (isEmpty) {
+        draft.output.update(argument.start, argument.end, `{ ${key}: ${text} }`);
+      } else {
+        addProperties(draft.output, module, {
+          type: "add-properties",
+          module: module.key,
+          target: type === "ObjectExpression" ? "object" : "expression",
+          start,
+          end,
+          path: [],
+          properties: [{ key, text }],
+        });
+      }
+    } else {
+      const skipped = Array<string>(index - args.length).fill("undefined");
+      const items = [...skipped, key === undefined ? text : `{ ${key}: ${text} }`];
+      insertIntoArguments(draft, call, items);
+    }
+    return this.slideCode.apply(draft);
+  }
+}
+
+interface OptionValueNode {
+  readonly node: Located;
+  readonly shorthand: string | null;
+}
+
+/** Returns the code in a call that sets an option. */
+function findOptionValue(
+  call: Located<CallExpression>,
+  [index, key]: OptionPath,
+): OptionValueNode | null {
+  const argument = call.arguments[index] as Located | undefined;
+  if (argument === undefined) {
+    return null;
+  }
+  if (key === undefined) {
+    const isUnset = argument.type === "Identifier" && argument.name === "undefined";
+    return isUnset ? null : { node: argument, shorthand: null };
+  }
+  const props = withoutTypes(argument);
+  const property =
+    props.type === "ObjectExpression"
+      ? props.properties.findLast(
+          (candidate): candidate is ObjectProperty =>
+            candidate.type === "ObjectProperty" &&
+            !candidate.computed &&
+            getName(candidate.key) === key,
+        )
+      : undefined;
+  return property === undefined
+    ? null
+    : { node: property.value as Located, shorthand: property.shorthand ? key : null };
+}
+
+export function describeOption(
+  module: SourceModule,
+  call: Located<CallExpression>,
+  option: Option,
+): ComponentOption {
+  const existing = findOptionValue(call, option.path);
+  if (existing === null) {
+    return { ...option, text: null, value: null };
+  }
+  const node = withoutTypes(existing.node);
+  const { end, start } = node;
+  const value =
+    option.type.kind === "color"
+      ? getColor(module, node)
+      : option.type.kind === "choice"
+        ? getChoice(node, option.type)
+        : option.type.kind === "list"
+          ? getListValue(node, option.type.item)
+          : (getStaticValue(node) ?? null);
+  const isIndented = typeof value === "string" && getIndentedText(node, value) !== null;
+  return {
+    ...option,
+    text: module.code.slice(start, end),
+    value: isIndented ? getIndentedText(node, value) : value,
+  };
+}
+
+/** Returns code for an option's value, in the same form as the code it's replacing. */
+function getOptionCode(
+  { imports, module }: Draft,
+  type: OptionType,
+  value: StaticValue | ColorValue | ListValue,
+  existing: OptionValueNode | null,
+  at: number,
+): string {
+  if (type.kind === "list") {
+    if (!isListValue(value, type.item)) {
+      throw new EditorError("This list can only have the values that its type allows.");
+    }
+    const lineStart = module.code.lastIndexOf("\n", at) + 1;
+    return getListCode(value, type.item, /^\s*/.exec(module.code.slice(lineStart))![0]);
+  }
+  if (Array.isArray(value) && value.some((part) => typeof part === "object" && part !== null)) {
+    throw new EditorError("This can't be changed here.");
+  }
+  if (typeof value === "object" && value !== null && "red" in value) {
+    const { alpha, blue, green, red } = value;
+    const channels = [red, green, blue, ...(alpha === 1 ? [] : [alpha * 255])];
+    const hex = channels.map((channel) => Math.round(channel).toString(16).padStart(2, "0"));
+    return `${imports.add(PRESENTER.package, PRESENTER.color)}("#${hex.join("")}")`;
+  }
+  if (type.kind === "choice") {
+    const constant = type.choices.find((choice) => choice.value === value)?.constant;
+    if (constant) {
+      return `${imports.add(PRESENTER.package, constant.name)}.${constant.member}`;
+    }
+  }
+  if (typeof value !== "string" || !value.includes("\n")) {
+    return JSON.stringify(value);
+  }
+
+  if (type.kind === "text") {
+    return JSON.stringify(value.split("\n").map((line) => (line === "" ? [] : [line])));
+  }
+  const escaped = value.replace(/[\\`]|\$\{/g, "\\$&");
+  const node = existing && withoutTypes(existing.node);
+  if (node && getIndentedText(node, String(getStaticValue(node))) !== null) {
+    const lineStart = module.code.lastIndexOf("\n", node.start) + 1;
+    const indent = /^\s*/.exec(module.code.slice(lineStart))![0];
+    const lines = escaped.split("\n").map((line) => (line === "" ? "" : `${indent}  ${line}`));
+    return `\`\n${lines.join("\n")}\n${indent}\``;
+  }
+  return `\`${escaped}\``;
+}
+
+/** Returns text without the indentation that's only there to make the code line up. */
+function getIndentedText(node: Node, text: string): string | null {
+  if (node.type !== "TemplateLiteral" || !/^\n/.test(text)) {
+    return null;
+  }
+  const lines = text
+    .replace(/^\n/, "")
+    .replace(/\n[^\S\n]*$/, "")
+    .split("\n");
+  const indents = lines
+    .filter((line) => line.trim() !== "")
+    .map((line) => /^\s*/.exec(line)![0].length);
+  const indent = Math.min(...indents, Infinity);
+  return lines.map((line) => line.slice(Math.min(indent, line.length))).join("\n");
+}
+
+function getChoice(
+  node: Located,
+  { choices }: Extract<OptionType, { kind: "choice" }>,
+): string | number | null {
+  const member = node.type === "MemberExpression" ? getName(node.property) : null;
+  const value = getStaticValue(node);
+  return (
+    choices.find((choice) => choice.value === value || choice.constant?.member === member)?.value ??
+    null
+  );
+}
+
+/** Returns a color that's written out in full, like `Color("#2f7de1")`. */
+function getColor(module: SourceModule, node: Located): ColorValue | null {
+  if (node.type !== "CallExpression" || !isPresenterCall(module, node, PRESENTER.color)) {
+    return null;
+  }
+  const values = node.arguments.map((argument) => getStaticValue(argument));
+  const [first] = values;
+  if (typeof first === "string") {
+    const digits = first.replace("#", "");
+    const hex = digits.length < 6 ? digits.replace(/./g, "$&$&") : digits;
+    const channels = hex.match(/../g)?.map((pair) => parseInt(pair, 16)) ?? [];
+    const [red, green, blue, alpha = 255] = channels;
+    return red === undefined || green === undefined || blue === undefined || channels.some(isNaN)
+      ? null
+      : { red, green, blue, alpha: alpha / 255 };
+  }
+  const [red, green, blue, alpha = 1] = values;
+  return [red, green, blue, alpha].every((value) => typeof value === "number")
+    ? ({ red, green, blue, alpha } as ColorValue)
+    : null;
+}
+
+function insertIntoArguments(
+  { module, output }: Draft,
+  call: Located<CallExpression>,
+  items: string[],
+): void {
+  const lastArgument = call.arguments.at(-1) as Located | undefined;
+  if (lastArgument === undefined) {
+    output.appendLeft(call.end - 1, items.join(", "));
+  } else {
+    insertAfterItem(output, module.code, lastArgument, items);
+  }
+}

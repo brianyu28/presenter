@@ -21,10 +21,15 @@ export interface AgentTask {
   readonly editableDirectories: string[];
   /** Other directories that the agent can read, but has to leave alone */
   readonly readableDirectories: string[];
-  /** Files in the directory that it runs in to leave alone, as patterns */
+  /** Files in the directories that it can change to leave alone, as patterns */
   readonly protectedFiles: string[];
   /** The guide to Presenter.js that the editor downloaded, if the agent doesn't have its own */
   readonly skillDirectory: string | null;
+  /**
+   * The editor's MCP server, with the tool to see slides. Requests to it need the token. It's null
+   * if the editor's address isn't known.
+   */
+  readonly pictureServer: { readonly url: string; readonly token: string } | null;
 }
 
 /** Something that an agent says about its progress. */
@@ -32,28 +37,26 @@ export type AgentOutput =
   | { readonly type: "conversation"; readonly id: string }
   /** More of what it's saying to the user */
   | { readonly type: "text"; readonly text: string }
-  /** What it's started to do, like "Reading TitleSlide.ts" */
-  | { readonly type: "activity"; readonly text: string }
+  /**
+   * What it's started to do, like "Reading TitleSlide.ts", with more about it, like a command. It's
+   * "Thinking" once a tool has finished, until it does something else.
+   */
+  | { readonly type: "activity"; readonly text: string; readonly detail?: string }
   | { readonly type: "error"; readonly message: string };
 
-/** An API key that an agent uses, which is saved by the editor or set in its environment. */
+/** An API key that an agent can use, which is saved by the editor or set in its environment. */
 export interface ApiKeyUse {
   readonly provider: ApiKeyProvider;
-  /** The environment variable that has the key */
+  /** The environment variable that the editor uses a key from, if none is saved */
   readonly variable: string;
 }
-
-/** Either an agent that people install themselves, or one that the editor runs. */
-export type Agent = CommandAgent | BuiltInAgent;
 
 /**
  * An AI coding agent that people install and sign in to themselves. The editor only runs its
  * command, so it never sees how someone signs in, unless they choose to use an API key instead.
- * The command has to take what it needs from its arguments and input, and then write a line of
- * JSON for everything that happens.
+ * The editor and the command talk in lines of JSON.
  */
-export interface CommandAgent {
-  readonly kind: "command";
+export interface Agent {
   readonly id: string;
   readonly name: string;
   readonly command: string;
@@ -61,50 +64,45 @@ export interface CommandAgent {
   readonly installUrl: string;
   /** What it calls the accounts that people sign in to it with */
   readonly accountName: string;
-  /**
-   * An API key that it can use instead of an account, which it's given in its environment. Other
-   * variables would be used over that one, so they're left out.
-   */
-  readonly apiKey: ApiKeyUse & { readonly overridingVariables: string[] };
+  /** Whose models it uses, like "Claude", for saying who it couldn't reach */
+  readonly serviceName: string;
+  /** An API key that it can use instead of an account */
+  readonly apiKey: ApiKeyUse;
   /** The environment variable for where it keeps its settings and sign-in */
   readonly configVariable: string;
   /** Where it keeps those if the variable isn't set, starting from the user's home directory */
   readonly defaultConfigDirectory: string;
-  /** How to find out which models it has, without using any of them */
-  readonly detailsCommand: {
-    readonly arguments: string[];
-    readonly input: string;
-    parseEvent(event: unknown): AgentDetails | null;
-  };
   /**
-   * Whether the agent can keep commands from affecting anything else on this computer, which it
-   * can't run any without.
+   * Whether it always runs commands, like an agent that reads files with them. Otherwise it only
+   * runs them if people choose to.
    */
+  readonly needsCommands: boolean;
+  /** Whether the agent can keep commands from affecting anything else on this computer */
   canSandboxCommands(hasCommand: (name: string) => boolean): boolean;
-  /** Nobody is asked before the agent does something, so these have to limit what it can do. */
-  getArguments(task: AgentTask): string[];
-  getInput(task: AgentTask): string;
-  parseEvent(event: unknown): AgentOutput[];
+  /** Where it finds skills that people install, from its profile folder and the presentation */
+  getSkillDirectories(configDirectory: string, root: string): string[];
+  /** Asks it which models it has and who's signed in, without using any of them */
+  getDetails(key: string | null): Exchange<AgentDetails>;
+  /** Nobody is asked before the agent does something, so this has to limit what it can do. */
+  run(task: AgentTask, key: string | null): Exchange<AgentOutput>;
 }
 
-/**
- * An agent that the editor runs itself, by sending requests to a provider's API with a key. It
- * can only use the tools that the editor gives it, so it can't run commands.
- */
-export interface BuiltInAgent {
-  readonly kind: "builtIn";
-  readonly id: string;
-  readonly name: string;
-  readonly apiKey: ApiKeyUse;
-  /** Lists its models, or throws an error that says what's wrong, like a key that isn't valid */
-  getDetails(key: string): Promise<AgentDetails>;
-  /** Deletes what it saved about a conversation, once the conversation is deleted. */
-  forget(conversation: string): void;
-  /** Works until it's done or stopped, and returns what went wrong if anything did. */
-  run(
-    task: AgentTask,
-    key: string,
-    signal: AbortSignal,
-    onOutput: (output: Exclude<AgentOutput, { type: "error" }>) => void,
-  ): Promise<string | null>;
+/** What to do after an agent's command starts, or after it says something. */
+export interface Step<T> {
+  /** What it's done, or found out */
+  readonly results?: readonly T[];
+  /** Messages to give it, each as a line of JSON */
+  readonly send?: readonly object[];
+  /** Whether that's all that it's given, which some commands wait for before they finish */
+  readonly end?: boolean;
+}
+
+/** How to run an agent's command, and what to say to it. */
+export interface Exchange<T> {
+  readonly arguments: readonly string[];
+  /** Variables to set in its environment, where undefined leaves one out */
+  readonly environment: Readonly<Record<string, string | undefined>>;
+  readonly start: Step<T>;
+  /** Takes in a line of JSON that it wrote */
+  read(message: unknown): Step<T>;
 }

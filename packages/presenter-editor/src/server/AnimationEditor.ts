@@ -10,17 +10,14 @@ import {
   NewAnimation,
   ObjectReference,
 } from "../shared/protocol";
-import { Located, walk, withoutTypes } from "./ast";
-import { findBinding, getAncestors, getName } from "./bindings";
-import {
-  addProperties,
-  getStartWithComments,
-  getUnusedName,
-  insertAfterItem,
-  insertBeforeItem,
-  insertIntoList,
-  removeFromList,
-} from "./codeEdits";
+import { getVariables, Located, walk, withoutTypes } from "./ast";
+import { findBinding, getName } from "./bindings";
+import { addProperties } from "./codeEdits";
+import { getStartWithComments } from "./comments";
+import { insertAfterItem, insertBeforeItem, insertIntoList, removeFromList } from "./listEdits";
+import { getUnusedName, getVariableName } from "./names";
+import { ANIMATION_OPTIONS_INDEXES, PRESENTER } from "./presenterApi";
+import { findScope, getAncestors } from "./scopes";
 import { ComponentCatalog, MethodSource } from "./ComponentCatalog";
 import { Declaration, findDeclaration, getRootIdentifier } from "./declarations";
 import { EditorError } from "./EditorError";
@@ -32,7 +29,6 @@ import {
   getMostCommon,
   getStatement,
   getStatementStart,
-  getVariableName,
   SlideCode,
 } from "./SlideCode";
 import { getCalleeName, SourceModule, SourceModules } from "./SourceModules";
@@ -40,16 +36,7 @@ import { getStaticValue } from "./traceProperties";
 
 type Request<K extends keyof Api> = Parameters<Api[K]>[0];
 
-/** Which argument has the options of each of Presenter.js's animations. */
-const OPTIONS_INDEXES: Record<string, number> = {
-  Animate: 2,
-  Update: 2,
-  FadeIn: 1,
-  FadeOut: 1,
-  Show: 1,
-  Hide: 1,
-  Pause: 1,
-};
+const OPTIONS_INDEXES = ANIMATION_OPTIONS_INDEXES;
 
 /** An object's code, in a form that an animation can use. */
 interface ObjectCode {
@@ -118,7 +105,7 @@ export class AnimationEditor {
     const found = this.findAnimation(build, part);
     const draft = this.slideCode.createDraft(found.module);
     this.remove(draft, build, found);
-    removeUnused(draft.output, found.module, found.element, { isObject: false });
+    removeUnused(draft.output, found.module, [found.element], { areObjects: false });
     return this.slideCode.apply(draft, [], changes);
   }
 
@@ -126,7 +113,7 @@ export class AnimationEditor {
     imports,
     key,
     site,
-    text,
+    text: newText,
   }: Request<"setAnimationOption">): Promise<HistoryState> {
     const { call, module } = this.slideCode.getCall(site);
     const name = getCalleeName(call.callee) ?? "";
@@ -135,7 +122,7 @@ export class AnimationEditor {
       throw new EditorError("This can only be changed in the code.");
     }
     const draft = this.slideCode.createDraft(module);
-    imports.forEach((importedName) => draft.imports.add("presenter", importedName));
+    const text = draft.imports.addCode(imports, newText);
     const args = call.arguments as Located[];
 
     if (name === "Pause" && key === "duration") {
@@ -211,22 +198,23 @@ export class AnimationEditor {
       const { name: variable } = object!.declaration!.declarator.id as { name: string };
       this.removeStartOption(draft, object!.declaration!, method.name);
       const text = `${variable}.${method.name}(${method.createArguments((name) =>
-        draft.imports.add("presenter", name),
+        draft.imports.add(PRESENTER.package, name),
       )})`;
       return method.isList && place.type === "part" ? `...${text}` : text;
     }
 
     const objectText = object?.text ?? this.extractObject(draft, call, animation.object);
-    if (animation.type !== "Animate") {
+    if (animation.type !== PRESENTER.animate) {
       return `${this.importAnimation(draft, animation.type)}(${objectText})`;
     }
-    animation.imports.forEach((name) => draft.imports.add("presenter", name));
-    const properties = animation.properties.map(({ key, text }) => `${key}: ${text}`).join(", ");
+    const properties = animation.properties
+      .map(({ key, text }) => `${key}: ${draft.imports.addCode(animation.imports, text)}`)
+      .join(", ");
     const props = properties === "" ? "{}" : `{ ${properties} }`;
     const options =
       this.findUsualOptions(module, call) ??
-      `{ duration: 1000, easing: ${draft.imports.add("presenter", "Easing")}.CUBIC }`;
-    return `${this.importAnimation(draft, "Animate")}(${objectText}, ${props}, ${options})`;
+      `{ duration: 1000, easing: ${draft.imports.add(PRESENTER.package, "Easing")}.CUBIC }`;
+    return `${this.importAnimation(draft, PRESENTER.animate)}(${objectText}, ${props}, ${options})`;
   }
 
   /** Returns what to call one of Presenter.js's animations, or a library's own version of it. */
@@ -234,21 +222,21 @@ export class AnimationEditor {
     for (const statement of module.ast.program.body) {
       if (
         statement.type === "ImportDeclaration" &&
-        statement.source.value !== "presenter" &&
+        statement.source.value !== PRESENTER.package &&
         statement.specifiers.some(({ local }) => local.name === name)
       ) {
         return name;
       }
     }
-    return imports.add("presenter", name);
+    return imports.add(PRESENTER.package, name);
   }
 
   /** Returns a constant that a file uses for the options of most of its animations, like `ease`. */
   private findUsualOptions(module: SourceModule, slideCall: Located): string | null {
     const names: string[] = [];
     walk(module.ast.program, (node) => {
-      if (node.type === "CallExpression" && getCalleeName(node.callee) === "Animate") {
-        const options = node.arguments[OPTIONS_INDEXES["Animate"]!];
+      if (node.type === "CallExpression" && getCalleeName(node.callee) === PRESENTER.animate) {
+        const options = node.arguments[OPTIONS_INDEXES[PRESENTER.animate]!];
         if (options?.type === "Identifier" && this.isVisible(module, slideCall, options.name)) {
           names.push(options.name);
         }
@@ -325,7 +313,8 @@ export class AnimationEditor {
     }
     const text = module.code.slice(value.start, value.end);
     return {
-      text: isSpread ? `${text}[${item.offset}]!` : text,
+      // Only TypeScript needs to be told that the item is there
+      text: isSpread ? `${text}[${item.offset}]${/\.tsx?$/.test(module.file) ? "!" : ""}` : text,
       declaration: this.findVisible(module, slideCall, root.name),
     };
   }
@@ -355,6 +344,17 @@ export class AnimationEditor {
     }
     const { element } = found;
     const { code } = module;
+    // Moving the object out of a function would leave behind what it uses from there
+    const scopes = getAncestors(module, statement!);
+    const inner = getVariables(value).find((variable) => {
+      const scope = findScope(module, variable, variable.name);
+      return scope !== null && !scopes.includes(scope);
+    });
+    if (inner !== undefined) {
+      throw new EditorError(
+        `This uses “${inner.name}”, which only its function has. Give it a name in the code to animate it.`,
+      );
+    }
     const name = getUnusedName(module, getVariableName(getCalleeName(value.callee) ?? "object"));
     const position = getStatementStart(module, statement!);
     const indent = /[^\S\n]*$/.exec(code.slice(0, position))![0];
@@ -367,8 +367,7 @@ export class AnimationEditor {
 
   /** Finds a variable that a slide's animations can use. */
   private findVisible(module: SourceModule, slideCall: Located, name: string): Declaration | null {
-    const { end, start } = slideCall;
-    return findDeclaration(module, { type: "Identifier", name, start, end } as Located);
+    return findDeclaration(module, slideCall, name);
   }
 
   private isVisible(module: SourceModule, slideCall: Located, name: string): boolean {
@@ -431,7 +430,9 @@ export class AnimationEditor {
 
     if (place.type === "build") {
       const text =
-        texts.length === 1 ? texts[0]!.replace(/(^|\n\s*)\.\.\./, "$1") : `[${texts.join(", ")}]`;
+        texts.length === 1
+          ? texts[0]!.replace(/^((?:\s|\/\/[^\n]*\n|\/\*(?:[^*]|\*(?!\/))*\*\/)*)\.\.\./, "$1")
+          : `[${texts.join(", ")}]`;
       if (place.after !== null) {
         insertAfterItem(output, code, getItem(place.after).element, [text]);
         return;

@@ -2,10 +2,22 @@ import path from "path";
 
 import type { ImportDeclaration } from "@babel/types";
 
-import { Clip, ClipImport, ClipName } from "../shared/protocol";
-import { Located, Node, walk, withoutTypes } from "./ast";
-import { getAncestors, getDeclaredNames, getName } from "./bindings";
-import { findDeclaration, getRootIdentifier } from "./declarations";
+import { Clip, ClipDefinition, ClipImport, ClipName } from "../shared/protocol";
+import { isReference, Located, Node, Variable, walk, withoutTypes } from "./ast";
+import { getName } from "./bindings";
+import {
+  findDeclaration,
+  findGroupChildren,
+  findTopLevelDeclaration,
+  getRootIdentifier,
+} from "./declarations";
+import {
+  declaresInScope,
+  getAncestors,
+  getDeclaredNames,
+  getPatternNames,
+  isFunction,
+} from "./scopes";
 import { EditorError } from "./EditorError";
 import { getCalleeName, SourceModule } from "./SourceModules";
 
@@ -13,7 +25,11 @@ import { getCalleeName, SourceModule } from "./SourceModules";
  * Returns code for an item in a list of objects that works on its own, along with what it needs
  * to import and the names from its file that it uses.
  */
-export function copyItem(module: SourceModule, element: Located): Clip {
+export function copyItem(
+  module: SourceModule,
+  element: Located,
+  copying = new Set<string>(),
+): Clip {
   if (element.type === "SpreadElement") {
     throw new EditorError("This is created along with other objects, so it can't be copied.");
   }
@@ -28,11 +44,11 @@ export function copyItem(module: SourceModule, element: Located): Clip {
   const innerNames = getInnerNames(node);
   const names: ClipName[] = [];
   walk(node, (child, parent) => {
-    if (child.type === "Identifier" && isReference(child, parent) && !innerNames.has(child.name)) {
-      const { end, start } = child as Located;
+    if (isReference(child, parent) && !innerNames.has((child as Variable).name)) {
+      const { end, name, start } = child as Variable;
       const isShorthand = parent?.type === "ObjectProperty" && parent.shorthand;
       names.push({
-        name: child.name,
+        name,
         start: start - node.start,
         end: end - node.start,
         isShorthand,
@@ -58,10 +74,32 @@ export function copyItem(module: SourceModule, element: Located): Clip {
       localNames.add(name);
     }
   }
+  // Constants are copied too, in case they're gone by the time that this is pasted, like after cutting
+  const objectNames = new Set(
+    findGroupChildren(node).flatMap((child) => getRootIdentifier(child)?.name ?? []),
+  );
+  const definitions: ClipDefinition[] = [];
+  for (const name of localNames) {
+    const declaration = findTopLevelDeclaration(module, name);
+    const init = declaration?.declarator.init as Located | undefined;
+    if (
+      init !== undefined &&
+      declaration?.declarator.id.type === "Identifier" &&
+      !copying.has(name)
+    ) {
+      copying.add(name);
+      const clip = copyItem(module, init, copying);
+      definitions.push({ name, clip, isObject: objectNames.has(name) });
+    }
+  }
+  const definedNames = new Set(definitions.map(({ name }) => name));
   const callee = node.type === "CallExpression" ? getCalleeName(node.callee) : null;
   return {
     text,
-    names: names.filter(({ name }) => imports.some(({ local }) => local === name)),
+    definitions,
+    names: names.filter(
+      ({ name }) => imports.some(({ local }) => local === name) || definedNames.has(name),
+    ),
     imports,
     file: module.file,
     localNames: [...localNames],
@@ -77,14 +115,51 @@ export function pasteItem(
   module: SourceModule,
   clip: Clip,
   addImport: (source: string, name: string) => string,
+  {
+    addConstant = (name) => name,
+    position = Infinity,
+  }: {
+    /** Adds a constant that the code needs, and returns its name */
+    addConstant?: (name: string, code: string) => string;
+    /** Where the code goes, which what it uses from the file has to be defined before */
+    position?: number;
+  } = {},
 ): string {
-  const [localName] = clip.localNames;
-  if (localName !== undefined && clip.file !== module.file) {
+  const localNames = new Map<string, string>();
+  const isSameFile = clip.file === module.file;
+  for (const definition of clip.definitions) {
+    const { clip: definitionClip, isObject, name } = definition;
+    const declaration = isSameFile ? findTopLevelDeclaration(module, name) : null;
+    // A group's copy has copies of what's in it, so that changing them doesn't change the original
+    if (!isObject && declaration !== null) {
+      if (declaration.statement.start > position) {
+        throw new EditorError(
+          `This uses “${name}”, which is defined after this slide in the code, so it can't be pasted here.`,
+        );
+      }
+      continue;
+    }
+    if (!isObject && !isSameFile) {
+      throw new EditorError(
+        `This uses “${name}”, which is defined in ${path.basename(clip.file)}, so it can only be pasted on slides from that file.`,
+      );
+    }
+    const code = pasteItem(module, definitionClip, addImport, { addConstant, position });
+    localNames.set(name, addConstant(name, code));
+  }
+  const missingName = clip.localNames.find(
+    (name) =>
+      !localNames.has(name) &&
+      (!isSameFile || findTopLevelDeclaration(module, name) === null) &&
+      !clip.definitions.some((definition) => definition.name === name),
+  );
+  if (missingName !== undefined) {
     throw new EditorError(
-      `This uses “${localName}”, which is defined in ${path.basename(clip.file)}, so it can only be pasted on slides from that file.`,
+      isSameFile
+        ? `This uses “${missingName}”, which isn't in the code anymore, so it can't be pasted.`
+        : `This uses “${missingName}”, which is defined in ${path.basename(clip.file)}, so it can only be pasted on slides from that file.`,
     );
   }
-  const localNames = new Map<string, string>();
   for (const { imported, local, source } of clip.imports) {
     const from = path.isAbsolute(source) ? getRelativeSource(module.file, source) : source;
     localNames.set(
@@ -105,80 +180,20 @@ export function pasteItem(
   return text;
 }
 
-/** Whether an identifier refers to a variable, rather than being something like a property's name. */
-function isReference(node: Node, parent: Node | null): boolean {
-  if (parent === null) {
-    return true;
-  }
-  switch (parent.type) {
-    case "MemberExpression":
-    case "OptionalMemberExpression":
-      return parent.object === node || parent.computed;
-    case "ObjectProperty":
-      return parent.value === node || parent.computed;
-    case "ObjectMethod":
-    case "ClassMethod":
-    case "ClassProperty":
-      return parent.computed && parent.key === node;
-    case "TSTypeReference":
-    case "TSQualifiedName":
-    case "TSPropertySignature":
-    case "LabeledStatement":
-    case "BreakStatement":
-    case "ContinueStatement":
-      return false;
-    default:
-      return true;
-  }
-}
-
 /** Returns the names that code declares itself, like the parameters of a function in it. */
 function getInnerNames(node: Node): Set<string> {
   const names = new Set<string>();
-  const addPattern = (pattern: Node) =>
-    walk(pattern, (child, parent) => {
-      if (
-        child.type === "Identifier" &&
-        (parent?.type !== "ObjectProperty" || parent.value === child)
-      ) {
-        names.add(child.name);
-      }
-      // Default values aren't declarations
-      return child.type !== "AssignmentPattern" || void addPattern(child.left);
-    });
   walk(node, (child) => {
-    if (
-      child.type === "ArrowFunctionExpression" ||
-      child.type === "FunctionExpression" ||
-      child.type === "FunctionDeclaration"
-    ) {
-      child.params.forEach(addPattern);
-    } else if (child.type === "VariableDeclarator") {
-      addPattern(child.id);
-    } else if (child.type === "CatchClause" && child.param) {
-      addPattern(child.param);
-    }
+    const patterns = isFunction(child)
+      ? child.params
+      : child.type === "VariableDeclarator"
+        ? [child.id]
+        : child.type === "CatchClause" && child.param
+          ? [child.param]
+          : [];
+    patterns.forEach((pattern) => getPatternNames(pattern).forEach((name) => names.add(name)));
   });
   return names;
-}
-
-/** Whether a block or function that contains the item declares a name. */
-function declaresInScope(scope: Node, name: string): boolean {
-  if (
-    scope.type === "ArrowFunctionExpression" ||
-    scope.type === "FunctionExpression" ||
-    scope.type === "FunctionDeclaration"
-  ) {
-    const params = new Set<string>();
-    for (const param of scope.params) {
-      walk(param, (child) => void (child.type === "Identifier" && params.add(child.name)));
-    }
-    return params.has(name);
-  }
-  if (scope.type === "BlockStatement") {
-    return scope.body.some((statement) => getDeclaredNames(statement).includes(name));
-  }
-  return false;
 }
 
 function findImport(module: SourceModule, name: string): ClipImport | null {

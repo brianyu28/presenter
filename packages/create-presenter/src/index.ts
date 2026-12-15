@@ -91,19 +91,24 @@ async function main() {
       "allowBuilds:\n  esbuild: true\n  skia-canvas: true\n",
     );
   }
+  let starterDirectory: string | null = null;
   if (theme === undefined) {
     installPackages(packageManager, projectDirectory);
   } else {
-    const themeDirectory = addTheme(packageManager, projectDirectory, theme);
-    const starterDirectory = path.join(themeDirectory, "starter");
-    if (fs.existsSync(starterDirectory)) {
-      copyTemplate(starterDirectory, projectDirectory, { projectName, projectTitle });
-    } else {
+    starterDirectory = path.join(addTheme(packageManager, projectDirectory, theme), "starter");
+    if (!fs.existsSync(starterDirectory)) {
       console.log(`\n${theme} was installed, but it doesn't have any starter files to use.`);
+      starterDirectory = null;
     }
   }
 
   if (!isLib) {
+    // A library's starter files are used instead of the default ones, so it can leave any out
+    if (starterDirectory === null) {
+      writeTemplate("presentation-starter", projectDirectory, { projectTitle });
+    } else {
+      copyTemplate(starterDirectory, projectDirectory, { projectName, projectTitle });
+    }
     addEditorScript(packageManager, projectDirectory);
   }
 

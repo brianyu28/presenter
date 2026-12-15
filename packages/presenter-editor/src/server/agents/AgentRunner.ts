@@ -1,5 +1,15 @@
-import { spawn } from "child_process";
-import { accessSync, constants, existsSync, mkdtempSync, realpathSync, rmSync, statSync } from "fs";
+import { ChildProcess, spawn } from "child_process";
+import { randomUUID } from "crypto";
+import {
+  accessSync,
+  constants,
+  existsSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "fs";
 import { homedir, tmpdir } from "os";
 import path from "path";
 import { createInterface } from "readline";
@@ -15,27 +25,27 @@ import {
 } from "../../shared/protocol";
 import { AgentSettings, combineAgentSettings, DEFAULT_CHOICE } from "../../shared/settings";
 import { EditorError } from "../EditorError";
-import { PROJECT_SETTINGS_FILE, SettingsStore } from "../SettingsStore";
+import { contains } from "../fileSystem";
+import { SettingsStore } from "../SettingsStore";
 import { FileChange, SourceEditor } from "../SourceEditor";
-import { SourceFiles } from "../SourceFiles";
-import { Agent, AgentOutput, AgentTask, BuiltInAgent, CommandAgent } from "./Agent";
+import { Snapshot, SourceFiles } from "../SourceFiles";
+import { Agent, AgentOutput, AgentTask, Exchange, Step } from "./Agent";
 import { claudeCode } from "./claudeCode";
+import { codex } from "./codex";
 import { KeyStore } from "./KeyStore";
-import { openAi } from "./openAi";
 import { SkillStore } from "./SkillStore";
+import { PICTURE_TOOL_NAME } from "./pictureTool";
+import { isProtected, PROTECTED_FILES } from "./protectedFiles";
+import { SlidePictures } from "./SlidePictures";
 
-const AGENTS: Agent[] = [claudeCode, openAi];
+const AGENTS: Agent[] = [claudeCode, codex];
 /** How long an agent has to stop by itself, in milliseconds */
 const STOP_TIMEOUT = 3000;
 const MAX_ERROR_LENGTH = 500;
 const DETAILS_TIMEOUT = 10_000;
-/** Files that can run code outside of the browser without anybody choosing to run it. */
-const PROTECTED_FILES = [".git/**", "node_modules/**", "vite.config.*", PROJECT_SETTINGS_FILE];
-
-/**
- * Runs agents, either ones that people already have on their computer or ones that the editor runs
- * itself with an API key, and makes what they do undoable.
- */
+/** What the skill for Presenter.js is called, wherever it's installed */
+const SKILL_NAME = "presenter";
+/** Runs the agents that people have on their computer, and makes what they do undoable. */
 export class AgentRunner {
   private isRunning = false;
   /** Stops the agent that's running, if one is */
@@ -43,6 +53,11 @@ export class AgentRunner {
   private wasStopped = false;
   private readonly skills = new SkillStore();
   readonly keys = new KeyStore(hasCommand);
+  readonly pictures = new SlidePictures();
+  /** Where the editor's MCP server is, once the server is listening */
+  private pictureUrl: string | null = null;
+  /** What the agent that's running has to send to use the MCP server, which only it can */
+  private pictureToken: string | null = null;
 
   constructor(
     private readonly files: SourceFiles,
@@ -50,41 +65,52 @@ export class AgentRunner {
     private readonly settings: SettingsStore,
   ) {}
 
+  /** Notes where the editor's server is, so that agents can ask it for pictures of slides. */
+  setPictureUrl(url: string): void {
+    this.pictureUrl = url;
+  }
+
+  /** Whether a request to the MCP server is from the agent that's running. */
+  canUsePictures(token: string | undefined): boolean {
+    return this.pictureToken !== null && token === this.pictureToken;
+  }
+
   /** Returns the agents that can be used, and what each says about itself. */
   getAgents(): Promise<AgentInfo[]> {
     const settings = this.settings.getFiles();
     return Promise.all(
-      AGENTS.flatMap((agent) => {
-        if (agent.kind === "builtIn") {
-          return [this.getBuiltInInfo(agent)];
-        }
+      AGENTS.map((agent) => {
         const command = findCommand(agent.command);
-        const agentSettings = combineAgentSettings(settings, agent.id);
-        return [
-          command === null
-            ? Promise.resolve(getMissingInfo(agent))
-            : this.getCommandInfo(agent, command, agentSettings),
-        ];
+        return command === null
+          ? Promise.resolve(getMissingInfo(agent))
+          : this.getInfo(agent, command, combineAgentSettings(settings, agent.id));
       }),
     );
   }
 
-  private async getCommandInfo(
-    agent: CommandAgent,
+  private async getInfo(
+    agent: Agent,
     command: string,
     { configDirectory, signIn }: AgentSettings,
   ): Promise<AgentInfo> {
+    const canSandbox = agent.canSandboxCommands(hasCommand);
     const info = {
       id: agent.id,
       name: agent.name,
       defaultConfigDirectory: `~/${agent.defaultConfigDirectory}`,
-      commandsProblem: agent.canSandboxCommands(hasCommand)
-        ? null
-        : `It can’t run any, since ${agent.name}’s sandbox isn’t available on this computer.`,
+      commandsNote: agent.needsCommands
+        ? "It always runs them in a sandbox without the network, since it reads files with them."
+        : canSandbox
+          ? null
+          : `It can’t run any, since ${agent.name}’s sandbox isn’t available on this computer.`,
       accountName: agent.accountName,
       apiKey: await this.keys.getInfo(agent.apiKey.provider, agent.apiKey.variable),
       isInstalled: true,
     };
+    if (agent.needsCommands && !canSandbox) {
+      const problem = `${agent.name} can’t be used, since its sandbox isn’t available on this computer.`;
+      return { ...info, details: null, problem };
+    }
     if (configDirectory !== "" && !existsSync(expandHome(configDirectory))) {
       // The agent would create it, which isn't what someone who mistyped it wants
       return { ...info, details: null, problem: `There isn’t a folder at ${configDirectory}.` };
@@ -96,11 +122,7 @@ export class AgentRunner {
     if (signIn === "apiKey" && key === null) {
       return { ...info, details: null, problem: getMissingKeyProblem(agent) };
     }
-    const details = await this.getDetails(
-      agent,
-      command,
-      getEnvironment(agent, configDirectory, key),
-    );
+    const details = await this.getDetails(command, agent.getDetails(key), configDirectory, agent);
     const variable = configDirectory === "" ? "" : `${agent.configVariable}="${configDirectory}" `;
     const signInCommand = `${variable.replace("~", "$HOME")}${agent.command}`;
     return {
@@ -113,61 +135,32 @@ export class AgentRunner {
     };
   }
 
-  private async getBuiltInInfo(agent: BuiltInAgent): Promise<AgentInfo> {
-    const { provider, variable } = agent.apiKey;
-    const info = {
-      id: agent.id,
-      name: agent.name,
-      defaultConfigDirectory: null,
-      commandsProblem: "It can’t run any, since the editor only lets it read and edit files.",
-      accountName: null,
-      apiKey: await this.keys.getInfo(provider, variable),
-      isInstalled: true,
-    };
-    const key = await this.keys.get(provider, variable);
-    if (key === null) {
-      return { ...info, details: null, problem: getMissingKeyProblem(agent) };
-    }
-    try {
-      return { ...info, details: await agent.getDetails(key), problem: null };
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      return { ...info, details: null, problem: `Its models couldn’t be listed. ${message}` };
-    }
-  }
-
   /** Asks an agent about itself. Newer or older versions might not answer, which is fine. */
   private getDetails(
-    agent: CommandAgent,
     command: string,
-    environment: NodeJS.ProcessEnv,
+    exchange: Exchange<AgentDetails>,
+    configDirectory: string,
+    agent: Agent,
   ): Promise<AgentDetails | null> {
     return new Promise((resolve) => {
-      const { arguments: args, input, parseEvent } = agent.detailsCommand;
-      const child = spawn(command, args, {
+      const child = talk(command, exchange, {
         cwd: this.files.root,
-        env: environment,
-        stdio: ["pipe", "pipe", "ignore"],
+        env: getEnvironment(agent, configDirectory, exchange),
         timeout: DETAILS_TIMEOUT,
-      });
-      createInterface({ input: child.stdout }).on("line", (line) => {
-        const details = parseLine(line, parseEvent);
-        if (details) {
+        onResult: (details) => {
           resolve(details);
           child.kill();
-        }
+        },
       });
       child.on("error", () => resolve(null));
       child.on("close", () => resolve(null));
-      child.stdin.on("error", () => {});
-      child.stdin.end(input);
     });
   }
 
   async run(request: AgentRequest, onEvent: (event: AgentEvent) => void): Promise<void> {
     const agent = AGENTS.find(({ id }) => id === request.agent);
-    const command = agent?.kind === "command" ? findCommand(agent.command) : null;
-    if (agent === undefined || (agent.kind === "command" && command === null)) {
+    const command = agent === undefined ? null : findCommand(agent.command);
+    if (agent === undefined || command === null) {
       throw new EditorError("This agent isn't installed.");
     }
     if (this.isRunning) {
@@ -175,24 +168,30 @@ export class AgentRunner {
     }
 
     const settings = combineAgentSettings(this.settings.getFiles(), agent.id);
-    const usesKey = agent.kind === "builtIn" || settings.signIn === "apiKey";
+    const usesKey = settings.signIn === "apiKey";
     const key = usesKey ? await this.keys.get(agent.apiKey.provider, agent.apiKey.variable) : null;
     if (usesKey && key === null) {
       throw new EditorError(getMissingKeyProblem(agent));
     }
-    const canRunCommands =
-      agent.kind === "command" && settings.canRunCommands && agent.canSandboxCommands(hasCommand);
+    const canSandbox = agent.canSandboxCommands(hasCommand);
+    if (agent.needsCommands && !canSandbox) {
+      throw new EditorError(`${agent.name}’s sandbox isn’t available on this computer.`);
+    }
+    const canRunCommands = canSandbox && (agent.needsCommands || settings.canRunCommands);
     // A conversation is only in the directory that it started with, even if another is chosen now
-    const configDirectory =
-      agent.kind === "command"
-        ? (request.conversation?.configDirectory ?? settings.configDirectory)
-        : "";
+    const configDirectory = request.conversation?.configDirectory ?? settings.configDirectory;
     if (configDirectory !== "" && !existsSync(expandHome(configDirectory))) {
       throw new EditorError(`There isn’t a folder at ${configDirectory}.`);
     }
 
     this.isRunning = true;
     this.wasStopped = false;
+    this.pictures.begin(onEvent);
+    const pictureToken = randomUUID();
+    this.pictureToken = pictureToken;
+    const pictureServer =
+      this.pictureUrl === null ? null : { url: this.pictureUrl, token: pictureToken };
+    const canSeeSlides = pictureServer !== null;
     const outputDirectory = realpathSync(mkdtempSync(path.join(tmpdir(), "presenter-editor-")));
     try {
       const libraries = this.files.getLibraries();
@@ -202,18 +201,16 @@ export class AgentRunner {
       const readableDirectories = libraries
         .map(({ directory }) => directory)
         .filter((directory) => !editableDirectories.includes(directory));
-      const installedSkills =
-        agent.kind === "command"
-          ? findInstalledSkills(agent, configDirectory, this.files.root)
-          : [];
+      const installedSkills = findInstalledSkills(agent, configDirectory, this.files.root);
       const skillDirectory = installedSkills.length > 0 ? null : await this.skills.getDirectory();
       const task: AgentTask = {
         prompt: createPrompt(request),
         guidance: createGuidance(
           this.files.root,
           getRealPath(path.join(this.files.root, "node_modules/presenter")),
-          getSkillGuidance(agent, skillDirectory),
+          getSkillGuidance(skillDirectory),
           canRunCommands ? outputDirectory : null,
+          canSeeSlides,
         ),
         image: request.image,
         attachments: request.attachments,
@@ -231,10 +228,11 @@ export class AgentRunner {
         ],
         protectedFiles: PROTECTED_FILES,
         skillDirectory,
+        pictureServer,
       };
 
       const changedDirectories = [this.files.root, ...editableDirectories];
-      const before = this.files.readAll(changedDirectories);
+      const before = this.files.takeSnapshot(changedDirectories);
       const onOutput = (output: Exclude<AgentOutput, { type: "error" }>) => {
         if (output.type === "conversation") {
           onEvent({ type: "conversation", conversation: { id: output.id, configDirectory } });
@@ -242,19 +240,30 @@ export class AgentRunner {
           onEvent(output);
         }
       };
-      const error =
-        agent.kind === "command"
-          ? await this.runProcess(
-              agent,
-              command!,
-              task,
-              getEnvironment(agent, configDirectory, key),
-              onOutput,
-            )
-          : await this.runBuiltIn(agent, key!, task, onOutput);
+      const error = this.wasStopped
+        ? "Stopped."
+        : await this.runProcess(agent, command, task, key, configDirectory, onOutput);
+      const after = this.files.takeSnapshot(changedDirectories);
+      const notes: string[] = [];
+      const putBack = restoreProtectedFiles(before.contents, after.contents, changedDirectories);
+      if (putBack.length > 0) {
+        notes.push(
+          `Put back ${describeFiles(this.files.root, putBack)}, since agents can’t change settings files.`,
+        );
+      }
+      const tooLarge = findLargeChanges(before, after);
+      for (const file of tooLarge) {
+        before.contents.delete(file);
+        after.contents.delete(file);
+      }
+      if (tooLarge.length > 0) {
+        notes.push(
+          `Changed ${describeFiles(this.files.root, tooLarge)}, which ${tooLarge.length === 1 ? "is" : "are"} too large to undo here.`,
+        );
+      }
       const { edits, files, history } = await this.editor.recordChanges(
-        before,
-        this.files.readAll(changedDirectories),
+        before.contents,
+        after.contents,
       );
       onEvent({
         type: "finish",
@@ -262,18 +271,13 @@ export class AgentRunner {
         files: files.map((file) => path.relative(this.files.root, file)),
         changes: edits.map((edit) => getTurnChange(this.files.root, edit)),
         error,
+        notes,
       });
     } finally {
       rmSync(outputDirectory, { recursive: true, force: true });
+      this.pictures.end();
+      this.pictureToken = null;
       this.isRunning = false;
-    }
-  }
-
-  /** Deletes what an agent saved about a conversation itself, if it saves anything. */
-  forget(agentId: string, conversation: string): void {
-    const agent = AGENTS.find(({ id }) => id === agentId);
-    if (agent?.kind === "builtIn") {
-      agent.forget(conversation);
     }
   }
 
@@ -282,54 +286,36 @@ export class AgentRunner {
     this.stopAgent?.();
   }
 
-  /** Runs an agent until it's done, and returns what went wrong if anything did. */
-  private async runBuiltIn(
-    agent: BuiltInAgent,
-    key: string,
-    task: AgentTask,
-    onOutput: (output: Exclude<AgentOutput, { type: "error" }>) => void,
-  ): Promise<string | null> {
-    const controller = new AbortController();
-    this.stopAgent = () => controller.abort();
-    try {
-      const error = await agent.run(task, key, controller.signal, onOutput);
-      return this.wasStopped ? "Stopped." : error;
-    } finally {
-      this.stopAgent = null;
-    }
-  }
-
   /** Runs an agent's command until it's done, and returns what went wrong if anything did. */
   private runProcess(
-    agent: CommandAgent,
+    agent: Agent,
     command: string,
     task: AgentTask,
-    environment: NodeJS.ProcessEnv,
+    key: string | null,
+    configDirectory: string,
     onOutput: (output: Exclude<AgentOutput, { type: "error" }>) => void,
   ): Promise<string | null> {
     return new Promise((resolve) => {
-      const child = spawn(command, agent.getArguments(task), {
-        cwd: this.files.root,
-        env: environment,
-      });
-      this.stopAgent = () => {
-        child.kill();
-        setTimeout(() => child.kill("SIGKILL"), STOP_TIMEOUT).unref();
-      };
-
+      const exchange = agent.run(task, key);
       let error: string | null = null;
       let errorOutput = "";
-      createInterface({ input: child.stdout }).on("line", (line) => {
-        for (const output of parseLine(line, agent.parseEvent) ?? []) {
+      const child = talk(command, exchange, {
+        cwd: this.files.root,
+        env: getEnvironment(agent, configDirectory, exchange),
+        onResult: (output) => {
           if (output.type === "error") {
             // The first is the most specific, since it's followed by a summary
             error ??= output.message;
           } else {
             onOutput(output);
           }
-        }
+        },
       });
-      child.stderr.setEncoding("utf8").on("data", (chunk: string) => {
+      this.stopAgent = () => {
+        child.kill();
+        setTimeout(() => child.kill("SIGKILL"), STOP_TIMEOUT).unref();
+      };
+      child.stderr!.setEncoding("utf8").on("data", (chunk: string) => {
         errorOutput = (errorOutput + chunk).slice(-MAX_ERROR_LENGTH);
       });
       const finish = (failure: string | null) => {
@@ -345,21 +331,109 @@ export class AgentRunner {
               : `${agent.name} stopped unexpectedly.${errorOutput.trim() === "" ? "" : ` ${errorOutput.trim()}`}`),
         ),
       );
-      // It might not read its input if it fails to start
-      child.stdin.on("error", () => {});
-      child.stdin.end(agent.getInput(task));
     });
   }
 }
 
+/**
+ * Starts an agent's command, and talks to it in lines of JSON as the exchange says to, until the
+ * exchange says that it has nothing more to say or the command stops.
+ */
+function talk<T>(
+  command: string,
+  exchange: Exchange<T>,
+  options: {
+    readonly cwd: string;
+    readonly env: NodeJS.ProcessEnv;
+    readonly timeout?: number;
+    readonly onResult: (result: T) => void;
+  },
+): ChildProcess {
+  const child = spawn(command, [...exchange.arguments], {
+    cwd: options.cwd,
+    env: options.env,
+    timeout: options.timeout,
+  });
+  // It might not read its input if it fails to start
+  child.stdin.on("error", () => {});
+  child.stderr.resume();
+  const take = ({ end, results = [], send = [] }: Step<T>) => {
+    // Some commands keep going after their input ends, and only need to be given it once
+    if (child.stdin.writable) {
+      for (const message of send) {
+        child.stdin.write(`${JSON.stringify(message)}\n`);
+      }
+      if (end) {
+        child.stdin.end();
+      }
+    }
+    results.forEach(options.onResult);
+  };
+  createInterface({ input: child.stdout }).on("line", (line) => {
+    let message: unknown;
+    try {
+      message = JSON.parse(line);
+    } catch {
+      // Anything that isn't JSON isn't a message
+      return;
+    }
+    take(exchange.read(message));
+  });
+  take(exchange.start);
+  return child;
+}
+
+/**
+ * Puts back settings files that an agent changed, before anything can load them, and returns
+ * which. Agents are told that they can't, but a command could still get around that.
+ */
+function restoreProtectedFiles(
+  before: Map<string, Buffer>,
+  after: Map<string, Buffer>,
+  directories: string[],
+): string[] {
+  const restored: string[] = [];
+  for (const file of new Set([...before.keys(), ...after.keys()])) {
+    const root = directories.find((directory) => contains(directory, file));
+    const contents = before.get(file);
+    if (
+      root === undefined ||
+      !isProtected(path.relative(root, file)) ||
+      (contents !== undefined && after.get(file)?.equals(contents))
+    ) {
+      continue;
+    }
+    if (contents === undefined) {
+      rmSync(file, { force: true });
+      after.delete(file);
+    } else {
+      writeFileSync(file, contents);
+      after.set(file, contents);
+    }
+    restored.push(file);
+  }
+  return restored;
+}
+
+/** Returns files that are too large to keep a copy of that changed, which can't be undone. */
+function findLargeChanges(before: Snapshot, after: Snapshot): string[] {
+  return [...new Set([...before.large.keys(), ...after.large.keys()])].filter(
+    (file) => before.large.get(file) !== after.large.get(file),
+  );
+}
+
+function describeFiles(root: string, files: string[]): string {
+  return files.map((file) => path.relative(root, file)).join(", ");
+}
+
 /** Describes an agent that isn't on this computer, which could be installed to use it. */
-function getMissingInfo(agent: CommandAgent): AgentInfo {
+function getMissingInfo(agent: Agent): AgentInfo {
   return {
     id: agent.id,
     name: agent.name,
     defaultConfigDirectory: null,
     details: null,
-    commandsProblem: null,
+    commandsNote: null,
     accountName: null,
     apiKey: null,
     problem: `${agent.name} isn’t installed. Install it from ${agent.installUrl}, then try again.`,
@@ -367,34 +441,17 @@ function getMissingInfo(agent: CommandAgent): AgentInfo {
   };
 }
 
-function parseLine<T>(line: string, parseEvent: (event: unknown) => T): T | null {
-  try {
-    return parseEvent(JSON.parse(line));
-  } catch {
-    // Anything that isn't JSON isn't an event
-    return null;
-  }
-}
-
 /**
  * Returns the environment for an agent to run in, which is where it's told which settings to use,
- * and the API key to use instead of an account if there is one.
+ * along with whatever else its command needs, like an API key.
  */
 function getEnvironment(
-  agent: CommandAgent,
+  agent: Agent,
   configDirectory: string,
-  key: string | null,
+  { environment }: Exchange<unknown>,
 ): NodeJS.ProcessEnv {
-  // Signing in with an account leaves out a key from the shell, which the agent would use instead
-  const keyVariables =
-    key === null
-      ? { [agent.apiKey.variable]: undefined }
-      : {
-          ...Object.fromEntries(agent.apiKey.overridingVariables.map((name) => [name, undefined])),
-          [agent.apiKey.variable]: key,
-        };
   if (configDirectory === "") {
-    return { ...process.env, ...keyVariables };
+    return { ...process.env, ...environment };
   }
   const directory = expandHome(configDirectory);
   const isDefault = directory === path.join(homedir(), agent.defaultConfigDirectory);
@@ -402,25 +459,24 @@ function getEnvironment(
   return {
     ...process.env,
     [agent.configVariable]: isDefault ? undefined : directory,
-    ...keyVariables,
+    ...environment,
   };
 }
 
 /** Returns where the agent's own skill for Presenter.js is, if it's installed. */
-function findInstalledSkills(agent: CommandAgent, configDirectory: string, root: string): string[] {
+function findInstalledSkills(agent: Agent, configDirectory: string, root: string): string[] {
   const agentDirectory = expandHome(
     configDirectory || process.env[agent.configVariable] || `~/${agent.defaultConfigDirectory}`,
   );
-  return [agentDirectory, path.join(root, agent.defaultConfigDirectory)]
-    .map((directory) => path.join(directory, "skills", "presenter"))
+  return agent
+    .getSkillDirectories(agentDirectory, root)
+    .map((directory) => path.join(directory, SKILL_NAME))
     .filter(existsSync);
 }
 
 function getMissingKeyProblem(agent: Agent): string {
   const name = `${PROVIDER_NAMES[agent.apiKey.provider]} API key`;
-  return agent.kind === "builtIn"
-    ? `Save an ${name} in Settings to use ${agent.name}’s models.`
-    : `Save an ${name} in Settings to use ${agent.name} with one.`;
+  return `Save an ${name} in Settings to use ${agent.name} with one.`;
 }
 
 /** Returns where a link leads, since agents don't always follow links when they search. */
@@ -481,13 +537,10 @@ function isExecutable(file: string): boolean {
   }
 }
 
-/** Says where to find the guide to Presenter.js, which is in the instructions for built-in agents. */
-function getSkillGuidance(agent: Agent, skillDirectory: string | null): string {
-  if (skillDirectory === null) {
-    return "If you have a skill for Presenter.js, use it.";
-  }
-  return agent.kind === "builtIn"
-    ? `Follow the guide to Presenter.js at the end of these instructions, and read what it refers to in ${skillDirectory} as you need it.`
+/** Says where to find the guide to Presenter.js, if the agent doesn't have its own. */
+function getSkillGuidance(skillDirectory: string | null): string {
+  return skillDirectory === null
+    ? "If you have a skill for Presenter.js, use it."
     : `Read ${path.join(skillDirectory, "SKILL.md")} before you write any code, and what it refers to as you need it.`;
 }
 
@@ -497,6 +550,7 @@ function createGuidance(
   libraryDirectory: string,
   skillGuidance: string,
   outputDirectory: string | null,
+  canSeeSlides: boolean,
 ): string {
   return `
 You're changing a presentation made with Presenter.js, a library for writing slides in TypeScript. The person you're helping is looking at it in a visual editor, which reloads whenever you save a file. The presentation is in ${root}, and paths that don't start with a slash are from there.
@@ -505,25 +559,36 @@ You're changing a presentation made with Presenter.js, a library for writing sli
 - A slide's \`objects\` are how it starts out. Its \`animations\` are a list of builds, which play one at a time as the presenter advances. Each build is one animation, or a list of them that play together. Build 0 is the slide before any of them.
 - The build on the screen is only where they happen to be. Requests about how something looks, or about what's on the slide, usually mean the slide itself, even from a later build. Change or add animations if they ask for something to happen, like appearing, moving, or changing at some point. If an earlier build already animates what you're changing, make sure that the end result is still what they asked for.
 - Keep changes small, and match how the code is already written. Use the components, constants, and theme that the presentation and its libraries already have. ${skillGuidance} The library's types are in ${libraryDirectory}.
-- ${outputDirectory === null ? FILES_GUIDANCE : getCommandGuidance(outputDirectory)} Save a new file before saving anything that imports it.
+- ${outputDirectory === null ? FILES_GUIDANCE : getCommandGuidance(outputDirectory, canSeeSlides)} Save a new file before saving anything that imports it.${canSeeSlides ? `\n- ${PICTURE_GUIDANCE}` : ""}
+- Leave settings files alone, like package.json and anything named *.config.*, which you can't change and might not be able to read.
 - Don't change libraries outside of the presentation unless the message says that you can. If a request needs that, say that they can turn on "Edit shared code".
 - Your last message is shown in a small box as plain text. Say what you changed in a sentence or two, without code or formatting. If a request could mean very different things, ask about it instead of guessing.
 `.trim();
 }
 
 const FILES_GUIDANCE =
-  "You can only read and edit files, so you can't run anything. The editor plays what you changed " +
-  "as soon as you finish, so there's no need to say that you couldn't check it. Read what you " +
-  "need to be sure that names, imports, and types are right.";
+  "You can't run commands. The editor plays what you changed as soon as you finish, so there's no " +
+  "need to say that you couldn't check it. Read what you need to be sure that names, imports, and " +
+  "types are right.";
 
-function getCommandGuidance(outputDirectory: string): string {
+const PICTURE_GUIDANCE =
+  `To see a slide, use the ${PICTURE_TOOL_NAME} tool, which shows it exactly as the editor draws ` +
+  "it once your changes have loaded, or why the presentation doesn't load. Use it instead of " +
+  "rendering slides any other way, even if a guide says to. Look at a slide if you changed how it " +
+  "looks in a way that could go wrong, like its layout, and skip that for simple changes, since " +
+  "the person is waiting and sees what you changed as soon as you finish.";
+
+function getCommandGuidance(outputDirectory: string, canSeeSlides: boolean): string {
+  const rendering = canSeeSlides
+    ? `Save anything that you make to check your work in ${outputDirectory}.`
+    : "If you changed how something looks in a way that could go wrong, like its layout, render " +
+      `only that slide and look at it, and save the images in ${outputDirectory}. Skip that for ` +
+      "simple changes, since the person is waiting and the editor plays what you changed as soon " +
+      "as you finish.";
   return (
     "You can run commands, but they can't use the network or change files outside of the " +
     "presentation. Don't install anything, start a server, or use Git to change anything. Check " +
-    "types after changing code. If you changed how something looks in a way that could go wrong, " +
-    "like its layout, render only that slide and look at it, and save the images in " +
-    `${outputDirectory}. Skip that for simple changes, since the person is waiting and the editor ` +
-    "plays what you changed as soon as you finish."
+    `types after changing code. ${rendering}`
   );
 }
 

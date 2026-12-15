@@ -2,7 +2,20 @@ import path from "path";
 
 import { AgentDetails } from "../../shared/protocol";
 import { DEFAULT_CHOICE } from "../../shared/settings";
-import { AgentOutput, CommandAgent } from "./Agent";
+import { Agent, AgentOutput, AgentTask } from "./Agent";
+import {
+  Activity,
+  describeCommand,
+  describeEditing,
+  describeFailure,
+  describeReading,
+  describeSearching,
+  describeTool,
+  FailureKind,
+  THINKING,
+} from "./agentMessages";
+import { PICTURE_SERVER_NAME, PICTURE_TOOL_ID, PICTURE_TOOL_NAME } from "./pictureTool";
+import { getAnywherePattern } from "./protectedFiles";
 
 /** The parts of Claude Code's events that matter here. */
 interface ClaudeEvent {
@@ -62,6 +75,13 @@ const COMMAND_SETTINGS = {
     failIfUnavailable: true,
   },
 };
+/** Variables that Claude Code would use instead of an API key */
+const OVERRIDING_VARIABLES = [
+  "ANTHROPIC_AUTH_TOKEN",
+  "CLAUDE_CODE_USE_BEDROCK",
+  "CLAUDE_CODE_USE_VERTEX",
+  "CLAUDE_CODE_USE_FOUNDRY",
+];
 const COMMON_ARGUMENTS = [
   "--print",
   "--input-format=stream-json",
@@ -70,41 +90,43 @@ const COMMON_ARGUMENTS = [
   "--strict-mcp-config",
 ];
 
-export const claudeCode: CommandAgent = {
-  kind: "command",
+export const claudeCode: Agent = {
   id: "claude-code",
   name: "Claude Code",
   command: "claude",
   installUrl: "https://claude.com/claude-code",
   accountName: "Claude account",
-  apiKey: {
-    provider: "anthropic",
-    variable: "ANTHROPIC_API_KEY",
-    overridingVariables: [
-      "ANTHROPIC_AUTH_TOKEN",
-      "CLAUDE_CODE_USE_BEDROCK",
-      "CLAUDE_CODE_USE_VERTEX",
-      "CLAUDE_CODE_USE_FOUNDRY",
-    ],
-  },
-
+  serviceName: "Claude",
+  apiKey: { provider: "anthropic", variable: "ANTHROPIC_API_KEY" },
   configVariable: "CLAUDE_CONFIG_DIR",
   defaultConfigDirectory: ".claude",
+  needsCommands: false,
 
-  detailsCommand: {
+  canSandboxCommands: (hasCommand) =>
+    process.platform === "darwin" ||
+    (process.platform === "linux" && hasCommand("bwrap") && hasCommand("socat")),
+
+  getSkillDirectories: (configDirectory, root) => [
+    path.join(configDirectory, "skills"),
+    path.join(root, ".claude", "skills"),
+  ],
+
+  getDetails: (key) => ({
     arguments: [...COMMON_ARGUMENTS, "--no-session-persistence"],
-    input: `${JSON.stringify({
-      type: "control_request",
-      request_id: "details",
-      request: { subtype: "initialize" },
-    })}\n`,
-    parseEvent(event): AgentDetails | null {
+    environment: getEnvironment(key),
+    start: {
+      send: [
+        { type: "control_request", request_id: "details", request: { subtype: "initialize" } },
+      ],
+      end: true,
+    },
+    read(event) {
       const { response, type } = event as ConnectionEvent;
       if (type !== "control_response") {
-        return null;
+        return {};
       }
       const { account, models = [] } = response?.response ?? {};
-      return {
+      const details: AgentDetails = {
         // It also says what plan this is, but that can be from before the plan was changed
         account: account?.email ?? (account?.tokenSource === "none" ? null : "Signed in"),
         models: models.map((model) => ({
@@ -115,23 +137,44 @@ export const claudeCode: CommandAgent = {
           isMinor: model.overflow === true,
         })),
       };
+      return { results: [details], end: true };
     },
-  },
+  }),
 
-  canSandboxCommands: (hasCommand) =>
-    process.platform === "darwin" ||
-    (process.platform === "linux" && hasCommand("bwrap") && hasCommand("socat")),
+  run: (task, key) => ({
+    arguments: getArguments(task),
+    environment: getEnvironment(key),
+    start: { send: [createMessage(task)], end: true },
+    read: (event) => ({ results: parseEvent(event) }),
+  }),
+};
 
-  getArguments: ({
-    canRunCommands,
-    conversation,
-    editableDirectories,
-    effort,
-    guidance,
-    model,
-    protectedFiles,
-    readableDirectories,
-  }) => [
+/**
+ * Uses the API key if there is one, and otherwise leaves out one from the shell, which it would use
+ * instead of the account. Variables that it would use over the key are left out too.
+ */
+function getEnvironment(key: string | null): Record<string, string | undefined> {
+  return key === null
+    ? { ANTHROPIC_API_KEY: undefined }
+    : {
+        ...Object.fromEntries(OVERRIDING_VARIABLES.map((name) => [name, undefined])),
+        ANTHROPIC_API_KEY: key,
+      };
+}
+
+function getArguments({
+  canRunCommands,
+  conversation,
+  directory,
+  editableDirectories,
+  effort,
+  guidance,
+  model,
+  pictureServer,
+  protectedFiles,
+  readableDirectories,
+}: AgentTask): string[] {
+  return [
     ...COMMON_ARGUMENTS,
     "--include-partial-messages",
     "--permission-mode=acceptEdits",
@@ -147,116 +190,147 @@ export const claudeCode: CommandAgent = {
       `--allowed-tools=Read(${getRulePath(directory)})`,
       `--disallowed-tools=Edit(${getRulePath(directory)})`,
     ]),
-    ...protectedFiles.map((pattern) => `--disallowed-tools=Edit(${pattern})`),
-  ],
+    // In every directory that it can change, rather than only the one that it runs in
+    ...[directory, ...editableDirectories].flatMap((root) =>
+      protectedFiles.map(
+        (pattern) => `--disallowed-tools=Edit(${getRuleRoot(root)}/${getAnywherePattern(pattern)})`,
+      ),
+    ),
+    // The editor's own MCP server, which draws slides, is the only one that it has
+    ...(pictureServer === null
+      ? []
+      : [
+          `--mcp-config=${JSON.stringify({
+            mcpServers: {
+              [PICTURE_SERVER_NAME]: {
+                type: "http",
+                url: pictureServer.url,
+                headers: { Authorization: `Bearer ${pictureServer.token}` },
+              },
+            },
+          })}`,
+          `--allowed-tools=${PICTURE_TOOL_ID}`,
+        ]),
+  ];
+}
 
-  getInput: ({ attachments, image, prompt }) => {
-    const content = [
-      { type: "text", text: prompt },
-      ...(image === null
-        ? []
-        : [{ type: "image", source: { type: "base64", media_type: "image/png", data: image } }]),
-      ...attachments.map(({ data, mediaType }) => ({
-        type: "image",
-        source: { type: "base64", media_type: mediaType, data },
-      })),
-    ];
-    return `${JSON.stringify({ type: "user", message: { role: "user", content } })}\n`;
-  },
+function createMessage({ attachments, image, prompt }: AgentTask): object {
+  const content = [
+    { type: "text", text: prompt },
+    ...(image === null
+      ? []
+      : [{ type: "image", source: { type: "base64", media_type: "image/png", data: image } }]),
+    ...attachments.map(({ data, mediaType }) => ({
+      type: "image",
+      source: { type: "base64", media_type: mediaType, data },
+    })),
+  ];
+  return { type: "user", message: { role: "user", content } };
+}
 
-  parseEvent(event) {
-    const {
-      error,
-      errors,
-      event: part,
-      is_error,
-      message,
-      result,
-      session_id,
-      subtype,
-      type,
-    } = event as ClaudeEvent;
-    if (type === "system" && subtype === "init" && session_id !== undefined) {
-      return [{ type: "conversation", id: session_id }];
+function parseEvent(event: unknown): AgentOutput[] {
+  const {
+    error,
+    errors,
+    event: part,
+    is_error,
+    message,
+    result,
+    session_id,
+    subtype,
+    type,
+  } = event as ClaudeEvent;
+  if (type === "system" && subtype === "init" && session_id !== undefined) {
+    return [{ type: "conversation", id: session_id }];
+  }
+  if (type === "stream_event") {
+    if (part?.type === "content_block_start" && part.content_block?.type === "text") {
+      return [{ type: "text", text: "\n\n" }];
     }
-    if (type === "stream_event") {
-      if (part?.type === "content_block_start" && part.content_block?.type === "text") {
-        return [{ type: "text", text: "\n\n" }];
-      }
-      return part?.delta?.type === "text_delta"
-        ? [{ type: "text", text: part.delta.text ?? "" }]
-        : [];
+    if (part?.type === "content_block_start" && part.content_block?.type === "thinking") {
+      return [{ type: "activity", ...THINKING }];
     }
-    if (type === "assistant" && error !== undefined) {
-      const text = (message?.content ?? []).map((block) => block.text ?? "").join(" ");
-      return [{ type: "error", message: describeError(error, text.trim()) }];
-    }
-    if (type === "assistant") {
-      return (message?.content ?? [])
-        .filter((block) => block.type === "tool_use")
-        .map((block): AgentOutput => ({ type: "activity", text: describeTool(block) }));
-    }
-    if (type === "result" && (is_error || subtype !== "success")) {
-      const reason = result || errors?.join(" ") || "";
-      return [{ type: "error", message: describeError(null, reason) }];
-    }
-    return [];
-  },
-};
+    return part?.delta?.type === "text_delta"
+      ? [{ type: "text", text: part.delta.text ?? "" }]
+      : [];
+  }
+  if (type === "assistant" && error !== undefined) {
+    const text = (message?.content ?? []).map((block) => block.text ?? "").join(" ");
+    return [{ type: "error", message: describeError(error, text.trim()) }];
+  }
+  if (type === "assistant") {
+    return (message?.content ?? [])
+      .filter((block) => block.type === "tool_use")
+      .map((block): AgentOutput => ({ type: "activity", ...describeToolUse(block) }));
+  }
+  // What tools return comes back as if the user said it, and then Claude decides what to do next
+  if (type === "user" && message?.content?.some((block) => block.type === "tool_result")) {
+    return [{ type: "activity", ...THINKING }];
+  }
+  if (type === "result" && (is_error || subtype !== "success")) {
+    const reason = result || errors?.join(" ") || "";
+    return [{ type: "error", message: describeError(null, reason) }];
+  }
+  return [];
+}
 
 /**
  * Explains why Claude Code couldn't reply, from what kind of problem it says that it was and its
  * own short message, like "Not logged in · Please run /login", which is about its own commands.
  */
 export function describeError(kind: string | null, text: string): string {
-  const said = text === "" ? "" : ` Claude Code said “${text}”.`;
+  return describeFailure(claudeCode, getFailureKind(kind, text), text);
+}
+
+function getFailureKind(kind: string | null, text: string): FailureKind | null {
   if (kind === "authentication_failed" || /not logged in|invalid api key/i.test(text)) {
-    return /api key/i.test(text)
-      ? "Claude Code didn’t accept the API key. Check it in the settings."
-      : "Claude Code isn’t signed in. Run claude in a terminal to sign in, then try again.";
+    return /api key/i.test(text) ? "apiKey" : "signIn";
   }
   if (kind === "billing_error" || /credit balance/i.test(text)) {
-    return `This account doesn’t have enough credits.${said}`;
+    return "credits";
   }
   if (kind === "rate_limit" || /hit your .*limit/i.test(text)) {
-    return /hit your .*limit|usage limit/i.test(text)
-      ? `You’ve reached a usage limit for Claude.${said}`
-      : "Claude is getting too many requests right now. Try again in a moment.";
+    return /hit your .*limit|usage limit/i.test(text) ? "usageLimit" : "rateLimit";
   }
   if (/prompt is too long/i.test(text)) {
-    return "This conversation is too long to continue. Start a new conversation instead.";
+    return "tooLong";
   }
   if (kind === "max_output_tokens") {
-    return "The reply was too long, so it was cut off. Try asking for less at once.";
+    return "replyTooLong";
   }
   if (/connection error|fetch failed|ENOTFOUND|ECONNREFUSED/i.test(text)) {
-    return "Claude Code couldn’t reach Claude. Check your internet connection, then try again.";
+    return "connection";
   }
-  if (kind === "server_error") {
-    return `Claude is having problems right now. Try again in a moment.${said}`;
-  }
-  return text === "" ? "Claude Code stopped before it finished." : text;
+  return kind === "server_error" ? "server" : null;
 }
 
 /** Returns everything in a directory as it's written in a rule, where `/` isn't the root. */
 function getRulePath(directory: string): string {
-  return `/${directory.split(path.sep).join("/")}/**`;
+  return `${getRuleRoot(directory)}/**`;
 }
 
-function describeTool({ input, name }: ContentBlock): string {
-  const file = input?.["file_path"];
-  const fileName = typeof file === "string" ? path.basename(file) : "a file";
+/** Writes an absolute path for a permission rule, which starts with two slashes. */
+function getRuleRoot(directory: string): string {
+  return `/${directory.split(path.sep).join("/")}`;
+}
+
+function describeToolUse({ input = {}, name }: ContentBlock): Activity {
   switch (name) {
     case "Read":
-      return `Reading ${fileName}`;
+      return describeReading(input["file_path"]);
     case "Edit":
     case "Write":
-      return `Editing ${fileName}`;
+      return describeEditing(input["file_path"]);
     case "Bash":
-      return String(input?.["description"] ?? "Running a command");
+      return describeCommand(String(input["command"] ?? ""), input["description"]);
     case "Skill":
-      return `Using the ${String(input?.["skill"])} skill`;
+      return { text: `Using the ${String(input["skill"])} skill` };
+    case PICTURE_TOOL_ID:
+      return describeTool(PICTURE_TOOL_NAME, input);
+    case "Grep":
+    case "Glob":
+      return describeSearching(input["pattern"]);
     default:
-      return "Searching the code";
+      return describeSearching(null);
   }
 }

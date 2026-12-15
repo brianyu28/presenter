@@ -1,8 +1,16 @@
-import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "fs";
+import { existsSync, readFileSync, realpathSync, statSync } from "fs";
 import path from "path";
 
 import { parseSource } from "./ast";
-import { getDeclaredNames } from "./bindings";
+import {
+  contains,
+  findDirectoryWith,
+  findFiles,
+  getSubdirectories,
+  isCodeFile,
+  readPackageJson,
+} from "./fileSystem";
+import { getDeclaredNames } from "./scopes";
 
 interface Package {
   readonly directory: string;
@@ -10,13 +18,13 @@ interface Package {
   readonly dependencies: string[];
 }
 
-const SOURCE_FILE = /\.[cm]?[jt]sx?$/;
-const IGNORED_DIRECTORIES = new Set(["node_modules", "dist", "build"]);
 /** Files larger than this are videos and other things that aren't edited. */
 const MAX_FILE_SIZE = 5_000_000;
 
-export function isSourceFile(file: string): boolean {
-  return SOURCE_FILE.test(file);
+/** The files in some directories, with how large ones are, as a size and a time */
+export interface Snapshot {
+  readonly contents: Map<string, Buffer>;
+  readonly large: Map<string, string>;
 }
 
 /** Works out which files belong to a presentation, and which belong to libraries that it uses. */
@@ -24,6 +32,9 @@ export class SourceFiles {
   /** The presentation's directory, without any links */
   readonly root: string;
   private readonly repository: string | null;
+  /** What's known about files, which only changes if they're moved, so it's worked out once */
+  private readonly libraryNames = new Map<string, string | null>();
+  private readonly editableFiles = new Map<string, boolean>();
 
   constructor(root: string) {
     this.root = realpathSync(root);
@@ -32,11 +43,17 @@ export class SourceFiles {
 
   /** Returns the name of the library that a file is in, or null if it's in the presentation. */
   getLibraryName(file: string): string | null {
-    if (contains(this.root, file)) {
-      return null;
+    let name = this.libraryNames.get(file);
+    if (name === undefined) {
+      const directory = contains(this.root, file)
+        ? null
+        : findDirectoryWith(path.dirname(file), "package.json");
+      name = contains(this.root, file)
+        ? null
+        : ((directory && readPackage(directory)?.name) ?? path.basename(path.dirname(file)));
+      this.libraryNames.set(file, name);
     }
-    const directory = findDirectoryWith(path.dirname(file), "package.json");
-    return (directory && readPackage(directory)?.name) ?? path.basename(path.dirname(file));
+    return name;
   }
 
   /** Whether a file can be changed, or made if it doesn't exist yet, by the same rules. */
@@ -72,9 +89,20 @@ export class SourceFiles {
    * as the presentation, so that its history has every change that's been made.
    */
   isEditable(file: string): boolean {
+    const known = this.editableFiles.get(file);
+    if (known !== undefined) {
+      return known;
+    }
+    // A file that doesn't exist yet could be made later
     if (!existsSync(file)) {
       return false;
     }
+    const isEditable = this.checkEditable(file);
+    this.editableFiles.set(file, isEditable);
+    return isEditable;
+  }
+
+  private checkEditable(file: string): boolean {
     const realFile = realpathSync(file);
     const parts = realFile.split(path.sep);
     if (parts.includes("node_modules") || parts.includes(".git")) {
@@ -108,12 +136,22 @@ export class SourceFiles {
     }));
   }
 
-  /** Returns what's in all of the files in some directories, apart from very large ones. */
-  readAll(directories: string[]): Map<string, Buffer> {
-    const files = directories
-      .flatMap((directory) => findFiles(directory))
-      .filter((file) => statSync(file).size <= MAX_FILE_SIZE);
-    return new Map(files.map((file) => [file, readFileSync(file)]));
+  /**
+   * Returns what's in all of the files in some directories, apart from very large ones, which only
+   * have their size and when they changed, so that whether they change can be told.
+   */
+  takeSnapshot(directories: string[]): Snapshot {
+    const contents = new Map<string, Buffer>();
+    const large = new Map<string, string>();
+    for (const file of new Set(directories.flatMap((directory) => findFiles(directory)))) {
+      const { mtimeMs, size } = statSync(file);
+      if (size <= MAX_FILE_SIZE) {
+        contents.set(file, readFileSync(file));
+      } else {
+        large.set(file, `${size} ${mtimeMs}`);
+      }
+    }
+    return { contents, large };
   }
 
   /** Returns the packages that use something from a library, including through other parts of it. */
@@ -181,52 +219,16 @@ function findPackages(directory: string): Package[] {
 }
 
 function findSourceFiles(directory: string): string[] {
-  return findFiles(directory).filter(isSourceFile);
-}
-
-function findFiles(directory: string): string[] {
-  const files = readdirSync(directory, { withFileTypes: true })
-    .filter((entry) => entry.isFile())
-    .map(({ name }) => path.join(directory, name));
-  return [...files, ...getSubdirectories(directory).flatMap(findFiles)];
-}
-
-function getSubdirectories(directory: string): string[] {
-  return readdirSync(directory, { withFileTypes: true })
-    .filter(
-      (entry) =>
-        entry.isDirectory() && !entry.name.startsWith(".") && !IGNORED_DIRECTORIES.has(entry.name),
-    )
-    .map(({ name }) => path.join(directory, name));
+  return findFiles(directory).filter(isCodeFile);
 }
 
 function readPackage(directory: string): Package | null {
-  try {
-    const contents = JSON.parse(readFileSync(path.join(directory, "package.json"), "utf8")) as {
-      name?: string;
-      dependencies?: Record<string, string>;
-      devDependencies?: Record<string, string>;
-    };
-    return {
+  const contents = readPackageJson(directory);
+  return (
+    contents && {
       directory,
       name: contents.name ?? path.basename(directory),
       dependencies: Object.keys({ ...contents.dependencies, ...contents.devDependencies }),
-    };
-  } catch {
-    return null;
-  }
-}
-
-/** Returns the closest directory, starting with the one given, that contains something. */
-function findDirectoryWith(directory: string, name: string): string | null {
-  if (existsSync(path.join(directory, name))) {
-    return directory;
-  }
-  const parent = path.dirname(directory);
-  return parent === directory ? null : findDirectoryWith(parent, name);
-}
-
-function contains(directory: string, file: string): boolean {
-  const relativePath = path.relative(directory, file);
-  return !relativePath.startsWith("..") && !path.isAbsolute(relativePath);
+    }
+  );
 }

@@ -5,11 +5,13 @@ import {
   NumberCode,
   PropertyTrace,
   StaticValue,
+  TextLineCode,
   TraceRequest,
   TraceStep,
 } from "../shared/protocol";
 import { Located, Node, withoutTypes } from "./ast";
 import { Access, findBinding, findFunction, getName, getOwnerName } from "./bindings";
+import { CHANGING_ANIMATIONS } from "./presenterApi";
 import { SourceFiles } from "./SourceFiles";
 import {
   getCalleeName,
@@ -93,7 +95,7 @@ class Tracer {
     const getArgument = (node: Located) => this.createRef(module, 0, node, { canExtend: true });
     let hasValue = false;
     // The first argument of an animation is the object that it's for
-    const isAnimation = ["Animate", "Update"].includes(getCalleeName(call.callee) ?? "");
+    const isAnimation = CHANGING_ANIMATIONS.includes(getCalleeName(call.callee) ?? "");
     const isContent = key === "text" && result === "" && !isAnimation;
     if (isContent && args[0] && args[0].type !== "ObjectExpression") {
       hasValue = this.traceValue(getArgument(args[0]));
@@ -316,8 +318,11 @@ class Tracer {
       if (access.type === "default") {
         if (result === "absent") {
           const allKeys = [...getKeys(accesses.slice(index)), ...keys];
+          // Like Presenter.js's own `props = null`, which spreads in as nothing
           const isEmpty =
-            access.node.type === "ObjectExpression" && access.node.properties.length === 0;
+            (access.node.type === "ObjectExpression" && access.node.properties.length === 0) ||
+            access.node.type === "NullLiteral" ||
+            (access.node.type === "Identifier" && access.node.name === "undefined");
           if (allKeys.length > 0 && !isEmpty) {
             // Giving some of an object's properties would lose the rest of the default
             this.steps.length = 0;
@@ -396,8 +401,70 @@ class Tracer {
       }));
       return { ...base, kind: "helper", site: getSiteId(module.key, callIndex), args };
     }
-    return { ...base, kind: "other" };
+    const lines = getTextLines(module.code, node);
+    return lines === null ? { ...base, kind: "other" } : { ...base, kind: "text", lines };
   }
+}
+
+/** Reads the code for text with parts that have their own styles, or returns null if it's not. */
+function getTextLines(code: string, node: Node): TextLineCode[] | null {
+  if (node.type !== "ArrayExpression") {
+    return null;
+  }
+  const lines = node.elements.map((element): TextLineCode | null => {
+    if (element?.type === "CallExpression" && getCalleeName(element.callee) === "TextParagraph") {
+      const [units, props] = element.arguments as Located[];
+      const unitCodes = units === undefined ? null : getTextUnits(code, units);
+      return unitCodes && { units: unitCodes, props: props ? getText(code, props) : null };
+    }
+    const units = element === null ? null : getTextUnits(code, element);
+    return units && { units, props: null };
+  });
+  return lines.every((line) => line !== null) ? lines : null;
+}
+
+function getTextUnits(code: string, node: Node): TextLineCode["units"] | null {
+  if (typeof getStaticValue(node) === "string") {
+    return [null];
+  }
+  if (node.type !== "ArrayExpression") {
+    return null;
+  }
+  const units: TextLineCode["units"] = [];
+  for (const element of node.elements) {
+    if (element !== null && typeof getStaticValue(element) === "string") {
+      units.push(null);
+      continue;
+    }
+    const isUnit =
+      element?.type === "CallExpression" && getCalleeName(element.callee) === "TextUnit";
+    const [text, style] = isUnit ? (element.arguments as Located[]) : [];
+    if (text === undefined || typeof getStaticValue(text) !== "string") {
+      return null;
+    }
+    const properties = style?.type === "ObjectExpression" ? style.properties : [];
+    units.push(
+      style === undefined
+        ? null
+        : {
+            text: getText(code, style),
+            properties: Object.fromEntries(
+              properties.flatMap((property) =>
+                property.type === "ObjectProperty" &&
+                property.key.type === "Identifier" &&
+                !property.computed
+                  ? [[property.key.name, getText(code, property.value as Located)]]
+                  : [],
+              ),
+            ),
+          },
+    );
+  }
+  return units;
+}
+
+function getText(code: string, { end, start }: Located): string {
+  return code.slice(start, end);
 }
 
 function getNumberCode({ code }: SourceModule, node: Located): NumberCode {

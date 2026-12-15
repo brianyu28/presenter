@@ -4,6 +4,8 @@ import MagicString from "magic-string";
 
 import { ListSite, ModuleKey, SiteId } from "../shared/protocol";
 import { Located, Node, parseSource, walk, withoutTypes } from "./ast";
+import { normalizePath } from "./fileSystem";
+import { PRESENTER } from "./presenterApi";
 
 export interface SourceModule {
   readonly key: string;
@@ -24,6 +26,7 @@ const MAX_HELPER_ARGUMENTS = 2;
 /** The source files that make up a presentation, as they were when they were last loaded. */
 export class SourceModules {
   private readonly modules = new Map<string, SourceModule>();
+  private readonly byFile = new Map<string, SourceModule>();
 
   /**
    * Returns code that behaves the same way, but also reports every call that it makes. Each call
@@ -33,18 +36,20 @@ export class SourceModules {
    * object. The parent is the list that it's directly inside of, if it's in one.
    */
   async instrument(
-    file: string,
+    id: string,
     code: string,
     shouldTraceLists: boolean,
     resolveImport: (source: string) => Promise<string | null>,
   ) {
+    // Vite's ids use `/` even on Windows, so they're changed to match paths from everything else
+    const file = normalizePath(id);
     const ast = parseSource(code, file);
     const imports = new Map<string, string>();
     for (const statement of ast.program.body) {
       if ("source" in statement && statement.source) {
         const importedFile = await resolveImport(statement.source.value);
         if (importedFile !== null) {
-          imports.set(statement.source.value, importedFile);
+          imports.set(statement.source.value, normalizePath(importedFile));
         }
       }
     }
@@ -64,7 +69,7 @@ export class SourceModules {
     // refers to a global
     walk(ast.program, (node, parent) => {
       const { start, end } = node as Located;
-      if (node.type === "NewExpression" && getCalleeName(node.callee) === "BrowserCanvasRenderer") {
+      if (node.type === "NewExpression" && getCalleeName(node.callee) === PRESENTER.renderer) {
         output.appendRight(start, `${RUNTIME}.addRenderer(`).prependLeft(end, ")");
       }
       if (node.type === "CallExpression" && isTraceable(node, parent)) {
@@ -87,13 +92,14 @@ export class SourceModules {
     });
 
     // Only the latest version of a file can be edited
-    for (const module of this.modules.values()) {
-      if (module.file === file) {
-        this.modules.delete(module.key);
-      }
+    const previous = this.byFile.get(file);
+    if (previous !== undefined) {
+      this.modules.delete(previous.key);
     }
-    this.modules.set(key, { key, file, code, ast, calls, lists, imports });
-    return { code: output.toString(), map: output.generateMap({ source: file, hires: true }) };
+    const module = { key, file, code, ast, calls, lists, imports };
+    this.modules.set(key, module);
+    this.byFile.set(file, module);
+    return { code: output.toString(), map: output.generateMap({ source: id, hires: true }) };
   }
 
   getModule(key: ModuleKey): SourceModule | null {
@@ -103,7 +109,7 @@ export class SourceModules {
   /** Returns a module that another one imports, if it's been loaded. */
   getImport({ imports }: SourceModule, source: string): SourceModule | null {
     const file = imports.get(source);
-    return Array.from(this.modules.values()).find((module) => module.file === file) ?? null;
+    return (file !== undefined && this.byFile.get(file)) || null;
   }
 
   getCall(site: SiteId): { module: SourceModule; call: Located<CallExpression> } | null {

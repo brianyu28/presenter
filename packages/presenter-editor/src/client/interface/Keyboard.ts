@@ -1,0 +1,196 @@
+import type { Editor } from "../editor";
+import { isTyping } from "./dom";
+import { createShortcutsDialog } from "./shortcuts";
+
+/** What to do for a key, unless it returns false because the key doesn't do anything now. */
+type KeyAction = (event: KeyboardEvent) => unknown;
+
+/** How far the arrow keys move an object, in its coordinates. */
+const NUDGE = 10;
+const LARGE_NUDGE = 100;
+const NUDGE_DIRECTIONS: Partial<Record<string, readonly [number, number]>> = {
+  ArrowLeft: [-1, 0],
+  ArrowRight: [1, 0],
+  ArrowUp: [0, -1],
+  ArrowDown: [0, 1],
+};
+
+/** Keys that work while all of the slides are showing. */
+const GRID_KEYS = new Set(["`", "Escape", "?", "ArrowLeft", "ArrowRight", " ", "[", "]"]);
+
+/** Keyboard shortcuts. The ones that people need to know about are listed in `shortcuts.ts` too. */
+export class Keyboard {
+  readonly shortcutsDialog = createShortcutsDialog(() => ({
+    sendKey: this.editor.settings.current.sendKey,
+    hasAgent: this.editor.agents.current !== undefined,
+  }));
+
+  constructor(private readonly editor: Editor) {}
+
+  start(): void {
+    window.addEventListener("keydown", (event) => this.onKeyDown(event));
+  }
+
+  /** Keys that work while ⌘ or Control is held down. */
+  private readonly commandKeys: Partial<Record<string, KeyAction>> = {
+    z: (event) => this.undo(event.shiftKey),
+    c: () => this.copy(false),
+    x: () => this.copy(true),
+    v: () => this.editor.objectEdits.canPaste && this.editor.objectEdits.paste(),
+    d: () => {
+      const { objectEdits, selection, slideEdits } = this.editor;
+      void (selection.main === null ? slideEdits.duplicate() : objectEdits.duplicate());
+    },
+    g: ({ shiftKey }) => {
+      const { objectEdits } = this.editor;
+      void (shiftKey ? objectEdits.ungroup() : objectEdits.group());
+    },
+    a: () => this.editor.selection.selectAll(),
+    // With Shift, these are typed as braces on some keyboards
+    "]": ({ shiftKey }) => this.reorder(1, shiftKey),
+    "[": ({ shiftKey }) => this.reorder(-1, shiftKey),
+    "}": () => this.reorder(1, true),
+    "{": () => this.reorder(-1, true),
+    "=": () => this.editor.stage.zoomIn(),
+    "+": () => this.editor.stage.zoomIn(),
+    "-": () => this.editor.stage.zoomOut(),
+    "0": () => this.editor.stage.setZoom(1),
+  };
+
+  /** Keys that work on their own, or with Shift if that's part of typing them. */
+  private readonly keys: Partial<Record<string, KeyAction>> = {
+    " ": ({ target }) => {
+      // Other buttons are pressed by this key. Like in a presentation, it goes to the next build.
+      const canStep =
+        !(target instanceof HTMLButtonElement) ||
+        this.editor.animationControls.timeline.findList(target) !== null;
+      return canStep && this.editor.navigation.step(1);
+    },
+    ArrowLeft: () => this.editor.navigation.step(-1),
+    ArrowRight: () => this.editor.navigation.step(1),
+    Backspace: ({ target }) => this.remove(target),
+    Delete: ({ target }) => this.remove(target),
+    Escape: () => this.cancel(),
+    "1": () => this.editor.sidePanel.toggleTab("code"),
+    "2": () => this.editor.sidePanel.toggleTab("properties"),
+    "3": () => this.editor.sidePanel.toggleTab("prompts"),
+    "[": () => this.toggleSetting("showSlides"),
+    "]": () => this.toggleSetting("showPanel"),
+    a: () => this.toggleSetting("showTimeline"),
+    p: () => this.editor.agents.toggleComposer(),
+    "/": () => this.editor.agents.toggleComposer(true),
+    g: () => this.editor.navigation.typeGoCommand(""),
+    r: () => this.editor.playback.play(),
+    "`": () => this.editor.overview.toggleGrid(),
+    "?": () => this.shortcutsDialog.open(),
+  };
+
+  private onKeyDown(event: KeyboardEvent): void {
+    const isCommand = event.metaKey || event.ctrlKey;
+    if (isCommand && event.key === ",") {
+      // Like in other apps, this works even while typing
+      event.preventDefault();
+      void this.editor.settings.open();
+      return;
+    }
+    // Keys go to dialogs and menus while they're open, rather than to what's behind them
+    if (isTyping(event.target) || document.querySelector("dialog[open], :popover-open") !== null) {
+      return;
+    }
+    const action = this.findAction(event, isCommand);
+    if (action !== undefined && action(event) !== false) {
+      event.preventDefault();
+    }
+  }
+
+  private findAction(
+    { altKey, key, shiftKey }: KeyboardEvent,
+    isCommand: boolean,
+  ): KeyAction | undefined {
+    const { nudging, navigation, overview, selection } = this.editor;
+    // Objects can't be seen behind all of the slides, so only keys for slides work
+    if (overview.gridView.isOpen) {
+      const isAllowed = isCommand ? key.toLowerCase() === "z" : GRID_KEYS.has(key);
+      if (!isAllowed) {
+        return undefined;
+      }
+    }
+    if (isCommand) {
+      return altKey ? undefined : this.commandKeys[key.toLowerCase()];
+    }
+    if (navigation.isTypingCommand) {
+      return () => navigation.typeGoCommand(key);
+    }
+    const direction = NUDGE_DIRECTIONS[key];
+    if (direction !== undefined && selection.main !== null) {
+      const distance = shiftKey ? LARGE_NUDGE : NUDGE;
+      return () => nudging.nudge(direction[0] * distance, direction[1] * distance);
+    }
+    return altKey ? undefined : this.keys[key];
+  }
+
+  private undo(isRedo: boolean): void {
+    const { history, nudging } = this.editor;
+    if (nudging.isActive && !isRedo) {
+      // There's nothing to undo yet, since the movement isn't saved
+      nudging.cancel();
+    } else {
+      void history.change(isRedo ? "redo" : "undo");
+    }
+  }
+
+  /** Copies what's selected on the slide, unless there's also text selected somewhere. */
+  private copy(isCutting: boolean): boolean {
+    const hasText = (window.getSelection()?.toString() ?? "") !== "";
+    if (this.editor.selection.main === null || hasText) {
+      return false;
+    }
+    void this.editor.objectEdits.copy(isCutting);
+    return true;
+  }
+
+  /** Moves the selected object in front of or behind others, if it's the only one selected. */
+  private reorder(direction: 1 | -1, isAll: boolean): boolean {
+    const { objectEdits, selection } = this.editor;
+    if (selection.main === null || selection.hasExtras) {
+      return false;
+    }
+    void objectEdits.reorder(direction, isAll);
+    return true;
+  }
+
+  /** Removes whatever the key is most likely for, which depends on what has the focus. */
+  private remove(target: EventTarget | null): void {
+    const { animations, build, objectEdits, overview, selection, slideEdits } = this.editor;
+    const list = this.editor.animationControls.timeline.findList(target);
+    if (list === "builds") {
+      void animations.remove(null);
+    } else if (list === "parts") {
+      void animations.remove(build.activePartIndex);
+    } else if (selection.main !== null) {
+      void objectEdits.remove();
+    } else if (overview.slideList.element.contains(document.activeElement)) {
+      void slideEdits.remove();
+    }
+  }
+
+  /** Leaves whatever was started last, or selects less. */
+  private cancel(): void {
+    const { dragging, nudging, overview, pointing, selection } = this.editor;
+    if (overview.gridView.isOpen) {
+      overview.toggleGrid(false);
+    } else if (pointing.isActive) {
+      pointing.setActive(false);
+    } else if (dragging.isActive) {
+      nudging.cancel();
+      dragging.cancel();
+    } else {
+      selection.selectParent();
+    }
+  }
+
+  private toggleSetting(key: "showPanel" | "showSlides" | "showTimeline"): void {
+    const { settings } = this.editor;
+    void settings.save({ [key]: !settings.current[key] });
+  }
+}

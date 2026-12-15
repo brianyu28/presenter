@@ -3,9 +3,14 @@ import MagicString from "magic-string";
 
 import { Change, HistoryState, ListItem, SiteId } from "../shared/protocol";
 import { Located, withoutTypes } from "./ast";
-import { findBinding, getAncestors, getName } from "./bindings";
-import { applyChange, ImportEditor, insertIntoList } from "./codeEdits";
-import { EditorError } from "./EditorError";
+import { findBinding, getName } from "./bindings";
+import { applyChanges } from "./codeEdits";
+import { getStartWithComments } from "./comments";
+import { EditorError, StaleCodeError } from "./EditorError";
+import { ImportEditor } from "./ImportEditor";
+import { insertIntoList } from "./listEdits";
+import { isPresenterCall, PRESENTER, SLIDE_LISTS, SlideListKey } from "./presenterApi";
+import { getAncestors } from "./scopes";
 import { FileChange, SourceEditor } from "./SourceEditor";
 import { SourceFiles } from "./SourceFiles";
 import { getCalleeName, SourceModule, SourceModules } from "./SourceModules";
@@ -35,7 +40,7 @@ export class SlideCode {
   getCall(site: SiteId): { module: SourceModule; call: Located<CallExpression> } {
     const found = this.modules.getCall(site);
     if (found === null) {
-      throw new EditorError("The code has changed since this was selected. Try again.");
+      throw new StaleCodeError();
     }
     return found;
   }
@@ -45,7 +50,7 @@ export class SlideCode {
     const elements = found?.list.elements as Located[] | undefined;
     const element = elements?.[index];
     if (!found || !elements || !element) {
-      throw new EditorError("The code has changed since this was selected. Try again.");
+      throw new StaleCodeError();
     }
     return { ...found, elements, element };
   }
@@ -64,18 +69,19 @@ export class SlideCode {
     changes: Change[] = [],
   ): Promise<HistoryState> {
     const drafts = new Map([[draft.module.key, draft]]);
-    for (const change of changes) {
-      const module = this.modules.getModule(change.module);
+    for (const key of new Set(changes.map((change) => change.module))) {
+      const module = this.modules.getModule(key);
       if (module === null) {
-        throw new EditorError("The code has changed since this was selected. Try again.");
+        throw new StaleCodeError();
       }
-      const changedDraft = drafts.get(module.key) ?? this.createDraft(module);
-      drafts.set(module.key, changedDraft);
-      if (change.type === "import") {
-        changedDraft.imports.add("presenter", change.name);
-      } else {
-        applyChange(changedDraft.output, module, change);
-      }
+      const { imports, output } = drafts.get(key) ?? this.createDraft(module);
+      drafts.set(key, { module, imports, output });
+      applyChanges(
+        output,
+        imports,
+        module,
+        changes.filter((change) => change.module === key),
+      );
     }
     const edits = Array.from(drafts.values(), ({ imports, module, output }) => {
       imports.apply(output);
@@ -89,7 +95,7 @@ export class SlideCode {
   findList(
     module: SourceModule,
     call: Located<CallExpression>,
-    key: "objects" | "animations",
+    key: SlideListKey,
   ): { list: Located<ArrayExpression> | null; statement: Located } {
     for (const argument of call.arguments as Located[]) {
       const props = withoutTypes(argument);
@@ -97,7 +103,7 @@ export class SlideCode {
         continue;
       }
       for (const property of props.properties) {
-        if (property.type === "ObjectProperty" && getName(property.key) === key) {
+        if (property.type === "ObjectProperty" && getName(property.key) === SLIDE_LISTS[key]) {
           let value = withoutTypes(property.value);
           if (value.type === "Identifier") {
             const binding = findBinding(this.modules, module, value, value.name);
@@ -115,7 +121,20 @@ export class SlideCode {
       }
     }
     const name = getCalleeName(call.callee);
-    if (name !== "Slide") {
+    const isSlide = isPresenterCall(module, call, PRESENTER.slide);
+    const [props] = call.arguments as Located[];
+    const options = props && withoutTypes(props);
+    if (
+      isSlide &&
+      options !== undefined &&
+      (options.type !== "ObjectExpression" ||
+        options.properties.some(({ type }) => type === "SpreadElement"))
+    ) {
+      throw new EditorError(
+        `This slide's options come from somewhere else in the code, so its ${key} can only be changed there.`,
+      );
+    }
+    if (!isSlide) {
       throw new EditorError(
         key === "objects"
           ? `Everything on this slide comes from ${name}. Add objects to a blank slide instead.`
@@ -151,20 +170,9 @@ export function getStatement(module: SourceModule, node: Located): Located {
   return ancestors[index]!;
 }
 
-/** Returns where a statement starts, including any comments about it. */
+/** Returns where a statement starts, including the comments about it. */
 export function getStatementStart({ code }: SourceModule, statement: Located): number {
-  const comments = (statement.leadingComments ?? []) as unknown as Located[];
-  const isOwnLine = ({ start }: Located) => /(^|\n)[^\S\n]*$/.test(code.slice(0, start));
-  const attached = comments.filter(
-    (comment) => isOwnLine(comment) && !code.slice(comment.end, statement.start).includes("\n\n"),
-  );
-  return attached[0]?.start ?? statement.start;
-}
-
-/** Returns what to call a variable for something that a function creates. */
-export function getVariableName(functionName: string): string {
-  // Keeps acronyms together, so that `SVGIcon` is `svgIcon`
-  return functionName.replace(/^[A-Z]+(?![a-z])|^[A-Z]/, (start) => start.toLowerCase());
+  return getStartWithComments(code, statement);
 }
 
 export function getMostCommon<T>(values: T[]): T | null {

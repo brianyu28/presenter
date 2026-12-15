@@ -1,0 +1,240 @@
+import type {
+  Anchor,
+  Arrow,
+  Circle,
+  Group,
+  Image,
+  Line,
+  Path,
+  Rectangle,
+  SlideObject,
+  SVG,
+  Text,
+} from "presenter";
+
+type ResizableObject = Arrow | Circle | Group | Image | Line | Path | Rectangle | SVG | Text;
+
+/** A place that an object can be dragged from to change its size: a side, a corner, or an end. */
+export type Handle = "nw" | "n" | "ne" | "e" | "se" | "s" | "sw" | "w" | "start" | "end";
+
+/** Returns a property's new value after a movement in the object's coordinates. */
+export type GetValue = (x: number, y: number, isProportional: boolean) => number;
+
+const CORNERS = ["nw", "ne", "se", "sw"] as const;
+const SIDES = ["n", "e", "s", "w"] as const;
+const POSITION_KEYS = ["x", "y", "startX", "startY", "endX", "endY"];
+/** The smallest size that something can be dragged to, compared to its original size. */
+const MINIMUM_SCALE = 0.02;
+
+/** Returns where an object can be resized from. */
+export function getHandles(slideObject: SlideObject): Handle[] {
+  const object = slideObject as ResizableObject;
+  switch (object.objectType) {
+    case "Rectangle":
+      return [...CORNERS, ...SIDES];
+    case "Circle":
+    case "Image":
+    case "Path":
+    case "SVG":
+      return [...CORNERS];
+    case "Text":
+      // Text only has a width when it's wrapped
+      return object.width === null ? [...CORNERS] : [...CORNERS, "e", "w"];
+    case "Group":
+      return object.rotation === 0 && object.skewX === 0 && object.skewY === 0 ? [...CORNERS] : [];
+    case "Line":
+    case "Arrow":
+      return ["start", "end"];
+    default:
+      return [];
+  }
+}
+
+/** Returns the properties that change when an object is moved, given how it looks now. */
+export function getMovement(object: Record<string, unknown>): Record<string, GetValue> {
+  return Object.fromEntries(
+    POSITION_KEYS.flatMap((key) => {
+      const value = object[key];
+      const getValue: GetValue = (x, y) =>
+        (value as number) + (key.toLowerCase().endsWith("x") ? x : y);
+      return typeof value === "number" ? [[key, getValue]] : [];
+    }),
+  );
+}
+
+/**
+ * Returns the properties that change when an object is dragged by a handle, starting with its size.
+ * The opposite side or corner of the object stays where it is, or its center if it's centered.
+ */
+export function getResize(
+  slideObject: SlideObject,
+  handle: Handle,
+  /** The size that the object appears to be, in its own coordinates */
+  size: { readonly width: number; readonly height: number },
+  isCentered = false,
+): Record<string, GetValue> {
+  const getters = getEdgeResize(slideObject, handle, size, isCentered);
+  // Growing on both sides takes twice as much as the pointer moves
+  return isCentered && handle !== "start" && handle !== "end"
+    ? Object.fromEntries(
+        Object.entries(getters).map(([key, getValue]): [string, GetValue] => [
+          key,
+          (x, y, isProportional) => getValue(x * 2, y * 2, isProportional),
+        ]),
+      )
+    : getters;
+}
+
+function getEdgeResize(
+  slideObject: SlideObject,
+  handle: Handle,
+  size: { readonly width: number; readonly height: number },
+  isCentered: boolean,
+): Record<string, GetValue> {
+  const object = slideObject as ResizableObject;
+  if (handle === "start" || handle === "end") {
+    const { [`${handle}X` as const]: x, [`${handle}Y` as const]: y } = object as unknown as Record<
+      string,
+      number
+    >;
+    return {
+      [`${handle}X`]: (moveX) => Math.round(x! + moveX),
+      [`${handle}Y`]: (_, moveY) => Math.round(y! + moveY),
+    };
+  }
+
+  const directionX = handle.includes("e") ? 1 : handle.includes("w") ? -1 : 0;
+  const directionY = handle.includes("s") ? 1 : handle.includes("n") ? -1 : 0;
+  const isCorner = directionX !== 0 && directionY !== 0;
+
+  /** Keeps the opposite side in place, given how much larger the object gets. */
+  const getPosition = (
+    values: { readonly anchor: Anchor; readonly x: number; readonly y: number },
+    getGrowth: (...args: Parameters<GetValue>) => { width: number; height: number },
+  ): Record<string, GetValue> => {
+    const anchorX = getAnchorFraction(values.anchor, "Left", "Right");
+    const anchorY = getAnchorFraction(values.anchor, "Top", "Bottom");
+    return {
+      x: (...args) => {
+        const { width } = getGrowth(...args);
+        const fixed = isCentered ? 0.5 : directionX === -1 ? 1 : 0;
+        return Math.round(values.x + width * (anchorX - fixed));
+      },
+      y: (...args) => {
+        const { height } = getGrowth(...args);
+        const fixed = isCentered ? 0.5 : directionY === -1 ? 1 : 0;
+        return Math.round(values.y + height * (anchorY - fixed));
+      },
+    };
+  };
+
+  /** How many times larger the object gets, following the corner as closely as it can. */
+  const getScale = (x: number, y: number, { height, width }: typeof size) => {
+    const growth = x * directionX * width + y * directionY * height;
+    return Math.max(1 + growth / Math.max(width ** 2 + height ** 2, 1), MINIMUM_SCALE);
+  };
+
+  switch (object.objectType) {
+    case "Rectangle":
+    case "Image":
+    case "Path":
+    case "SVG": {
+      const isAlwaysProportional = object.objectType !== "Rectangle";
+      const getSize: (...args: Parameters<GetValue>) => typeof size = (x, y, isProportional) => {
+        if (isCorner && isProportional !== isAlwaysProportional) {
+          const scale = getScale(x, y, object);
+          return {
+            width: Math.round(object.width * scale),
+            height: Math.round(object.height * scale),
+          };
+        }
+        return {
+          width: Math.max(1, Math.round(object.width + x * directionX)),
+          height: Math.max(1, Math.round(object.height + y * directionY)),
+        };
+      };
+      return {
+        width: (...args) => getSize(...args).width,
+        height: (...args) => getSize(...args).height,
+        ...getPosition(object, (...args) => {
+          const { height, width } = getSize(...args);
+          return { width: width - object.width, height: height - object.height };
+        }),
+      };
+    }
+    case "Circle": {
+      const { radius } = object;
+      const diameters = { width: radius * 2, height: radius * 2 };
+      const getRadius: GetValue = (x, y) =>
+        Math.max(1, Math.round(radius * getScale(x, y, diameters)));
+      return {
+        radius: getRadius,
+        ...getPosition(object, (...args) => {
+          const growth = (getRadius(...args) - radius) * 2;
+          return { width: growth, height: growth };
+        }),
+      };
+    }
+    case "Text": {
+      if (!isCorner) {
+        const width = object.width!;
+        const getWidth: GetValue = (x) => Math.max(1, Math.round(width + x * directionX));
+        const { x } = getPosition(object, (...args) => ({
+          width: getWidth(...args) - width,
+          height: 0,
+        }));
+        return { width: getWidth, x: x! };
+      }
+      const { fontSize } = object;
+      const getFontSize: GetValue = (x, y) =>
+        Math.max(1, Math.round(fontSize * getScale(x, y, size)));
+      return {
+        fontSize: getFontSize,
+        ...(object.width === null
+          ? {}
+          : { width: (...args) => Math.round((object.width! * getFontSize(...args)) / fontSize) }),
+        ...getPosition(object, (...args) => {
+          const growth = getFontSize(...args) / fontSize - 1;
+          return { width: size.width * growth, height: size.height * growth };
+        }),
+      };
+    }
+    case "Group": {
+      const { height, scale, width } = object;
+      const getNewScale: GetValue = (x, y) =>
+        Math.max(0.01, Math.round(scale * getScale(x, y, size) * 100) / 100);
+      return {
+        scale: getNewScale,
+        ...getPosition(object, (...args) => {
+          const growth = getNewScale(...args) - scale;
+          return {
+            width: width * object.scaleX * growth,
+            height: height * object.scaleY * growth,
+          };
+        }),
+      };
+    }
+    default:
+      return {};
+  }
+}
+
+/**
+ * Returns how much further an object needs to grow for its side to follow the mouse, if its position
+ * can't change. Something that stays centered grows on both sides, for example.
+ */
+export function getGrowthInPlace(
+  { anchor }: { readonly anchor: Anchor },
+  handle: Handle,
+  axis: "x" | "y",
+): number {
+  const [start, end] = axis === "x" ? (["Left", "Right"] as const) : (["Top", "Bottom"] as const);
+  const fraction = getAnchorFraction(anchor, start, end);
+  const growing = handle.includes(axis === "x" ? "w" : "n") ? fraction : 1 - fraction;
+  return growing === 0 ? 1 : 1 / growing;
+}
+
+/** Returns how far across an object its anchor is, from 0 to 1. */
+function getAnchorFraction(anchor: Anchor, start: string, end: string): number {
+  return anchor.includes(start) ? 0 : anchor.includes(end) ? 1 : 0.5;
+}

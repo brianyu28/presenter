@@ -30,10 +30,13 @@ async function request<T extends keyof Api>(
   const response = await post(`api/${method}`, body);
   const result = await response.json();
   if (!response.ok) {
-    throw new Error(result.error);
+    throw result.isStale ? new StaleCodeError(result.error) : new Error(result.error);
   }
   return result;
 }
+
+/** A request was about an older version of the code, so it can work after the next reload. */
+export class StaleCodeError extends Error {}
 
 export const api = {
   edit: (changes: Change[]) => request("edit", { changes, isAmending: false }),
@@ -42,6 +45,7 @@ export const api = {
   replaceEdit: (changes: Change[]) => request("replaceEdit", { changes }),
   undo: () => request("undo", {}),
   redo: () => request("redo", {}),
+  getHistory: () => request("getHistory", {}),
   trace: (requests: TraceRequest[]) => request("trace", { requests }),
   getUsers: (module: ModuleKey, name: string) => request("getUsers", { module, name }),
 
@@ -50,13 +54,15 @@ export const api = {
   setOption: (body: Body<"setOption">) => request("setOption", body),
   addObject: (body: Body<"addObject">) => request("addObject", body),
   addImage: (body: Body<"addImage">) => request("addImage", body),
-  duplicateObject: (item: ListItem) => request("duplicateObject", { item }),
-  copyObject: (item: ListItem) => request("copyObject", { item }),
-  pasteObject: (body: Body<"pasteObject">) => request("pasteObject", body),
+  duplicateObjects: (body: Body<"duplicateObjects">) => request("duplicateObjects", body),
+  copyObjects: (items: ListItem[]) => request("copyObjects", { items }),
+  pasteObjects: (body: Body<"pasteObjects">) => request("pasteObjects", body),
   addSlide: (body: Body<"addSlide">) => request("addSlide", body),
   duplicateSlide: (item: ListItem) => request("duplicateSlide", { item }),
-  removeItem: (item: ListItem) => request("removeItem", { item }),
+  removeItems: (items: ListItem[], areSlides = false) =>
+    request("removeItems", { items, areSlides }),
   moveItem: (item: ListItem, index: number) => request("moveItem", { item, index }),
+  moveItems: (items: ListItem[], index: number) => request("moveItems", { items, index }),
   groupItems: (body: Body<"groupItems">) => request("groupItems", body),
   ungroupItem: (item: ListItem) => request("ungroupItem", { item }),
   getGroupOptions: (item: ListItem) => request("getGroupOptions", { item }),
@@ -86,6 +92,7 @@ export const api = {
   revertChanges: (body: Body<"revertChanges">) => request("revertChanges", body),
   getConversations: () => request("getConversations", {}),
   saveConversation: (body: Body<"saveConversation">) => request("saveConversation", body),
+  submitPicture: (body: Body<"submitPicture">) => request("submitPicture", body),
   deleteConversation: (body: Body<"deleteConversation">) => request("deleteConversation", body),
   /** Runs an agent until it finishes, and reports what it does along the way. */
   async runAgent(body: AgentRequest, onEvent: (event: AgentEvent) => void): Promise<void> {

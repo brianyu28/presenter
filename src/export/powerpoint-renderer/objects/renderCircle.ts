@@ -1,5 +1,4 @@
 import { Circle } from "../../../objects/Circle";
-import { Anchor } from "../../../types/Anchor";
 import { Position } from "../../../types/Position";
 import { Size } from "../../../types/Size";
 import { PowerPointObjectRenderer } from "../types/PowerPointObjectRenderer";
@@ -29,10 +28,9 @@ export const renderCircle: PowerPointObjectRenderer<Circle> = ({
     return;
   }
 
-  // A circle's position is always its center
   const bounds = getTransformedBoundingBox(
     Position({ x: circle.x, y: circle.y }),
-    Anchor.CENTER,
+    circle.anchor,
     Size({ width: circle.radius * 2, height: circle.radius * 2 }),
     transform,
   );

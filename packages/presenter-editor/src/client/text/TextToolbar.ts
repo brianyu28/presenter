@@ -1,0 +1,113 @@
+import { createElement } from "../interface/dom";
+import { createColorInput, PaletteColor } from "../panel/colorInput";
+import { areEqual } from "../values";
+import type { TextStyle } from "./styledText";
+import type { StyledTextField } from "./StyledTextField";
+
+interface Toggle {
+  readonly button: HTMLButtonElement;
+  readonly isOn: (style: Partial<TextStyle>) => boolean;
+}
+
+/** Buttons to change the style of the text that's selected in a field. */
+export class TextToolbar {
+  readonly element: HTMLElement;
+  private readonly toggles: Toggle[];
+  private readonly colorSlot = createElement("span", { className: "text-color" });
+  private shownColor: TextStyle["color"] | null | undefined = undefined;
+  private readonly sizeInput = createElement("input", {
+    type: "number",
+    min: "1",
+    step: "any",
+    title: "Font size",
+    ariaLabel: "Font size",
+    placeholder: "Mixed",
+    onchange: () => {
+      const fontSize = this.sizeInput.valueAsNumber;
+      if (fontSize > 0) {
+        this.field.setStyle({ fontSize });
+      }
+      this.field.focus();
+    },
+  });
+
+  constructor(
+    private readonly field: StyledTextField,
+    private readonly getColors: () => PaletteColor[],
+  ) {
+    const createToggle = (
+      label: string | Node,
+      title: string,
+      isOn: Toggle["isOn"],
+      onClick: () => void,
+    ): Toggle => ({
+      isOn,
+      button: createElement(
+        "button",
+        {
+          type: "button",
+          title,
+          ariaLabel: title,
+          // Keeps the focus, and so what's selected, in the text
+          onmousedown: (event) => event.preventDefault(),
+          onclick: onClick,
+        },
+        [label],
+      ),
+    });
+    this.toggles = [
+      createToggle(
+        createElement("b", {}, ["B"]),
+        "Bold (⌘B)",
+        ({ fontWeight = 0 }) => fontWeight >= 600,
+        () => field.toggleBold(),
+      ),
+      createToggle(
+        createElement("i", {}, ["I"]),
+        "Italic (⌘I)",
+        ({ fontStyle }) => fontStyle === "italic",
+        () => field.toggleItalic(),
+      ),
+      createToggle(
+        createElement("span", {}, ["x", createElement("sup", {}, ["2"])]),
+        "Superscript",
+        ({ superscript }) => superscript === true,
+        () => field.toggleScript("superscript"),
+      ),
+      createToggle(
+        createElement("span", {}, ["x", createElement("sub", {}, ["2"])]),
+        "Subscript",
+        ({ subscript, superscript }) => subscript === true && superscript !== true,
+        () => field.toggleScript("subscript"),
+      ),
+    ];
+    this.element = createElement("div", { className: "text-toolbar", role: "toolbar" }, [
+      ...this.toggles.map(({ button }) => button),
+      this.colorSlot,
+      this.sizeInput,
+    ]);
+  }
+
+  /** Shows the style of what's selected. */
+  update(): void {
+    const style = this.field.currentStyle;
+    for (const { button, isOn } of this.toggles) {
+      button.ariaPressed = String(isOn(style));
+    }
+    if (document.activeElement !== this.sizeInput) {
+      this.sizeInput.value = style.fontSize === undefined ? "" : String(style.fontSize);
+    }
+    const color = style.color ?? null;
+    // Colors that are tried out in the menu come back here, which shouldn't close it
+    const isMenuOpen = this.colorSlot.querySelector(":popover-open") !== null;
+    if (!isMenuOpen && (this.shownColor === undefined || !areEqual(color, this.shownColor))) {
+      this.shownColor = color;
+      this.colorSlot.replaceChildren(
+        createColorInput(color, this.getColors, (newColor) => {
+          this.shownColor = newColor;
+          this.field.setStyle({ color: newColor });
+        }),
+      );
+    }
+  }
+}

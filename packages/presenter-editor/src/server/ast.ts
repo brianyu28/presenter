@@ -1,5 +1,6 @@
-import { parse } from "@babel/parser";
+import { parse, parseExpression } from "@babel/parser";
 import type { File, Node } from "@babel/types";
+import MagicString from "magic-string";
 
 export type { Node };
 
@@ -40,6 +41,110 @@ export function walk(node: Node, visit: (node: Node, parent: Node | null) => boo
     }
   }
   walkNode(node, null);
+}
+
+export type Variable = Located<Extract<Node, { type: "Identifier" }>>;
+
+/**
+ * Whether an identifier names a variable, where it's declared or used, rather than being something
+ * else that has a name, like a property, a method, a label, or a type.
+ */
+export function isReference(node: Node, parent: Node | null): boolean {
+  if (node.type !== "Identifier") {
+    return false;
+  }
+  switch (parent?.type) {
+    case undefined:
+      return true;
+    case "MemberExpression":
+    case "OptionalMemberExpression":
+      return parent.object === node || parent.computed;
+    case "ObjectProperty":
+      // `{ x }` has a key and a value in the same place, and the value is the variable
+      return parent.value === node || (parent.computed && parent.key === node);
+    case "ObjectMethod":
+    case "ClassMethod":
+    case "ClassPrivateMethod":
+    case "ClassProperty":
+    case "ClassPrivateProperty":
+    case "ClassAccessorProperty":
+    case "TSPropertySignature":
+    case "TSMethodSignature":
+      return parent.key !== node || (parent as { computed?: boolean }).computed === true;
+    case "TSQualifiedName":
+      return parent.left === node;
+    // Like `logo` in `export { logo as brand }`, rather than `brand`, which other files use
+    case "ExportSpecifier":
+      return parent.local === node;
+    case "ImportSpecifier":
+      return parent.local === node;
+    case "TSTypeReference":
+    case "TSExpressionWithTypeArguments":
+    case "TSInterfaceDeclaration":
+    case "TSTypeAliasDeclaration":
+    case "TSEnumMember":
+    case "TSFunctionType":
+    case "TSConstructorType":
+    case "TSCallSignatureDeclaration":
+    case "TSConstructSignatureDeclaration":
+    case "TSIndexSignature":
+    case "TSDeclareFunction":
+    case "LabeledStatement":
+    case "BreakStatement":
+    case "ContinueStatement":
+    case "MetaProperty":
+      return false;
+    default:
+      return true;
+  }
+}
+
+/** Whether a statement exports what another file exports, which isn't a variable in this one. */
+export function isReexport(node: Node): boolean {
+  return node.type === "ExportNamedDeclaration" && node.source != null;
+}
+
+/** Whether an identifier names a type, like `SlideObject` in `const objects: SlideObject[]`. */
+export function isTypeName(node: Node, parent: Node | null): boolean {
+  switch (parent?.type) {
+    case "TSTypeReference":
+      return parent.typeName === node;
+    case "TSExpressionWithTypeArguments":
+      return parent.expression === node;
+    default:
+      return false;
+  }
+}
+
+/** Returns where code names variables, not including the names of properties. */
+export function getVariables(root: Node): Variable[] {
+  const variables: Variable[] = [];
+  walk(root, (node, parent) => {
+    if (isReference(node, parent)) {
+      variables.push(node as Variable);
+    }
+    return !isReexport(node);
+  });
+  return variables;
+}
+
+/** Returns code for an expression with different names for some of the variables in it. */
+export function renameInExpression(code: string, names: ReadonlyMap<string, string>): string {
+  if (![...names].some(([name, newName]) => name !== newName && code.includes(name))) {
+    return code;
+  }
+  const expression = parseExpression(code, { plugins: ["typescript"] });
+  const output = new MagicString(code);
+  walk(expression, (node, parent) => {
+    const newName = isReference(node, parent) && names.get((node as Variable).name);
+    if (newName && newName !== (node as Variable).name) {
+      const { end, name, start } = node as Variable;
+      // A property like `{ color }` keeps its key
+      const isShorthand = parent?.type === "ObjectProperty" && parent.shorthand;
+      output.update(start, end, isShorthand ? `${name}: ${newName}` : newName);
+    }
+  });
+  return output.toString();
 }
 
 /** Returns the expression within any type assertions, like `as const`. */

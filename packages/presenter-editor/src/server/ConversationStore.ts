@@ -57,21 +57,12 @@ export class ConversationStore {
     writeFileSync(this.getFile(conversation), `${lines.join("\n")}\n`);
   }
 
-  /** Deletes a conversation, and returns what it was, if it was saved. */
-  delete(id: string): SavedConversation | null {
-    let deleted: SavedConversation | null = null;
+  delete(id: string): void {
     for (const name of existsSync(this.directory) ? readdirSync(this.directory) : []) {
       if (name.endsWith(`-${id}.jsonl`)) {
-        const file = path.join(this.directory, name);
-        try {
-          deleted = parse(readFileSync(file, "utf8"));
-        } catch {
-          // It's deleted either way
-        }
-        rmSync(file);
+        rmSync(path.join(this.directory, name));
       }
     }
-    return deleted;
   }
 
   /** Names files by date first, so that they're in order. */

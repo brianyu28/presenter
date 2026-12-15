@@ -1,54 +1,157 @@
-import type { ImportDeclaration } from "@babel/types";
+import type {
+  CallExpression,
+  ImportDeclaration,
+  ObjectExpression,
+  ObjectProperty,
+} from "@babel/types";
 import type MagicString from "magic-string";
 
-import { getChildNodes, Located, Node, walk } from "./ast";
-import { getAncestors, getName } from "./bindings";
-import { removeFromList, removeWithLine } from "./codeEdits";
-import { findDeclaration, getRootIdentifier } from "./declarations";
+import { getVariables, isReference, isTypeName, Located, Node, walk, withoutTypes } from "./ast";
+import { getName } from "./bindings";
+import { findDeclaration, findLocalFunction, getRootIdentifier } from "./declarations";
+import { EditorError } from "./EditorError";
+import { removeFromList, removeStatement, removeWithLine } from "./listEdits";
+import { SLIDE_LISTS } from "./presenterApi";
+import { findReferences, findScope, getAncestors } from "./scopes";
 import { SourceModule } from "./SourceModules";
 
 /**
- * Cleans up after code is removed. If an object isn't used for anything else, this removes its
- * animations, its definition, and anything that was only there for those.
+ * Cleans up after code is removed. If objects aren't used for anything else, this removes their
+ * animations, their definitions, and anything that was only there for those.
  */
 export function removeUnused(
   output: MagicString,
   module: SourceModule,
-  removedItem: Located,
-  { isObject }: { isObject: boolean },
+  removedItems: Located[],
+  { areObjects }: { areObjects: boolean },
 ): void {
-  const removed: Located[] = [removedItem];
+  const removed: Located[] = [...removedItems];
   const isRemoved = ({ end, start }: Located) =>
     removed.some((node) => node.start <= start && node.end >= end);
-  const root = isObject ? getRootIdentifier(removedItem) : null;
 
-  if (root !== null && findDeclaration(module, root) !== null) {
-    const references = findReferences(module, root).filter((node) => !isRemoved(node));
-    // Other code could need the object for something else, like where to put another one
-    const isOnSlide = references.some((node) => isInProperty(module, node, "objects"));
-    if (!isOnSlide) {
-      removed.push(...removeAnimations(output, module, references));
-    }
-  }
+  const animated = areObjects
+    ? removedItems.flatMap((item) => findAnimationUses(module, item, isRemoved))
+    : [];
+  // All at once, since a build only goes away if none of its animations are left
+  removed.push(...removeAnimations(output, module, [...new Set(animated)]));
 
   // Each definition that's removed could leave others without anything that uses them
+  const removedDeclarations = new Set<Node>();
   for (let index = 0; index < removed.length; index++) {
+    // Each variable only needs to be checked once for each removed node that uses it
+    const checked = new Set<string>();
     for (const variable of getVariables(removed[index]!)) {
+      const scope = findScope(module, variable, variable.name) as Located | null;
+      const key = `${variable.name}@${scope?.start}`;
+      if (scope === null || checked.has(key)) {
+        continue;
+      }
+      checked.add(key);
+      // Imports are left to `removeImports`, which checks all of them at once
+      const declaration = findDeclaration(module, variable);
+      if (declaration === null || removedDeclarations.has(declaration.statement)) {
+        continue;
+      }
       if (findReferences(module, variable).some((node) => !isRemoved(node))) {
         continue;
       }
-      const declaration = findDeclaration(module, variable);
-      if (declaration !== null) {
-        const { declaration: list, statement } = declaration;
-        const isOnly = list.declarations.length === 1 && statement === (list as Located);
-        if (isOnly && !isRemoved(statement)) {
-          removeWithLine(output, module.code, statement.start, statement.end);
-          removed.push(statement);
-        }
+      const { declaration: list, statement } = declaration;
+      const isOnly = list.declarations.length === 1 && statement === (list as Located);
+      if (isOnly && !isRemoved(statement)) {
+        removeStatement(output, module.code, statement);
+        removed.push(statement);
+        removedDeclarations.add(statement);
       }
     }
   }
   removeImports(output, module, removed);
+}
+
+/**
+ * Finds where a removed object is animated. If it's still on another slide, only the animations of
+ * the slide that it was removed from are, since the other slide still needs its own.
+ */
+function findAnimationUses(
+  module: SourceModule,
+  item: Located,
+  isRemoved: (node: Located) => boolean,
+): Located[] {
+  const root = getRootIdentifier(item);
+  // Objects that are imported count too, since their animations are still in this file
+  if (root === null || findScope(module, root, root.name) === null) {
+    return [];
+  }
+  // Only uses of the same part of the object count, like `chart.legend` for `chart.legend`
+  const path = module.code.slice(
+    root.end,
+    withoutTypes(item.type === "SpreadElement" ? item.argument : item).end,
+  );
+  const references = findReferences(module, root)
+    .filter((node) => !isRemoved(node))
+    .flatMap((node) => {
+      const use = getPathEnd(module, node, path);
+      return use === null ? [] : [use];
+    });
+  const isStillShown = references.some((node) => isInProperty(module, node, SLIDE_LISTS.objects));
+  if (!isStillShown) {
+    return references;
+  }
+  const ownAnimations = findOwnAnimations(module, item);
+  return ownAnimations === null
+    ? []
+    : references.filter(
+        (node) => node.start >= ownAnimations.start && node.end <= ownAnimations.end,
+      );
+}
+
+/** Returns where a use of a variable continues with a path, like `.legend`, or null if it doesn't. */
+function getPathEnd(module: SourceModule, node: Located, path: string): Located | null {
+  if (path === "") {
+    return node;
+  }
+  const ancestors = getAncestors(module, node) as Located[];
+  return (
+    ancestors.find(
+      (ancestor) =>
+        ancestor.start === node.start && module.code.slice(node.end, ancestor.end) === path,
+    ) ?? null
+  );
+}
+
+/** Finds the animations of the slide that an item in a list of objects is on. */
+function findOwnAnimations(module: SourceModule, item: Located): Located | null {
+  const props = (getAncestors(module, item) as Located[]).findLast(
+    (node) =>
+      node.type === "ObjectExpression" &&
+      node.properties.some(
+        (property) =>
+          property.type === "ObjectProperty" && getName(property.key) === SLIDE_LISTS.objects,
+      ),
+  ) as Located<ObjectExpression> | undefined;
+  const property = props?.properties.find(
+    (other): other is ObjectProperty =>
+      other.type === "ObjectProperty" && getName(other.key) === SLIDE_LISTS.animations,
+  );
+  return property === undefined ? null : resolveList(module, property.value as Located);
+}
+
+/** Returns a list, or the list that a constant has. */
+function resolveList(module: SourceModule, node: Located): Located {
+  const value = withoutTypes(node);
+  return value.type === "Identifier"
+    ? (withoutTypes(findDeclaration(module, value)?.declarator.init ?? value) as Located)
+    : value;
+}
+
+/** Returns the lists that are given to slides as their animations. */
+function findAnimationLists(module: SourceModule): Located[] {
+  const lists: Located[] = [];
+  walk(module.ast.program, (node) => {
+    if (node.type === "ObjectProperty" && getName(node.key) === SLIDE_LISTS.animations) {
+      lists.push(resolveList(module, node.value as Located));
+    }
+  });
+  return lists;
 }
 
 /** Removes the animations of an object, given where it's used. Returns what was removed. */
@@ -58,11 +161,14 @@ export function removeAnimations(
   references: Located[],
 ): Located[] {
   const removedByList = new Map<Located, Set<Located>>();
+  const add = (list: Located, item: Located) =>
+    removedByList.set(list, (removedByList.get(list) ?? new Set()).add(item));
+  const animationLists = findAnimationLists(module);
+  const findStart = (ancestors: Located[]) =>
+    ancestors.findIndex((node) => animationLists.includes(node));
   for (const reference of references) {
     const ancestors = getAncestors(module, reference) as Located[];
-    const start = ancestors.findIndex(
-      (node) => node.type === "ObjectProperty" && getName(node.key) === "animations",
-    );
+    const start = findStart(ancestors);
     // An object's position could be used in another object's animation, which should stay
     const isPlain = ancestors
       .slice(start + 1)
@@ -73,22 +179,47 @@ export function removeAnimations(
     const listIndex = ancestors.findLastIndex(({ type }) => type === "ArrayExpression");
     const list = ancestors[listIndex];
     const item = ancestors[listIndex + 1];
-    if (listIndex > start && list !== undefined && item !== undefined) {
-      removedByList.set(list, (removedByList.get(list) ?? new Set()).add(item));
+    // A helper that animates other objects too, like `appear(a, b)`, only loses this one
+    const call = ancestors.findLast(
+      (node, index) => index > listIndex && node.type === "CallExpression",
+    ) as Located<CallExpression> | undefined;
+    const args = call?.arguments as Located[] | undefined;
+    const argument = args?.find((arg) => arg.start <= reference.start && arg.end >= reference.end);
+    const hasOthers =
+      args !== undefined &&
+      args.length > 1 &&
+      argument !== undefined &&
+      getRootIdentifier(argument)?.start === reference.start &&
+      args.some((arg) => arg !== argument && isOnSlide(module, arg));
+    if (hasOthers && call !== undefined) {
+      // Leaving out an argument only works if the helper takes any number of them
+      if (!takesRest(module, call, args.indexOf(argument))) {
+        throw new EditorError(
+          `This is also animated by “${module.code.slice(call.start, call.end)}”, which animates other objects too. Remove it from there in the code first.`,
+        );
+      }
+      add(call, argument);
+    } else if (listIndex >= start && list !== undefined && item !== undefined) {
+      add(list, item);
     }
   }
 
   // A build that doesn't have any animations left shouldn't stay as an empty build
-  const getItems = (list: Node) => (list as { elements: Located[] }).elements;
+  const getItems = (list: Node) =>
+    ((list as { elements?: Located[] }).elements ??
+      (list as { arguments: Located[] }).arguments) as Located[];
   for (const [list, items] of [...removedByList].sort(([a], [b]) => b.start - a.start)) {
     const ancestors = getAncestors(module, list) as Located[];
     const parentIndex = ancestors.findLastIndex(
       (node) => node.type === "ArrayExpression" && node !== list,
     );
-    const start = ancestors.findIndex(
-      (node) => node.type === "ObjectProperty" && getName(node.key) === "animations",
-    );
-    if (items.size === getItems(list).length && parentIndex > start) {
+    const start = findStart(ancestors);
+    if (
+      list.type === "ArrayExpression" &&
+      items.size === getItems(list).length &&
+      parentIndex >= start &&
+      start !== -1
+    ) {
       const parent = ancestors[parentIndex]!;
       removedByList.delete(list);
       removedByList.set(
@@ -117,11 +248,14 @@ export function removeImports(output: MagicString, module: SourceModule, removed
   const usedNames = new Set<string>();
   for (const statement of module.ast.program.body) {
     if (statement.type !== "ImportDeclaration") {
-      walk(statement, (node) => {
+      walk(statement, (node, parent) => {
         if (isRemoved(node as Located)) {
           return false;
         }
-        if (node.type === "Identifier" || node.type === "JSXIdentifier") {
+        // Types count too, since an import can be used only as a type
+        if (isReference(node, parent) || isTypeName(node, parent)) {
+          usedNames.add((node as { name: string }).name);
+        } else if (node.type === "JSXIdentifier") {
           usedNames.add(node.name);
         }
         return true;
@@ -148,32 +282,29 @@ export function removeImports(output: MagicString, module: SourceModule, removed
   }
 }
 
-type Variable = Located<Extract<Node, { type: "Identifier" }>>;
-
-/** Returns the uses of variables in some code, not including the names of properties. */
-function getVariables(root: Node): Variable[] {
-  const variables: Variable[] = [];
-  const visit = (node: Node, parent: Node | null) => {
-    const isKey =
-      (parent?.type === "MemberExpression" && parent.property === node && !parent.computed) ||
-      (parent?.type === "ObjectProperty" &&
-        parent.key === node &&
-        !parent.computed &&
-        !parent.shorthand);
-    if (node.type === "Identifier" && !isKey) {
-      variables.push(node as Variable);
-    }
-    getChildNodes(node).forEach((child) => visit(child, node));
-  };
-  visit(root, null);
-  return variables;
+/** Whether an argument of a function, like `b` in `appear(a, b)`, is part of a list of them. */
+function takesRest(module: SourceModule, call: Located<CallExpression>, index: number): boolean {
+  const { callee } = call;
+  if (callee.type !== "Identifier") {
+    return false;
+  }
+  const fn = findLocalFunction(module, callee as Located, callee.name);
+  if (fn === null) {
+    return false;
+  }
+  const params = fn.params as Node[];
+  const restIndex = params.findIndex(({ type }) => type === "RestElement");
+  return restIndex !== -1 && index >= restIndex;
 }
 
-/** Returns everywhere that a variable could be used, other than where it's defined. */
-export function findReferences(module: SourceModule, variable: Variable): Located[] {
-  const definition = findDeclaration(module, variable)?.declarator.id as Located | undefined;
-  return getVariables(module.ast.program).filter(
-    ({ name, start }) => name === variable.name && start !== definition?.start,
+/** Whether code is an object that's on a slide, like `b` in `appear(a, b)`. */
+function isOnSlide(module: SourceModule, node: Located): boolean {
+  const root = getRootIdentifier(node);
+  return (
+    root !== null &&
+    findReferences(module, root).some((reference) =>
+      isInProperty(module, reference, SLIDE_LISTS.objects),
+    )
   );
 }
 

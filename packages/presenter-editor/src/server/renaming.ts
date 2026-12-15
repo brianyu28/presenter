@@ -2,11 +2,10 @@ import type { Identifier } from "@babel/types";
 import type MagicString from "magic-string";
 
 import { Located, Node, walk } from "./ast";
-import { getAncestors } from "./bindings";
-import { getUnusedName } from "./codeEdits";
 import { findDeclaration, getRootIdentifier } from "./declarations";
 import { EditorError } from "./EditorError";
-import { findReferences } from "./removeUnused";
+import { getUnusedName } from "./names";
+import { findReferences, getParent, isFunction } from "./scopes";
 import { SourceModule } from "./SourceModules";
 
 export interface RenamableVariable {
@@ -28,10 +27,8 @@ export function findRenamableVariable(
   if (!declaration || variable?.type !== "Identifier") {
     return null;
   }
-  const statement = module.ast.program.body.find(
-    ({ end, start }) => start! <= declaration.statement.start && end! >= declaration.statement.end,
-  );
-  if (statement?.type === "ExportNamedDeclaration") {
+  // Renaming `export const` would change the name that other files import
+  if (declaration.statement.type === "ExportNamedDeclaration") {
     return null;
   }
   let bindingCount = 0;
@@ -82,23 +79,31 @@ export function renameVariable(
       continue;
     }
     done.add(reference.start);
-    const parent = getAncestors(module, reference).at(-2);
+    const parent = getParent(module, reference);
     const isShorthand = parent?.type === "ObjectProperty" && parent.shorthand;
-    output.update(reference.start, reference.end, isShorthand ? `${variable.name}: ${name}` : name);
+    // Other files import it by the name that it's exported as
+    const isExport =
+      parent?.type === "ExportSpecifier" && (parent.exported as Located).start === reference.start;
+    output.update(
+      reference.start,
+      reference.end,
+      isShorthand ? `${variable.name}: ${name}` : isExport ? `${name} as ${variable.name}` : name,
+    );
   }
 }
 
 /** Whether a name is where a variable or parameter is declared, rather than where it's used. */
 function isBinding(node: Node, parent: Node | null): boolean {
+  if (parent !== null && isFunction(parent)) {
+    // Methods have keys rather than names of their own
+    const id = "id" in parent ? parent.id : null;
+    return parent.params.includes(node as never) || id === node;
+  }
   switch (parent?.type) {
     case "VariableDeclarator":
       return parent.id === node;
     case "AssignmentPattern":
       return parent.left === node;
-    case "FunctionDeclaration":
-    case "FunctionExpression":
-    case "ArrowFunctionExpression":
-      return parent.params.includes(node as never) || ("id" in parent && parent.id === node);
     case "ClassDeclaration":
     case "ClassExpression":
       return parent.id === node;
@@ -108,6 +113,8 @@ function isBinding(node: Node, parent: Node | null): boolean {
       return parent.elements.includes(node as never);
     case "RestElement":
       return parent.argument === node;
+    case "TSParameterProperty":
+      return parent.parameter === node;
     case "ImportSpecifier":
     case "ImportDefaultSpecifier":
     case "ImportNamespaceSpecifier":

@@ -1,0 +1,199 @@
+import type ts from "typescript";
+
+import {
+  AnimationMethod,
+  Component,
+  ListItemType,
+  OptionPath,
+  OptionType,
+} from "../shared/protocol";
+
+export type TypeScript = typeof ts;
+
+/** A component, along with how to use it in code. */
+export interface ComponentSource extends Component {
+  /** The package that exports the component, or the path to the file that does */
+  readonly source: string;
+  readonly isPackage: boolean;
+  /** The name of the export, and then of anything inside it, like `["Spark", "Text"]` */
+  readonly exportPath: string[];
+  /** Where the object is in what the component returns, or null if it's what's returned */
+  readonly resultKey: string | null;
+  readonly signature: ts.Signature;
+}
+
+/** A component's function that returns animations, along with how to call it. */
+export interface MethodSource extends AnimationMethod {
+  /** Whether it returns a list of animations, rather than only one */
+  readonly isList: boolean;
+  createArguments(addImport: (name: string) => string): string;
+}
+
+/** Something that can be configured about a function, without how a call sets it. */
+export interface Option {
+  readonly path: OptionPath;
+  readonly name: string;
+  readonly description: string;
+  readonly type: OptionType;
+  readonly isRequired: boolean;
+  readonly defaultText: string | null;
+}
+
+/** A version of a project's code, with everything needed to find out about it. */
+export interface Project {
+  readonly program: ts.Program;
+  readonly checker: ts.TypeChecker;
+  readonly mainFile: ts.SourceFile;
+  readonly objectType: ts.Type;
+  readonly slideType: ts.Type;
+  readonly animationType: ts.Type;
+  /** Constants from Presenter.js for values that are one of several, like `Anchor` */
+  readonly constants: { name: string; members: Map<string | number, string> }[];
+  readonly packages: string[];
+}
+
+/** Returns what kind of value an option has, which says how it can be edited. */
+export function getOptionType(ts: TypeScript, project: Project, type: ts.Type): OptionType {
+  const { checker, constants } = project;
+  const { BooleanLike, NumberLike, StringLike } = ts.TypeFlags;
+  if (checker.isArrayType(type)) {
+    const item = getListItemType(
+      ts,
+      project,
+      checker.getTypeArguments(type as ts.TypeReference)[0],
+    );
+    return item === null ? { kind: "other" } : { kind: "list", item };
+  }
+  if (type.aliasSymbol?.name === "TextContent") {
+    return { kind: "text" };
+  }
+  const types = type.isUnion() ? type.types : [type];
+  if (types.every(({ flags }) => flags & BooleanLike)) {
+    return { kind: "boolean" };
+  }
+  const values = types.map(getLiteralValue);
+  if (values.every((value) => value !== null)) {
+    const constant = constants.find(({ members }) => values.every((value) => members.has(value)));
+    return {
+      kind: "choice",
+      choices: values.map((value) => ({
+        value,
+        constant: constant ? { name: constant.name, member: constant.members.get(value)! } : null,
+      })),
+    };
+  }
+  if (types.every(({ flags }) => flags & NumberLike)) {
+    return { kind: "number" };
+  }
+  if (
+    types.some(({ flags }) => flags & StringLike) &&
+    !types.some(({ flags }) => flags & NumberLike)
+  ) {
+    return { kind: "string" };
+  }
+  const isColor =
+    !checker.isArrayLikeType(type) &&
+    ["red", "green", "blue", "alpha"].every((key) => type.getProperty(key) !== undefined);
+  return { kind: isColor ? "color" : "other" };
+}
+
+/** The most fields that a list's records can have to be edited as a table. */
+const MAX_RECORD_FIELDS = 6;
+
+/** Returns what a list's items are, if they're simple enough to edit in a table. */
+function getListItemType(
+  ts: TypeScript,
+  project: Project,
+  type: ts.Type | undefined,
+): ListItemType | null {
+  const getPlainKind = (candidate: ts.Type) => {
+    const { kind } = getOptionType(ts, project, project.checker.getNonNullableType(candidate));
+    return kind === "string" || kind === "number" || kind === "boolean" ? kind : null;
+  };
+  if (type === undefined) {
+    return null;
+  }
+  const kind = getPlainKind(type);
+  if (kind !== null) {
+    return { kind };
+  }
+  const { checker } = project;
+  if (!isOptionsObject(ts, checker, type)) {
+    return null;
+  }
+  const fields = checker.getPropertiesOfType(type).map((property) => ({
+    name: property.name,
+    kind: getPlainKind(checker.getTypeOfSymbolAtLocation(property, project.mainFile)),
+  }));
+  return fields.length <= MAX_RECORD_FIELDS && fields.every((field) => field.kind !== null)
+    ? {
+        kind: "record",
+        fields: fields as { name: string; kind: "string" | "number" | "boolean" }[],
+      }
+    : null;
+}
+
+/** Whether a type is for an object that has options in it, as opposed to a list or a function. */
+export function isOptionsObject(ts: TypeScript, checker: ts.TypeChecker, type: ts.Type): boolean {
+  return ((type.flags & ts.TypeFlags.Object || type.isIntersection()) &&
+    !checker.isArrayLikeType(type) &&
+    type.getCallSignatures().length === 0 &&
+    type.getProperties().length > 0 &&
+    !type.isClass() &&
+    !/^(RegExp|Map|Set|Date|HTML\w*|Promise)$/.test(type.symbol?.name ?? "")) as boolean;
+}
+
+export function getLiteralValue(type: ts.Type): string | number | null {
+  return type.isStringLiteral() || type.isNumberLiteral() ? type.value : null;
+}
+
+export function isOptionalParameter(ts: TypeScript, parameter: ts.Symbol): boolean {
+  const declaration = parameter.valueDeclaration;
+  return (
+    declaration !== undefined &&
+    ts.isParameter(declaration) &&
+    (declaration.questionToken !== undefined ||
+      declaration.initializer !== undefined ||
+      declaration.dotDotDotToken !== undefined)
+  );
+}
+
+/** Returns code for the default values of a parameter's properties, from how it's destructured. */
+export function getDefaultTexts(ts: TypeScript, parameter: ts.Symbol): Map<string, string> {
+  const declaration = parameter.valueDeclaration;
+  const texts = new Map<string, string>();
+  if (declaration === undefined || !ts.isParameter(declaration)) {
+    return texts;
+  }
+  const addPattern = (pattern: ts.BindingName) => {
+    if (ts.isObjectBindingPattern(pattern)) {
+      for (const { initializer, name, propertyName } of pattern.elements) {
+        if (initializer !== undefined) {
+          texts.set((propertyName ?? name).getText(), initializer.getText());
+        }
+      }
+    }
+  };
+  addPattern(declaration.name);
+
+  const { body } = declaration.parent as ts.FunctionDeclaration;
+  for (const statement of body && ts.isBlock(body) ? body.statements : []) {
+    if (ts.isVariableStatement(statement)) {
+      for (const { initializer, name } of statement.declarationList.declarations) {
+        if (initializer?.getText() === declaration.name.getText()) {
+          addPattern(name);
+        }
+      }
+    }
+  }
+  return texts;
+}
+
+/** Returns a name like `barColor` as words, like “Bar color”. */
+export function getTitle(name: string): string {
+  const words = name.replace(
+    /([a-z\d])([A-Z])/g,
+    (_, a: string, b: string) => `${a} ${b.toLowerCase()}`,
+  );
+  return words === "" ? "Text" : words[0]!.toUpperCase() + words.slice(1);
+}

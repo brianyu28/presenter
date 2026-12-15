@@ -42,8 +42,22 @@ export type Expression = Range & {
         readonly site: SiteId;
         readonly args: (Range & { readonly numberCode: NumberCode })[];
       }
+    /** Text with parts that have their own styles */
+    | { readonly kind: "text"; readonly lines: TextLineCode[] }
     | { readonly kind: "other" }
   );
+
+/** Source code for a line of a text object's content. */
+export interface TextLineCode {
+  /** The code for a paragraph's options, if it has any */
+  readonly props: string | null;
+  /** The code for the style of each part of the line, or null for those without one */
+  readonly units: ({
+    readonly text: string;
+    /** The code for each property, besides any that come from somewhere else */
+    readonly properties: Record<string, string>;
+  } | null)[];
+}
 
 /** Somewhere that a property could be changed. */
 export interface TraceStep {
@@ -103,6 +117,8 @@ export interface SiteInfo extends Range {
   readonly callee: string;
   /** The library that the call is in, or null if it's in the presentation */
   readonly library: string | null;
+  /** The `const` that the call's result is kept in, if the call is its whole value */
+  readonly variable: string | null;
 }
 
 /** A change to a source file. */
@@ -158,6 +174,15 @@ export interface Clip {
   readonly localNames: string[];
   /** What kind of object it is, like `Text` */
   readonly label: string;
+  /** Constants from its file that it uses, which are added along with it if they're needed */
+  readonly definitions: ClipDefinition[];
+}
+
+export interface ClipDefinition {
+  readonly name: string;
+  readonly clip: Clip;
+  /** Whether it's an object in a group, which the copy needs its own copy of */
+  readonly isObject: boolean;
 }
 
 /** A function that creates an object or a slide, like `CodeBlock` or `TitleSlide`. */
@@ -288,19 +313,22 @@ export interface HistoryState {
   readonly note?: string;
 }
 
-/** An AI coding agent that's installed on this computer, or that the editor runs itself. */
+/** An AI coding agent that people can install on their computer. */
 export interface AgentInfo {
   readonly id: string;
   readonly name: string;
   /**
-   * Where it keeps its settings and sign-in unless another directory is chosen, or null if the
-   * editor runs it, and so keeps those itself
+   * Where it keeps its settings and sign-in unless another directory is chosen, or null if it
+   * isn't installed
    */
   readonly defaultConfigDirectory: string | null;
   /** What it says about itself, or null if it doesn't */
   readonly details: AgentDetails | null;
-  /** Why it can't run commands, if it can't, since it only runs them where they're kept apart */
-  readonly commandsProblem: string | null;
+  /**
+   * Why commands can't be turned on or off, if they can't, like an agent whose sandbox isn't
+   * available, since commands only run where they're kept apart
+   */
+  readonly commandsNote: string | null;
   /** What it calls the accounts that people sign in to it with, if it has any */
   readonly accountName: string | null;
   /** The API key that it can use instead, if it can use one */
@@ -479,11 +507,30 @@ export interface SavedConversation {
   readonly turns: SavedTurn[];
 }
 
+/** A slide that the page drew for an agent, as a PNG in base 64, or why it couldn't. */
+export interface SlidePicture {
+  readonly id: string;
+  readonly image: string | null;
+  readonly error: string | null;
+}
+
 /** Something that happens while an agent works, which are sent as lines of JSON. */
 export type AgentEvent =
   | { readonly type: "conversation"; readonly conversation: AgentConversation }
   | { readonly type: "text"; readonly text: string }
-  | { readonly type: "activity"; readonly text: string }
+  /** What an agent has started to do, with the command that it's running, if it is */
+  | { readonly type: "activity"; readonly text: string; readonly detail?: string }
+  /**
+   * Asks the page to draw a slide for the agent, from 1, at a build or at its end if that's null,
+   * once it has loaded files that changed at the time given. It answers with `submitPicture`.
+   */
+  | {
+      readonly type: "picture";
+      readonly id: string;
+      readonly slide: number;
+      readonly build: number | null;
+      readonly changedAt: number;
+    }
   /** Always the last event */
   | {
       readonly type: "finish";
@@ -492,6 +539,8 @@ export type AgentEvent =
       readonly files: string[];
       readonly changes: TurnChange[];
       readonly error: string | null;
+      /** What else the person should know, like files that were put back */
+      readonly notes: string[];
     };
 
 type Result<T> = T | Promise<T>;
@@ -532,11 +581,17 @@ export interface Api {
     data: string | null;
     placement: Placement;
   }): Result<HistoryState>;
-  duplicateObject(request: { item: ListItem }): Result<HistoryState>;
-  /** Returns code for an object that can be pasted on other slides. */
-  copyObject(request: { item: ListItem }): Result<Clip>;
-  /** Adds an object that was copied to the slide that a call creates. */
-  pasteObject(request: { slide: SiteId; clip: Clip }): Result<HistoryState>;
+  /**
+   * Adds copies of objects in front of them. Each can come with changes to its code to make to the
+   * copy instead, which are left out if the code isn't part of what's copied.
+   */
+  duplicateObjects(request: {
+    objects: { item: ListItem; changes: Change[] }[];
+  }): Result<HistoryState>;
+  /** Returns code for objects that can be pasted on other slides. */
+  copyObjects(request: { items: ListItem[] }): Result<Clip[]>;
+  /** Adds objects that were copied to the slide that a call creates. */
+  pasteObjects(request: { slide: SiteId; clips: Clip[] }): Result<HistoryState>;
 
   /** Adds a slide after another one, which is empty unless there's a component to create it. */
   addSlide(request: {
@@ -546,8 +601,14 @@ export interface Api {
   }): Result<HistoryState>;
   duplicateSlide(request: { item: ListItem }): Result<HistoryState>;
 
-  removeItem(request: { item: ListItem }): Result<HistoryState>;
+  /** Removes objects, or slides from the presentation's list of them if `areSlides` is true. */
+  removeItems(request: { items: ListItem[]; areSlides: boolean }): Result<HistoryState>;
   moveItem(request: { item: ListItem; index: number }): Result<HistoryState>;
+  /**
+   * Moves items in the same list next to each other, in the order that they're in, as one step.
+   * The first one ends up at `index` in the new order, as with `moveItem`.
+   */
+  moveItems(request: { items: ListItem[]; index: number }): Result<HistoryState>;
   /** Puts objects that are in the same list into a group */
   groupItems(request: { items: ListItem[] }): Result<HistoryState>;
   ungroupItem(request: { item: ListItem }): Result<HistoryState>;
@@ -610,10 +671,14 @@ export interface Api {
   revertChanges(request: { changes: TurnChange[] }): Result<HistoryState>;
   getConversations(request: Record<string, never>): Result<SavedConversation[]>;
   saveConversation(request: { conversation: SavedConversation }): Result<null>;
+  /** Answers an agent's request to see a slide. */
+  submitPicture(request: SlidePicture): Result<null>;
   deleteConversation(request: { id: string }): Result<null>;
   /** Stops the agent that's running, which still finishes and keeps what it's changed. */
   stopAgent(request: Record<string, never>): null;
 
   undo(request: Record<string, never>): HistoryState;
   redo(request: Record<string, never>): HistoryState;
+  /** Says whether there's anything to undo, for a page that has just opened */
+  getHistory(request: Record<string, never>): HistoryState;
 }

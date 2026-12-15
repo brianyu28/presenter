@@ -1,0 +1,376 @@
+import type { NewAnimation } from "../../shared/protocol";
+import { api } from "../api";
+import type { Editor } from "../editor";
+import { Child, createElement } from "../interface/dom";
+import { createIcon } from "../interface/icons";
+import { createMenuButton } from "../interface/menu";
+import { createActions, createLocationButton, createTitle } from "../panel/panelParts";
+import { findItem } from "../session/lists";
+import type { SelectedObject } from "../session/Selection";
+import { AnimationChoice, createChangeChoice } from "./AnimationEdits";
+import { Animation, EASING_CHOICES, getEasingMember, getParts, getSchedule } from "./animations";
+import { ARRAY_METHOD } from "./CurrentBuild";
+import { createEasingPicker } from "./easingPicker";
+import { Timeline, TimelineBuild, TimelinePart, Timing } from "./Timeline";
+
+/** How long new pauses are, in milliseconds */
+const DEFAULT_PAUSE = 500;
+
+/** What functions that take an animation's options accept, but that aren't about how it looks. */
+const MINOR_ANIMATION_KEYS = new Set(["isKey", "notes", "shortcut", "type"]);
+
+/** The timeline, and the panel's section about the selected animation. */
+export class AnimationControls {
+  readonly timeline = new Timeline({
+    addBuildButton: createMenuButton(
+      [createIcon("plus")],
+      "Add a build after this one",
+      (close) => this.createMenu(true, close),
+      "icon-button add-build",
+    ),
+    addPartButton: createMenuButton(
+      [createIcon("plus"), "Animation"],
+      "Add an animation that happens in this build",
+      (close) => this.createMenu(false, close),
+      "add-part",
+    ),
+    onSelectBuild: (index) => this.editor.navigation.goToBuild(index),
+    onSelectPart: (index) => this.editor.build.choosePart(this.getPartIndex(index)),
+    onMoveBuild: (from, to) => void this.editor.animations.moveBuild(from, to),
+    onMovePart: (from, to) =>
+      void this.editor.animations.movePart(this.getPartIndex(from), this.getPartIndex(to)),
+    onMovePartToBuild: (index, buildIndex) =>
+      void this.editor.animations.movePartToBuild(this.getPartIndex(index), buildIndex),
+    onChangeTiming: (index, timing) =>
+      void this.editor.animations.changeTiming(this.getPartIndex(index), timing),
+    onPlay: () => this.editor.playback.play(),
+    onChangeLayout: ({ height, isVisible }) =>
+      void this.editor.settings.save({
+        ...(height !== undefined && { timelineHeight: height }),
+        ...(isVisible !== undefined && { showTimeline: isVisible }),
+      }),
+    onSeek: (time) => this.editor.playback.seek(time),
+  });
+
+  constructor(private readonly editor: Editor) {}
+
+  /** Returns where a group of animations that the timeline shows as one starts. */
+  private getPartIndex(groupIndex: number): number {
+    return this.editor.build.partGroups[groupIndex]!.startIndex;
+  }
+
+  updateTimeline(): void {
+    const slide = this.editor.slide;
+    if (slide === null) {
+      return;
+    }
+    const builds = slide.animations.map((build, index): TimelineBuild => {
+      const session = this.editor.session;
+      const parts = getParts(build);
+      const item = session && Array.isArray(build) && findItem(session.runtime, build, 0, true);
+      const count = item ? item.count : parts.length;
+      const { label, name } = this.editor.build.describeAnimations(parts.slice(0, count));
+      const extra = parts.length > count ? ` +${parts.length - count}` : "";
+      return {
+        label: (label === "" ? name : `${name} – ${label}`) + extra,
+        canMove: this.editor.build.getBuild(index + 1)?.found.count === 1,
+      };
+    });
+    const schedule = getSchedule(slide.animations[this.editor.position.buildIndex - 1]);
+    const parts = this.editor.build.partGroups.map(({ count, startIndex }): TimelinePart => {
+      const scheduled = schedule.slice(startIndex, startIndex + count);
+      const { animation, base } = scheduled[0]!;
+      const { type } = animation;
+      const canTime = count === 1 && this.editor.build.getAnimationCall(animation) !== null;
+      const start = Math.min(...scheduled.map((part) => part.start));
+      const end = Math.max(...scheduled.map((part) => part.end));
+      return {
+        ...this.editor.build.describeAnimations(scheduled.map((part) => part.animation)),
+        base,
+        start,
+        end,
+        kind: start === end ? "change" : count === 1 && type === "Pause" ? "pause" : "animation",
+        timings: !canTime
+          ? []
+          : type === "Animate"
+            ? ["duration", "delay"]
+            : type === "Pause"
+              ? ["duration"]
+              : [],
+        canMove: this.editor.build.getEditablePart(startIndex) !== null,
+      };
+    });
+    const activeIndex = this.editor.build.partGroups.findIndex(
+      ({ count, startIndex }) =>
+        this.editor.build.activePartIndex !== null &&
+        this.editor.build.activePartIndex >= startIndex &&
+        this.editor.build.activePartIndex < startIndex + count,
+    );
+    this.timeline.update(
+      builds,
+      this.editor.position.buildIndex,
+      parts,
+      activeIndex === -1 ? null : activeIndex,
+    );
+  }
+
+  private createMenu(isNewBuild: boolean, close: () => void): Child[] {
+    const selection = this.editor.selection.main;
+    const createList = (title: string, choices: AnimationChoice[]) =>
+      createElement("section", {}, [
+        createElement("h3", {}, [title]),
+        createElement(
+          "ul",
+          {},
+          choices.map((choice) =>
+            createElement("li", {}, [
+              createElement(
+                "button",
+                {
+                  title: choice.title,
+                  onclick: () => {
+                    close();
+                    void this.editor.animations.add(choice, isNewBuild);
+                  },
+                },
+                [choice.name],
+              ),
+            ]),
+          ),
+        ),
+      ]);
+    const pause: AnimationChoice = {
+      name: "Pause",
+      title: "Wait before whatever comes next",
+      startKey: null,
+      create: () => ({ type: "Pause", duration: DEFAULT_PAUSE }),
+    };
+    const pauseList = isNewBuild ? [] : [createList("Timing", [pause])];
+    if (selection === null) {
+      return [createElement("p", {}, ["Select an object to animate it."]), ...pauseList];
+    }
+
+    const { object } = selection;
+    const simple = (
+      type: Extract<NewAnimation["type"], "FadeIn" | "FadeOut" | "Show" | "Hide">,
+      name: string,
+      title: string,
+    ): AnimationChoice => ({
+      name,
+      title,
+      startKey: type === "FadeIn" || type === "Show" ? "opacity" : null,
+      create: (reference) => ({ type, object: reference }),
+    });
+    const complete = (name: string, title: string, key: string, text: string): AnimationChoice => ({
+      name,
+      title,
+      startKey: key,
+      create: (reference) => ({
+        type: "Animate",
+        object: reference,
+        properties: [{ key, text }],
+        imports: [],
+      }),
+    });
+    const methods = createElement("div");
+    void this.addMethodChoices(selection, methods, createList);
+    return [
+      createElement("p", {}, [this.editor.source.getLabel(object)]),
+      createList("Appear", [
+        simple("FadeIn", "Fade in", "Fade in gradually"),
+        simple("Show", "Show", "Appear all at once"),
+        ...("drawn" in object ? [complete("Draw", "Draw the outline", "drawn", "1")] : []),
+        ...(object.objectType === "Text"
+          ? [complete("Type", "Show one letter at a time", "length", "null")]
+          : []),
+      ]),
+      createList("Change", [createChangeChoice([])]),
+      createList("Disappear", [
+        simple("FadeOut", "Fade out", "Fade out gradually"),
+        simple("Hide", "Hide", "Disappear all at once"),
+      ]),
+      methods,
+      ...pauseList,
+    ];
+  }
+
+  /** Adds a component's own animations to a menu. */
+  private async addMethodChoices(
+    selection: SelectedObject,
+    element: HTMLElement,
+    createList: (title: string, choices: AnimationChoice[]) => HTMLElement,
+  ): Promise<void> {
+    const [call] = await this.editor.source.loadSlideCalls(this.editor.slide!);
+    if (call === undefined) {
+      return;
+    }
+    try {
+      const object = this.editor.source.getReference(selection);
+      const methods = await api.getAnimationMethods({ slide: call.id, object });
+      if (methods.length > 0) {
+        const choices = methods.map(({ description, name }) => ({
+          name,
+          title: description,
+          startKey: null,
+          create: (): NewAnimation => ({ type: "method", object, name }),
+        }));
+        element.replaceChildren(createList("From this component", choices));
+      }
+    } catch (error) {
+      // Everything else in the menu still works
+      console.warn(error);
+    }
+  }
+
+  /** Lists what can be changed about the part of the build that's selected. */
+  async createSection(): Promise<HTMLElement[]> {
+    const animation = this.editor.build.activeAnimation;
+    const partIndex = this.editor.build.activePartIndex;
+    if (animation === null || partIndex === null) {
+      return [];
+    }
+    const { buildIndex } = this.editor.position;
+    const call = this.editor.build.getAnimationCall(animation);
+    const locations = this.editor.source
+      .getLocations(animation)
+      .filter(({ library }) => library === null);
+    // Other code that creates animations can have its own options, like a component's functions
+    const creators = locations.filter(({ callee }) => !ARRAY_METHOD.test(callee));
+    const otherCalls =
+      call === null ? await this.editor.source.loadComponentCalls(creators.slice(0, 1)) : [];
+    const location = call ?? locations[0];
+    const isWholeBuild = this.editor.build.partGroups.length === 1;
+    const part = isWholeBuild ? null : this.editor.build.getEditablePart(partIndex);
+    const canRemove = isWholeBuild
+      ? this.editor.build.getBuild(buildIndex) !== null
+      : part !== null;
+    const group = this.editor.build.getPartGroup(partIndex);
+    const { name } = this.editor.build.describeAnimations(
+      this.editor.build.parts.slice(group.startIndex, group.startIndex + group.count),
+    );
+    const isChanging = this.editor.build.changedAnimation !== null;
+    const canChange =
+      "object" in animation &&
+      animation.object === this.editor.selection.main?.object &&
+      this.editor.build.canChangeProperties(animation);
+    return [
+      createTitle(`${name} in build ${buildIndex}`, [
+        {
+          icon: "trash",
+          title:
+            part !== null && part.count > 1 ? `Remove all ${part.count}` : "Remove this animation",
+          onClick: () => void this.editor.animations.remove(partIndex),
+          isEnabled: canRemove,
+        },
+      ]),
+      ...(location === undefined ? [] : [createLocationButton(location)]),
+      createActions([
+        {
+          label: "Move to new build",
+          title: "Move this to a build of its own, after this one",
+          onClick: () => void this.editor.animations.movePartToBuild(partIndex, null),
+          isEnabled: part !== null,
+        },
+        {
+          label: "Join previous build",
+          title: "Make everything in this build happen as part of the one before it",
+          onClick: () => void this.editor.animations.joinPreviousBuild(),
+          isEnabled: buildIndex > 1 && this.editor.build.getBuild(buildIndex)?.found.count === 1,
+        },
+      ]),
+      ...(call === null ? [] : [this.createTimingList(animation, partIndex)]),
+      ...otherCalls.flatMap((otherCall) => {
+        const options = otherCall.options.filter(
+          (option) => !MINOR_ANIMATION_KEYS.has(option.name),
+        );
+        return this.editor.propertiesPanel.options.createSections({
+          call: { ...otherCall, options },
+          getOwner: () => this.editor.build.activeAnimation,
+          heading: `${otherCall.name} options`,
+          getOrder: () => 0,
+        });
+      }),
+      ...(canChange
+        ? [
+            createElement("p", { className: "lock" }, [
+              isChanging
+                ? `Changes to this object are how it ends up in build ${buildIndex}.`
+                : "Changes to this object are to how it starts, which the dashed outline shows. Drag that to move it.",
+              createElement(
+                "button",
+                {
+                  onclick: () => this.editor.build.setChangingOriginal(isChanging),
+                },
+                [isChanging ? "Change how it starts" : `Change build ${buildIndex}`],
+              ),
+            ]),
+          ]
+        : []),
+    ];
+  }
+
+  private createTimingList(animation: Animation, partIndex: number): HTMLElement {
+    const createRow = (name: string, title: string, input: HTMLElement) => {
+      const label = name.charAt(0).toUpperCase() + name.slice(1);
+      input.setAttribute("aria-label", label);
+      return [createElement("dt", { title }, [label]), createElement("dd", { title }, [input])];
+    };
+    const createTimeInput = (key: Timing["key"], value: number) => {
+      const input = createElement("input", {
+        type: "number",
+        min: "0",
+        step: "any",
+        value: String(value),
+        onchange: () => {
+          const newValue = input.valueAsNumber;
+          if (newValue >= 0 && newValue !== value) {
+            void this.editor.animations.changeTiming(partIndex, { key, value: newValue });
+          }
+        },
+      });
+      return input;
+    };
+    const rows: HTMLElement[] = [];
+    if (animation.type !== "Update") {
+      const { duration } = animation;
+      rows.push(...createRow("duration", "In milliseconds", createTimeInput("duration", duration)));
+    }
+    if (animation.type === "Animate") {
+      const { block, delay, easing } = animation;
+      const member = getEasingMember(easing);
+      const select = createEasingPicker(
+        EASING_CHOICES,
+        member,
+        (chosen) =>
+          void this.editor.animations.setOption(
+            partIndex,
+            "easing",
+            `Easing.${chosen}`,
+            ["Easing"],
+            (changed) => changed.type === "Animate" && getEasingMember(changed.easing) === chosen,
+          ),
+      );
+      const checkbox = createElement("input", {
+        type: "checkbox",
+        checked: block,
+        onchange: () =>
+          void this.editor.animations.setOption(
+            partIndex,
+            "block",
+            String(checkbox.checked),
+            [],
+            (changed) => changed.type === "Animate" && changed.block === checkbox.checked,
+          ),
+      });
+      const call = this.editor.build.getAnimationCall(animation)!;
+      const isCopied = (this.editor.session!.runtime.callCounts.get(call.id) ?? 1) > 1;
+      rows.push(
+        // Copies often have a different delay each, which changing them all would lose
+        ...(isCopied ? [] : createRow("delay", "In milliseconds", createTimeInput("delay", delay))),
+        ...createRow("easing", "How the speed changes", select),
+        ...createRow("wait", "Finish this before starting whatever comes next", checkbox),
+      );
+    }
+    return createElement("dl", {}, rows);
+  }
+}
