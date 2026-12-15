@@ -28,10 +28,8 @@ export function findRenamableVariable(
   if (!declaration || variable?.type !== "Identifier") {
     return null;
   }
-  const statement = module.ast.program.body.find(
-    ({ end, start }) => start! <= declaration.statement.start && end! >= declaration.statement.end,
-  );
-  if (statement?.type === "ExportNamedDeclaration") {
+  // Renaming `export const` would change the name that other files import
+  if (declaration.statement.type === "ExportNamedDeclaration") {
     return null;
   }
   let bindingCount = 0;
@@ -84,7 +82,14 @@ export function renameVariable(
     done.add(reference.start);
     const parent = getAncestors(module, reference).at(-2);
     const isShorthand = parent?.type === "ObjectProperty" && parent.shorthand;
-    output.update(reference.start, reference.end, isShorthand ? `${variable.name}: ${name}` : name);
+    // Other files import it by the name that it's exported as
+    const isExport =
+      parent?.type === "ExportSpecifier" && (parent.exported as Located).start === reference.start;
+    output.update(
+      reference.start,
+      reference.end,
+      isShorthand ? `${variable.name}: ${name}` : isExport ? `${name} as ${variable.name}` : name,
+    );
   }
 }
 

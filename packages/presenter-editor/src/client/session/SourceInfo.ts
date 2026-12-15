@@ -1,0 +1,224 @@
+import type { Presentation, Slide, SlideObject } from "presenter";
+
+import {
+  ComponentCall,
+  ObjectReference,
+  PropertyTrace,
+  SiteId,
+  SiteInfo,
+} from "../../shared/protocol";
+import { api } from "../api";
+import type { Editor } from "../editor";
+import { getNewPropertySource, getPropertySource, PropertySource } from "../edits/planEdit";
+import { areEqual } from "../values";
+import { getHolder, getLabel, Holder } from "./objects";
+import type { SelectedObject } from "./Selection";
+
+/** Where a change to a property goes. */
+interface PropertyTarget {
+  readonly holder: Holder;
+  readonly currentValue: unknown;
+  /** Whether it's an animation that doesn't change the property yet */
+  readonly isNew: boolean;
+}
+
+/** What's known about the code that made what's on the slide. */
+export class SourceInfo {
+  readonly infos = new Map<SiteId, SiteInfo>();
+  /** How objects and animations get each of their properties */
+  readonly traces = new WeakMap<object, Record<string, PropertyTrace>>();
+  /** Whether edits can change libraries */
+  isEditingSharedCode = false;
+
+  constructor(private readonly editor: Editor) {}
+
+  /** Returns an object with any changes that animations have made to it so far. */
+  getCurrentObject(object: SlideObject): SlideObject {
+    return this.getCurrentState(object) as unknown as SlideObject;
+  }
+
+  getCurrentState(object: SlideObject): Record<string, unknown> {
+    const { position, slide } = this.editor;
+    const entries = Object.keys(object).map((key) => [
+      key,
+      getHolder(slide!, position.buildIndex, object, key).props[key],
+    ]);
+    return Object.fromEntries(entries);
+  }
+
+  /** Returns only the properties of an object that animations have changed so far. */
+  getAnimatedValues(object: SlideObject): Record<string, unknown> {
+    const original = object as unknown as Record<string, unknown>;
+    const entries = Object.entries(this.getCurrentState(object));
+    return Object.fromEntries(entries.filter(([key, value]) => !areEqual(value, original[key])));
+  }
+
+  /** Loads everything that's needed to change objects. */
+  async loadSources(objects: SlideObject[]): Promise<void> {
+    await this.loadInfos(...objects);
+    await Promise.all(objects.map((object) => this.loadTraces(object)));
+  }
+
+  /**
+   * Returns the calls in the presentation's own code that create a slide, or the presentation
+   * itself, innermost first.
+   */
+  async loadSlideCalls(slide: Slide | Presentation): Promise<SiteInfo[]> {
+    const frames = this.editor.session?.runtime.framesByObject.get(slide) ?? [];
+    const sites = frames.filter(({ result }) => result === "").map(({ site }) => site);
+    const newSites = sites.filter((site) => !this.infos.has(site));
+    if (newSites.length > 0) {
+      for (const [site, info] of await api.inspect(newSites)) {
+        this.infos.set(site, info);
+      }
+    }
+    return sites
+      .flatMap((site) => this.infos.get(site) ?? [])
+      .filter(({ library }) => library === null);
+  }
+
+  getReference(selection: SelectedObject): ObjectReference {
+    const { object, parents } = selection;
+    const { callCounts, framesByObject } = this.editor.session!.runtime;
+    const found = this.editor.selection.findItem(selection);
+    const calls = (framesByObject.get(object) ?? []).flatMap(({ result, site }) =>
+      result !== null && callCounts.get(site) === 1 ? [{ site, result }] : [],
+    );
+    const offset =
+      this.editor.selection.getSiblings(parents).indexOf(object) - (found?.startIndex ?? 0);
+    const item = found?.listCount === 1 ? { ...found.item, offset, count: found.count } : null;
+    return { calls, item };
+  }
+
+  /** Loads information about the calls that objects and their animations came from. */
+  async loadInfos(...objects: SlideObject[]): Promise<void> {
+    const session = this.editor.session;
+    const slide = this.editor.slide;
+    if (session === null || slide === null) {
+      return;
+    }
+    const animated = slide.animations
+      .flat()
+      .flatMap((animation) => ("object" in animation ? [animation.object] : []));
+    const sites = [...objects, ...animated, ...slide.animations.flat()]
+      .flatMap((source) => session.runtime.framesByObject.get(source) ?? [])
+      .map(({ site }) => site)
+      .filter((site) => !this.infos.has(site));
+    if (sites.length > 0) {
+      for (const [site, info] of await api.inspect([...new Set(sites)])) {
+        this.infos.set(site, info);
+      }
+    }
+  }
+
+  /** Loads how an object and its animations get their properties. */
+  async loadTraces(object: SlideObject): Promise<void> {
+    const session = this.editor.session;
+    const slide = this.editor.slide;
+    if (session === null || slide === null) {
+      return;
+    }
+    const animations = slide.animations
+      .flat()
+      .flatMap((animation) =>
+        "object" in animation && animation.object === object
+          ? [{ source: animation, keys: Object.keys({ ...object, ...animation.props }) }]
+          : [],
+      );
+    const sources = [{ source: object, keys: Object.keys(object) }, ...animations].filter(
+      ({ source }) => !this.traces.has(source),
+    );
+    if (sources.length > 0) {
+      const traces = await api.trace(
+        sources.map(({ keys, source }) => ({
+          frames: session.runtime.framesByObject.get(source) ?? [],
+          keys,
+        })),
+      );
+      sources.forEach(({ source }, index) => this.traces.set(source, traces[index]!));
+    }
+  }
+
+  /**
+   * Returns what to change to give an object's property a new value. That's whatever gives it the
+   * value that it has now, unless part of the current build that could change it is selected.
+   */
+  getTarget(object: SlideObject, key: string): PropertyTarget {
+    const holder = getHolder(this.editor.slide!, this.editor.position.buildIndex, object, key);
+    const currentValue = holder.props[key];
+    const animation =
+      object === this.editor.selection.main?.object ? this.editor.build.changedAnimation : null;
+    const isInBuild = (this.editor.build.parts as unknown[]).includes(holder.source);
+    return animation === null || isInBuild
+      ? { holder, currentValue, isNew: false }
+      : {
+          holder: { source: animation, props: animation.props, isAnimation: true },
+          currentValue,
+          isNew: true,
+        };
+  }
+
+  getSource(object: SlideObject, key: string): PropertySource {
+    const { holder, isNew } = this.getTarget(object, key);
+    const trace = this.traces.get(holder.source)?.[key];
+    if (isNew) {
+      return getNewPropertySource(this.editor.session!.runtime, trace);
+    }
+    return getPropertySource(
+      this.editor.session!.runtime,
+      trace,
+      holder,
+      key,
+      this.isEditingSharedCode,
+    );
+  }
+
+  /** Returns the calls to show as where an object or animation comes from. */
+  getLocations(source: object): SiteInfo[] {
+    const frames = this.editor.session?.runtime.framesByObject.get(source) ?? [];
+    return frames.flatMap(({ site }) => this.infos.get(site) ?? []);
+  }
+
+  /** Returns the code to show for an object, which is wherever it's specific to this object. */
+  getLocation(object: SlideObject): SiteInfo | undefined {
+    const { callCounts } = this.editor.session!.runtime;
+    const locations = this.getLocations(object);
+    const ownLocations = locations.filter(({ library }) => library === null);
+    return (
+      ownLocations.find(({ id }) => callCounts.get(id) === 1) ?? ownLocations[0] ?? locations[0]
+    );
+  }
+
+  /** Returns the calls in the presentation's own code that could be for a component. */
+  getComponentLocations(object: SlideObject): SiteInfo[] {
+    const frames = this.editor.session?.runtime.framesByObject.get(object) ?? [];
+    return frames
+      .filter(({ result }) => result !== null)
+      .flatMap(({ site }) => this.infos.get(site) ?? [])
+      .filter(({ library }) => library === null);
+  }
+
+  async loadComponentCalls(locations: SiteInfo[]): Promise<ComponentCall[]> {
+    if (locations.length === 0) {
+      return [];
+    }
+    try {
+      return await api.getComponentCalls(locations.map(({ id }) => id));
+    } catch (error) {
+      // Everything else about the object can still be changed
+      console.warn(error);
+      return [];
+    }
+  }
+
+  /** Returns an object's label, named after the component that it came from if there is one. */
+  getLabel(object: SlideObject): string {
+    const frames = this.editor.session?.runtime.framesByObject.get(object) ?? [];
+    const frame = frames.findLast(({ result, site }) => result !== null && this.infos.has(site));
+    const component = frame && this.infos.get(frame.site)?.callee.split(".").at(-1);
+    // A component's main object is usually a group, so other parts need their own names
+    const part = frame?.result && frame.result !== "group" ? ` ${frame.result}` : "";
+    const name = component && component + part;
+    return getLabel(this.getCurrentObject(object), name);
+  }
+}

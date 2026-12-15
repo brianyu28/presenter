@@ -4,8 +4,8 @@ import path from "path";
 import MagicString from "magic-string";
 
 import { Change, HistoryState } from "../shared/protocol";
-import { applyChange, ImportEditor } from "./codeEdits";
-import { EditorError } from "./EditorError";
+import { applyChanges, ImportEditor } from "./codeEdits";
+import { EditorError, StaleCodeError } from "./EditorError";
 import { Formatter } from "./formatCode";
 import { isSourceFile, SourceFiles } from "./SourceFiles";
 import { SourceModule, SourceModules } from "./SourceModules";
@@ -156,7 +156,7 @@ export class SourceEditor {
         laterEdits.find((edit) => edit.module?.key === change.module)?.module ??
         this.modules.getModule(change.module);
       if (module === null) {
-        throw new EditorError("The code has changed since this was selected. Try again.");
+        throw new StaleCodeError();
       }
       changesByModule.set(module, [...(changesByModule.get(module) ?? []), change]);
     }
@@ -200,10 +200,18 @@ export class SourceEditor {
     return this.getState(edits !== undefined);
   }
 
+  getHistory(): HistoryState {
+    return {
+      canUndo: this.undoStack.length > 0,
+      canRedo: this.redoStack.length > 0,
+      didChange: false,
+    };
+  }
+
   private getState(didChange: boolean): HistoryState {
     // Anything besides typing ends a step of typing
     this.typedFile = null;
-    return { canUndo: this.undoStack.length > 0, canRedo: this.redoStack.length > 0, didChange };
+    return { ...this.getHistory(), didChange };
   }
 
   private getEditedCode(module: SourceModule, changes: Change[]): string {
@@ -213,13 +221,7 @@ export class SourceEditor {
 
     const output = new MagicString(module.code);
     const imports = new ImportEditor(module);
-    for (const change of changes) {
-      if (change.type === "import") {
-        imports.add("presenter", change.name);
-      } else {
-        applyChange(output, module, change);
-      }
-    }
+    applyChanges(output, imports, module, changes);
     imports.apply(output);
     return output.toString();
   }

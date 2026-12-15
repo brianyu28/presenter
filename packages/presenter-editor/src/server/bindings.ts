@@ -82,15 +82,67 @@ export function getOwnerName(module: SourceModule, { end, start }: Located): str
   return statement === undefined ? null : (getDeclaredNames(statement)[0] ?? null);
 }
 
-/** Returns the names of the values that a statement declares. */
+/** Returns the names of the values that a statement declares, including destructured ones. */
 export function getDeclaredNames(statement: Statement): string[] {
+  if (statement.type === "ImportDeclaration") {
+    return statement.specifiers.map(({ local }) => local.name);
+  }
   const declaration = getDeclaration(statement);
   if (declaration?.type === "FunctionDeclaration" || declaration?.type === "ClassDeclaration") {
     return declaration.id ? [declaration.id.name] : [];
   }
   return declaration?.type === "VariableDeclaration"
-    ? declaration.declarations.flatMap(({ id }) => (id.type === "Identifier" ? [id.name] : []))
+    ? declaration.declarations.flatMap(({ id }) => getPatternNames(id))
     : [];
+}
+
+/** Returns the names that a pattern like `{ x, y: [a, b] }` declares. */
+function getPatternNames(pattern: Node): string[] {
+  switch (pattern.type) {
+    case "Identifier":
+      return [pattern.name];
+    case "AssignmentPattern":
+      return getPatternNames(pattern.left);
+    case "RestElement":
+      return getPatternNames(pattern.argument);
+    case "ArrayPattern":
+      return pattern.elements.flatMap((element) => (element ? getPatternNames(element) : []));
+    case "ObjectPattern":
+      return pattern.properties.flatMap((property) =>
+        getPatternNames(property.type === "RestElement" ? property : property.value),
+      );
+    default:
+      return [];
+  }
+}
+
+/**
+ * Returns the innermost scope that declares a name, as seen from somewhere in a module, like the
+ * function that has it as a parameter. Returns null if nothing in the module declares it.
+ */
+export function findScope(module: SourceModule, from: Located, name: string): Node | null {
+  return getAncestors(module, from).findLast((scope) => declaresInScope(scope, name)) ?? null;
+}
+
+/** Whether a block, function, or loop declares a name of its own. */
+export function declaresInScope(scope: Node, name: string): boolean {
+  if (isFunction(scope)) {
+    return scope.params.some((param) => getPatternNames(param).includes(name));
+  }
+  switch (scope.type) {
+    case "Program":
+    case "BlockStatement":
+      return scope.body.some((statement) => getDeclaredNames(statement).includes(name));
+    case "ForStatement":
+      return scope.init?.type === "VariableDeclaration" && declares(scope.init, name);
+    case "ForOfStatement":
+    case "ForInStatement":
+      return scope.left.type === "VariableDeclaration" && declares(scope.left, name);
+    case "CatchClause":
+      return scope.param ? getPatternNames(scope.param).includes(name) : false;
+    default:
+      return false;
+  }
 }
 
 /** Returns the nodes that contain a node, starting with the whole program. */

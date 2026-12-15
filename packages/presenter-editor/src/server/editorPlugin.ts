@@ -11,7 +11,7 @@ import { AnimationEditor } from "./AnimationEditor";
 import { ComponentCatalog } from "./ComponentCatalog";
 import { ConversationStore } from "./ConversationStore";
 import { DeckTools } from "./DeckTools";
-import { EditorError } from "./EditorError";
+import { EditorError, StaleCodeError } from "./EditorError";
 import { parseSource } from "./ast";
 import { inspectSite } from "./inspectSite";
 import { SettingsStore } from "./SettingsStore";
@@ -58,6 +58,7 @@ export function editorPlugin(root: string): Plugin {
     replaceEdit: ({ changes }) => editor.replaceEdit(changes),
     undo: () => editor.undo(),
     redo: () => editor.redo(),
+    getHistory: () => editor.getHistory(),
 
     getComponents: () =>
       catalog.getComponents().map(({ description, id, kind, library, name }) => ({
@@ -71,12 +72,12 @@ export function editorPlugin(root: string): Plugin {
     setOption: (request) => slideEditor.setOption(request),
     addObject: (request) => slideEditor.addObject(request),
     addImage: (request) => slideEditor.addImage(request),
-    duplicateObject: (request) => slideEditor.duplicateObject(request),
-    copyObject: (request) => slideEditor.copyObject(request),
-    pasteObject: (request) => slideEditor.pasteObject(request),
+    duplicateObjects: (request) => slideEditor.duplicateObjects(request),
+    copyObjects: (request) => slideEditor.copyObjects(request),
+    pasteObjects: (request) => slideEditor.pasteObjects(request),
     addSlide: (request) => slideEditor.addSlide(request),
     duplicateSlide: (request) => slideEditor.duplicateSlide(request),
-    removeItem: (request) => slideEditor.removeItem(request),
+    removeItems: (request) => slideEditor.removeItems(request),
     moveItem: (request) => slideEditor.moveItem(request),
     groupItems: (request) => slideEditor.groupItems(request),
     ungroupItem: (request) => slideEditor.ungroupItem(request),
@@ -256,7 +257,8 @@ async function handleApiRequest(
       console.error(error);
     }
     const message = error instanceof Error ? error.message : String(error);
-    send(response, 400, "application/json", JSON.stringify({ error: message }));
+    const isStale = error instanceof StaleCodeError;
+    send(response, 400, "application/json", JSON.stringify({ error: message, isStale }));
   }
 }
 

@@ -1200,6 +1200,12 @@ main.zoomed + .zoom-controls {
   cursor: move;
 }
 
+/* While Option is held down, dragging makes a copy */
+.overlay.copying,
+.overlay.copying .outline {
+  cursor: copy;
+}
+
 .outline.extra {
   outline-style: solid;
   outline-width: 1.5px;
@@ -1636,6 +1642,53 @@ li button .icon {
   font-style: italic;
 }
 
+.layers li {
+  /* Lines up what's in a group, past the group's own arrow */
+  --indent: calc(var(--depth) * 14px);
+}
+
+.layer-row {
+  display: flex;
+  padding-left: calc(var(--indent) + 18px);
+  position: relative;
+}
+
+.layer-toggle {
+  background: none;
+  border: 0;
+  color: var(--muted);
+  display: grid;
+  height: 100%;
+  left: var(--indent);
+  padding: 0;
+  place-items: center;
+  position: absolute;
+  width: 18px;
+}
+
+.layer-toggle[aria-expanded="true"] {
+  transform: rotate(90deg);
+}
+
+.layer {
+  border-block: 2px solid transparent;
+  border-radius: 5px;
+  flex: 1;
+  min-width: 0;
+}
+
+.layer[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+}
+
+.layer.drop-before {
+  border-top-color: var(--accent);
+}
+
+.layer.drop-after {
+  border-bottom-color: var(--accent);
+}
+
 dl {
   align-items: center;
   display: grid;
@@ -1820,24 +1873,84 @@ summary:hover {
 }
 
 .text-editor {
-  background: color-mix(in srgb, white 85%, transparent);
-  border: 0;
-  border-radius: 2px;
-  box-shadow: 0 0 0 2px var(--accent);
-  color-scheme: light;
-  field-sizing: content;
-  margin: 0;
-  max-width: 100%;
-  overflow: hidden;
-  padding: 0 2px;
   position: absolute;
-  resize: none;
-  white-space: pre;
   z-index: 2;
 }
 
-.text-editor:focus {
+/* The text has an outline of its own */
+.overlay:has(.text-editor) :is(.outline, .handle) {
+  display: none;
+}
+
+.text-field {
+  border-radius: 2px;
   box-shadow: 0 0 0 2px var(--accent);
+  cursor: text;
+  min-width: 2px;
+  outline: none;
+  overflow-wrap: break-word;
+  white-space: pre;
+}
+
+/* Paragraphs can have a bullet or a number, which isn't part of their text */
+.text-field [data-marker] {
+  position: relative;
+}
+
+.text-field [data-marker]::before {
+  content: attr(data-marker);
+  left: var(--marker-indent);
+  position: absolute;
+}
+
+/* What's selected, while something in the toolbar has the focus */
+::highlight(selected-text) {
+  background-color: color-mix(in srgb, var(--accent) 35%, transparent);
+}
+
+.text-toolbar {
+  align-items: center;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  bottom: calc(100% + 8px);
+  box-shadow: 0 4px 16px rgb(0 0 0 / 18%);
+  display: flex;
+  gap: 2px;
+  left: 50%;
+  padding: 4px;
+  position: absolute;
+  translate: -50%;
+}
+
+.toolbar-below .text-toolbar {
+  bottom: auto;
+  top: calc(100% + 8px);
+}
+
+.text-toolbar > button {
+  background: none;
+  border-color: transparent;
+  height: 28px;
+  padding: 0;
+  width: 28px;
+}
+
+.text-toolbar > button[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+}
+
+.text-toolbar :is(sub, sup) {
+  font-size: 8px;
+  line-height: 0;
+}
+
+.text-toolbar .color-button {
+  width: 108px;
+}
+
+.text-toolbar > input {
+  width: 64px;
 }
 
 .easing-field {

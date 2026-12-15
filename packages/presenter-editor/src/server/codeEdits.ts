@@ -2,7 +2,7 @@ import type { ImportDeclaration, ImportSpecifier } from "@babel/types";
 import type MagicString from "magic-string";
 
 import { AddTarget, Change, Range } from "../shared/protocol";
-import { Located, walk } from "./ast";
+import { getVariables, Located, renameInExpression, walk } from "./ast";
 import { getName } from "./bindings";
 import { EditorError } from "./EditorError";
 import { SourceModule } from "./SourceModules";
@@ -17,6 +17,11 @@ export class ImportEditor {
       (statement): statement is Located<ImportDeclaration> =>
         statement.type === "ImportDeclaration" && statement.importKind !== "type",
     );
+  }
+
+  /** The names of what's newly imported, which new code can't use for anything else */
+  get addedNames(): string[] {
+    return [...this.newNames.values()].flat().map(({ localName }) => localName);
   }
 
   /** Returns what to call something from another file or package, importing it if it isn't yet. */
@@ -43,6 +48,15 @@ export class ImportEditor {
     const localName = getUnusedName(this.module, baseName);
     names.push({ name, localName });
     return localName;
+  }
+
+  /**
+   * Imports names from Presenter.js that new code uses, and returns the code with whatever they're
+   * called in this file, which is something else if the file uses those names already.
+   */
+  addCode(names: readonly string[], code: string): string {
+    const localNames = new Map(names.map((name) => [name, this.add("presenter", name)]));
+    return renameInExpression(code, localNames);
   }
 
   apply(output: MagicString): void {
@@ -79,9 +93,20 @@ export class ImportEditor {
   }
 }
 
-/** Returns a name that nothing in a file uses yet, by adding a number to the end if it's needed. */
-export function getUnusedName(module: SourceModule, name: string): string {
-  const usedNames = getNames(module);
+/**
+ * Returns a name that nothing in a file uses yet, by adding a number to the end if it's needed.
+ * Other names can also be taken, by code that's about to be added.
+ */
+export function getUnusedName(
+  module: SourceModule,
+  name: string,
+  takenNames: Iterable<string> = [],
+): string {
+  // Properties can have the same name as a variable, like `Theme.Color`
+  const usedNames = new Set(getVariables(module.ast.program).map((variable) => variable.name));
+  for (const takenName of takenNames) {
+    usedNames.add(takenName);
+  }
   for (let number = 1; ; number++) {
     const candidate = number === 1 ? name : `${name.replace(/\d+$/, "")}${number}`;
     if (!usedNames.has(candidate) && !RESERVED_NAMES.has(candidate)) {
@@ -98,16 +123,6 @@ const RESERVED_NAMES = new Set(
   ).split(" "),
 );
 
-function getNames(module: SourceModule): Set<string> {
-  const names = new Set<string>();
-  walk(module.ast.program, (node) => {
-    if (node.type === "Identifier") {
-      names.add(node.name);
-    }
-  });
-  return names;
-}
-
 /** Returns words as a name like `QuarterlyResults`. */
 export function getPascalCase(text: string): string {
   const name = text
@@ -120,23 +135,42 @@ export function getPascalCase(text: string): string {
   return /^\d/.test(name) ? `_${name}` : name;
 }
 
-/** Makes a change to a file, other than adding imports to it. */
-export function applyChange(
+/** Makes changes to a file, all of which have to be for that file. */
+export function applyChanges(
   output: MagicString,
+  imports: ImportEditor,
   module: SourceModule,
-  change: Exclude<Change, { type: "import" }>,
+  changes: Change[],
 ): void {
-  switch (change.type) {
-    case "replace":
-      output.update(change.start, change.end, change.text);
-      break;
-    case "add-properties":
-      addProperties(output, module, change);
-      break;
-    case "remove-property":
-      removeProperty(output, module, change);
-      break;
+  const importedNames = changes.flatMap((change) => (change.type === "import" ? change.name : []));
+  const getCode = (text: string) => imports.addCode(importedNames, text);
+  for (const change of changes) {
+    switch (change.type) {
+      case "import":
+        imports.add("presenter", change.name);
+        break;
+      case "replace":
+        output.update(
+          change.start,
+          change.end,
+          getCode(change.text).replaceAll("\n", `\n${getIndentation(module.code, change.start)}`),
+        );
+        break;
+      case "add-properties": {
+        const properties = change.properties.map(({ key, text }) => ({ key, text: getCode(text) }));
+        addProperties(output, module, { ...change, properties });
+        break;
+      }
+      case "remove-property":
+        removeProperty(output, module, change);
+        break;
+    }
   }
+}
+
+/** Returns the spaces before the first thing on the line that a place in some code is on. */
+function getIndentation(code: string, position: number): string {
+  return /^[^\S\n]*/.exec(code.slice(code.lastIndexOf("\n", position - 1) + 1))![0];
 }
 
 function removeProperty(output: MagicString, module: SourceModule, { end, start }: Range): void {
@@ -211,6 +245,47 @@ export function getStartWithComments(code: string, item: Located): number {
   return item.start - (comments?.[1]!.length ?? 0);
 }
 
+/** A comment at the end of an item's line, like `circle, // Orbits the box`, which is about it. */
+interface TrailingComment {
+  /** Where the comment is */
+  readonly start: number;
+  readonly end: number;
+  readonly text: string;
+  /** Where the comma after the item ends, or the item itself if there isn't one */
+  readonly itemEnd: number;
+}
+
+const COMMA = /^(?:\s|\/\*(?:[^*]|\*(?!\/))*\*\/)*,/;
+const LINE_COMMENT = /^[^\S\n]*(\/\/[^\n]*|\/\*(?:[^*\n]|\*(?!\/))*\*\/)[^\S\n]*(?=\n|$)/;
+
+/** Returns the comment after an item, if the item is the last thing on its line besides that. */
+export function getTrailingComment(code: string, item: Located): TrailingComment | null {
+  const comma = COMMA.exec(code.slice(item.end));
+  const itemEnd = item.end + (comma?.[0].length ?? 0);
+  const comment = LINE_COMMENT.exec(code.slice(itemEnd));
+  if (comment === null) {
+    return null;
+  }
+  const start = itemEnd + comment[0].indexOf(comment[1]!);
+  return { start, end: start + comment[1]!.length, text: comment[1]!, itemEnd };
+}
+
+/** Returns items' code for another list, with the comments that go with them. */
+export function getItemsCode(code: string, items: Located[]): string {
+  const texts = items.map((item) => {
+    const trailing = getTrailingComment(code, item);
+    return {
+      text: code.slice(getStartWithComments(code, item), item.end),
+      comment: trailing?.text ?? null,
+    };
+  });
+  if (texts.every(({ comment, text }) => comment === null && !/\/[/*]/.test(text))) {
+    return texts.map(({ text }) => text).join(", ");
+  }
+  // Comments need lines of their own
+  return `\n${texts.map(({ comment, text }) => `${text},${comment === null ? "" : ` ${comment}`}`).join("\n")}\n`;
+}
+
 /** Adds items after one that's in a list, using a new line for each if the list does. */
 export function insertAfterItem(
   output: MagicString,
@@ -218,11 +293,23 @@ export function insertAfterItem(
   item: Located,
   newItems: string[],
 ): void {
-  // Adding straight after the item keeps any comma after it
   const lineStart = code.lastIndexOf("\n", item.start) + 1;
   const indent = code.slice(lineStart, item.start);
-  const separator = /^\s*$/.test(indent) ? `,\n${indent}` : ", ";
-  output.appendLeft(item.end, newItems.map((newItem) => separator + newItem).join(""));
+  const isOwnLine = /^\s*$/.test(indent);
+  const trailing = isOwnLine ? getTrailingComment(code, item) : null;
+  if (trailing === null) {
+    // Adding straight after the item keeps any comma after it
+    const separator = isOwnLine ? `,\n${indent}` : ", ";
+    output.appendLeft(item.end, newItems.map((newItem) => separator + newItem).join(""));
+    return;
+  }
+  // The comment is about the item, so the new ones go after it
+  const hasComma = trailing.itemEnd > item.end;
+  if (!hasComma) {
+    output.appendLeft(item.end, ",");
+  }
+  const lines = newItems.map((newItem) => `\n${indent}${newItem}`).join(",");
+  output.appendLeft(trailing.end, hasComma ? `${lines},` : lines);
 }
 
 /** Adds an item before one that's in a list, on its own line if the other one is. */
@@ -264,18 +351,44 @@ export function removeFromList(
   const remainingItems = items.filter((item) => !removedItems.includes(item));
   for (const item of removedItems) {
     const start = getStartWithComments(code, item);
-    const comma = /^\s*,/.exec(code.slice(item.end));
+    const trailing = getTrailingComment(code, item);
+    const comma = COMMA.exec(code.slice(item.end));
     if (comma !== null) {
-      removeWithLine(output, code, start, item.end + comma[0].length);
+      removeWithLine(output, code, start, trailing?.end ?? item.end + comma[0].length);
+      continue;
+    }
+    // There isn't a comma after the last item, so the one before it needs to go instead
+    const previousItem = remainingItems.findLast(({ end }) => end <= item.start);
+    const previousComma = previousItem && COMMA.exec(code.slice(previousItem.end));
+    if (previousItem === undefined || previousComma === null || previousComma === undefined) {
+      removeWithLine(output, code, start, trailing?.end ?? item.end);
+    } else if (code.slice(previousItem.end, start).includes("\n")) {
+      // The item has its own lines, so only the comma before them goes with it
+      const commaEnd = previousItem.end + previousComma[0].length;
+      output.remove(commaEnd - 1, commaEnd);
+      removeWithLine(output, code, start, trailing?.end ?? item.end);
     } else {
-      // There isn't a comma after the last item, so the one before it needs to go instead
-      const previousItem = remainingItems.findLast(({ end }) => end <= item.start);
-      removeWithLine(output, code, previousItem?.end ?? item.start, item.end);
+      removeWithLine(output, code, previousItem.end, trailing?.end ?? item.end);
     }
   }
 }
 
 /** Removes code, along with the rest of its lines if there's nothing else on them. */
+/**
+ * Removes a statement, with the comments that are about it: the lines of comments right above it,
+ * and a comment at the end of its line.
+ */
+export function removeStatement(output: MagicString, code: string, statement: Located): void {
+  const above = /(?:^|\n)((?:[^\S\n]*\/\/[^\n]*\n)+)[^\S\n]*$/.exec(code.slice(0, statement.start));
+  const start =
+    statement.start -
+    (above === null
+      ? 0
+      : above[1]!.length + /[^\S\n]*$/.exec(code.slice(0, statement.start))![0].length);
+  const trailing = /^[^\S\n]*\/\/[^\n]*/.exec(code.slice(statement.end));
+  removeWithLine(output, code, start, statement.end + (trailing?.[0].length ?? 0));
+}
+
 export function removeWithLine(
   output: MagicString,
   code: string,

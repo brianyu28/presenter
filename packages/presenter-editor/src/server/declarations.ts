@@ -1,8 +1,8 @@
 import type { VariableDeclaration } from "@babel/types";
 
-import { Located, Node, withoutTypes } from "./ast";
-import { getAncestors } from "./bindings";
-import { SourceModule } from "./SourceModules";
+import { Located, Node, walk, withoutTypes } from "./ast";
+import { findScope } from "./bindings";
+import { getCalleeName, SourceModule } from "./SourceModules";
 
 /** Returns the variable that an item in a list is, or that it's part of. */
 export function getRootIdentifier(
@@ -25,11 +25,9 @@ export interface Declaration {
 /** Finds the `const` that a variable comes from, if it's in the same file. */
 export function findDeclaration(module: SourceModule, variable: Located): Declaration | null {
   const { name } = variable as unknown as { name: string };
-  const scopes = getAncestors(module, variable).reverse();
-  for (const scope of scopes) {
-    if (scope.type !== "Program" && scope.type !== "BlockStatement") {
-      continue;
-    }
+  // Something else with the same name, like a parameter, could be what the name means here
+  const scope = findScope(module, variable, name);
+  if (scope?.type === "Program" || scope?.type === "BlockStatement") {
     for (const statement of scope.body as Located[]) {
       const declaration = (
         statement.type === "ExportNamedDeclaration" ? statement.declaration : statement
@@ -46,4 +44,28 @@ export function findDeclaration(module: SourceModule, variable: Located): Declar
     }
   }
   return null;
+}
+
+/** Returns the objects in groups that some code makes, like `left` in `Group([left, right])`. */
+export function findGroupChildren(node: Located): Located[] {
+  const children: Located[] = [];
+  walk(node, (child) => {
+    if (child.type === "CallExpression" && getCalleeName(child.callee) === "Group") {
+      const [objects] = child.arguments;
+      if (objects?.type === "ArrayExpression") {
+        for (const element of objects.elements as Located[]) {
+          if (
+            element !== null &&
+            getRootIdentifier(element) !== null &&
+            element.type !== "SpreadElement"
+          ) {
+            children.push(element);
+          }
+        }
+      }
+    }
+    // Functions make their own objects
+    return !child.type.includes("Function");
+  });
+  return children;
 }

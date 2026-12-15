@@ -42,8 +42,22 @@ export type Expression = Range & {
         readonly site: SiteId;
         readonly args: (Range & { readonly numberCode: NumberCode })[];
       }
+    /** Text with parts that have their own styles */
+    | { readonly kind: "text"; readonly lines: TextLineCode[] }
     | { readonly kind: "other" }
   );
+
+/** Source code for a line of a text object's content. */
+export interface TextLineCode {
+  /** The code for a paragraph's options, if it has any */
+  readonly props: string | null;
+  /** The code for the style of each part of the line, or null for those without one */
+  readonly units: ({
+    readonly text: string;
+    /** The code for each property, besides any that come from somewhere else */
+    readonly properties: Record<string, string>;
+  } | null)[];
+}
 
 /** Somewhere that a property could be changed. */
 export interface TraceStep {
@@ -158,6 +172,15 @@ export interface Clip {
   readonly localNames: string[];
   /** What kind of object it is, like `Text` */
   readonly label: string;
+  /** Constants from its file that it uses, which are added along with it if they're needed */
+  readonly definitions: ClipDefinition[];
+}
+
+export interface ClipDefinition {
+  readonly name: string;
+  readonly clip: Clip;
+  /** Whether it's an object in a group, which the copy needs its own copy of */
+  readonly isObject: boolean;
 }
 
 /** A function that creates an object or a slide, like `CodeBlock` or `TitleSlide`. */
@@ -532,11 +555,17 @@ export interface Api {
     data: string | null;
     placement: Placement;
   }): Result<HistoryState>;
-  duplicateObject(request: { item: ListItem }): Result<HistoryState>;
-  /** Returns code for an object that can be pasted on other slides. */
-  copyObject(request: { item: ListItem }): Result<Clip>;
-  /** Adds an object that was copied to the slide that a call creates. */
-  pasteObject(request: { slide: SiteId; clip: Clip }): Result<HistoryState>;
+  /**
+   * Adds copies of objects in front of them. Each can come with changes to its code to make to the
+   * copy instead, which are left out if the code isn't part of what's copied.
+   */
+  duplicateObjects(request: {
+    objects: { item: ListItem; changes: Change[] }[];
+  }): Result<HistoryState>;
+  /** Returns code for objects that can be pasted on other slides. */
+  copyObjects(request: { items: ListItem[] }): Result<Clip[]>;
+  /** Adds objects that were copied to the slide that a call creates. */
+  pasteObjects(request: { slide: SiteId; clips: Clip[] }): Result<HistoryState>;
 
   /** Adds a slide after another one, which is empty unless there's a component to create it. */
   addSlide(request: {
@@ -546,7 +575,7 @@ export interface Api {
   }): Result<HistoryState>;
   duplicateSlide(request: { item: ListItem }): Result<HistoryState>;
 
-  removeItem(request: { item: ListItem }): Result<HistoryState>;
+  removeItems(request: { items: ListItem[] }): Result<HistoryState>;
   moveItem(request: { item: ListItem; index: number }): Result<HistoryState>;
   /** Puts objects that are in the same list into a group */
   groupItems(request: { items: ListItem[] }): Result<HistoryState>;
@@ -616,4 +645,6 @@ export interface Api {
 
   undo(request: Record<string, never>): HistoryState;
   redo(request: Record<string, never>): HistoryState;
+  /** Says whether there's anything to undo, for a page that has just opened */
+  getHistory(request: Record<string, never>): HistoryState;
 }

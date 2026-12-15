@@ -30,18 +30,19 @@ node packages/presenter-editor/dist/cli.mjs path/to/presentation
 
 In the editor:
 
-- Click an object to select it, and drag it to move it. Hold Shift to move in a straight line. Objects snap to the slide's edges and center and to each other, unless you hold ⌘, and show how far they are from what's next to them.
+- Click an object to select it, and drag it to move it. Hold Shift to move in a straight line, or Option to drag a copy. Objects snap to the slide's edges and center and to each other, unless you hold ⌘, and show how far they are from what's next to them.
 - Shift-click to select more objects next to each other, and drag them together or line them up from the sidebar. Press ⌘A to select everything on the slide.
 - Drag the handles around an object to resize it. Hold Shift to keep a rectangle's proportions, or to ignore an image's.
-- Double-click to select an object inside a group, and press Escape to go back out. Double-click text to edit it.
+- Double-click to select an object inside a group, and press Escape to go back out. Double-click text to edit it on the slide, where you can make parts of it bold, italic, a different color or size, or a superscript or subscript. Text that's styled that way is written with `TextUnit`, and keeps any code it already had, like `Theme.Color.RED`.
 - Use the arrow keys to move the selected object, or hold Shift to move it further. If nothing is selected, they move between builds.
 - Click on any code in the sidebar to open it in your code editor. Set `LAUNCH_EDITOR` to choose which one.
 - Drag the label of a number in the sidebar sideways to change it. Hold Shift to change it faster, or Option to change it slower.
-- Press ⌘C, ⌘X, and ⌘V to copy, cut, and paste objects, including onto other slides. Pasting adds any imports that the object needs, as long as it doesn't use constants from its own file.
+- Press ⌘C, ⌘X, and ⌘V to copy, cut, and paste objects, including onto other slides. Pasting adds any imports that the object needs, and the objects in a group get their own copies. An object that uses constants from its own file can only be pasted in that file.
 - Press ⌘G to put the selected objects in a group, and ⇧⌘G to put a group's objects back in its place. Ungrouping removes the group's own options and animations, after asking, so what was in it may move.
 - Press ⌘= and ⌘- to zoom, or ⌘0 to fit the slide.
 - Use the View menu, or press [ and ], to hide the slides and the sidebar. Press ? to see every shortcut.
-- Use ⌘Z and ⇧⌘Z to undo and redo. Anything else that has changed a file since is left alone.
+- Use ⌘Z and ⇧⌘Z to undo and redo, which goes to the slide that changed. Anything else that has changed a file since is left alone. Edits can still be undone after the page is refreshed.
+- Anything you do while an edit is being saved waits for it, and then applies to the presentation as it is after that edit.
 - Choose "Present" to open the presentation in a new tab, or in a window of its own in Presenter Browser, starting from the current slide.
 - Click the presentation's name to change its title and background color.
 - Right-click an object or a slide in the list for what you can do to it.
@@ -60,6 +61,7 @@ Edits are made straight away, and change as little else as possible:
 - Press ⌘D to duplicate and Delete to remove the selected object, or the current slide if nothing is selected. Delete only removes a slide if you clicked on it in the list.
 - Select a component to see its options. Options that aren't set show their default values. A list, like a chart's data, is a table, as long as its items are numbers, text, or records of them.
 - Change the name of the variable that an object is kept in from the top of the sidebar. Every use of it in the file changes too.
+- The Layers list at the bottom of the sidebar shows everything on the slide, frontmost first. Drag objects in it to change their order, including inside groups, and Shift-click to select several.
 
 Components are found from their types, so nothing needs to be registered. Any function that a library exports is included if it returns an object, a slide, or something with a `group`. The library has to depend on Presenter.js. If a library has its own version of something in the toolbar, like `Text`, the toolbar uses it.
 
@@ -165,7 +167,11 @@ Anything that comes from a library outside of your presentation, like a title sl
 - `ComponentCatalog` uses the presentation's own version of TypeScript to find components and their options. `SlideEditor` and `AnimationEditor` write the code for adding, removing, and reordering, which is formatted with the presentation's version of Prettier if the file was already formatted.
 - `AgentRunner` runs coding agents, and compares files from before and after so that their changes can be undone. An agent that people install only has to say how to run its command and what the JSON that it prints means, as in `claudeCode`. An agent that the editor runs itself, like `openAi`, sends requests to its API with a key and uses the tools in `fileTools`. `KeyStore` keeps API keys in the system's keyring, and `SkillStore` downloads the guide to Presenter.js for agents.
 - `ConversationStore` saves conversations with agents, `DeckTools` finds a presentation's images and theme and runs exports, and `clipboard` rewrites the imports of copied objects.
-- `src/client` is the editor's page, which shows the presentation in a frame. `hitTesting` finds objects by drawing each one on its own, and `planEdit` works out which of the places that a property could be changed to use.
+- `src/client` is the editor's page, which shows the presentation in a frame. `editor.ts` creates each part of it, and the parts reach each other through the `Editor`:
+  - `session`: the presentation that's loaded (`PresentationFrame`), what's showing and selected, and the code that it comes from. `EditQueue` runs anything that changes the code one at a time, since each change reloads the presentation.
+  - `canvas`: what's on top of the slide, like the selection, dragging, and snapping. `hitTesting` finds objects by drawing each one on its own.
+  - `edits`: changes to objects and slides. `planEdit` works out which of the places that a property could be changed to use, and `valueCode` writes the code for a value.
+  - `animation`, `text`, `panel`, `interface`, and `agent`: the timeline, editing text on the slide, the sidebar, everything else around the slide, and asking for changes.
 
 `src/server/sourceRewriting.test.ts` tests the code that rewrites files, and runs with the rest of the tests in the repository.
 

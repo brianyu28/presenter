@@ -1,5 +1,6 @@
-import { parse } from "@babel/parser";
+import { parse, parseExpression } from "@babel/parser";
 import type { File, Node } from "@babel/types";
+import MagicString from "magic-string";
 
 export type { Node };
 
@@ -40,6 +41,50 @@ export function walk(node: Node, visit: (node: Node, parent: Node | null) => boo
     }
   }
   walkNode(node, null);
+}
+
+export type Variable = Located<Extract<Node, { type: "Identifier" }>>;
+
+/** Returns where code names variables, not including the names of properties. */
+export function getVariables(root: Node): Variable[] {
+  const variables: Variable[] = [];
+  walk(root, (node, parent) => {
+    const isKey =
+      (parent?.type === "MemberExpression" && parent.property === node && !parent.computed) ||
+      (parent?.type === "ObjectProperty" &&
+        parent.key === node &&
+        !parent.computed &&
+        !parent.shorthand) ||
+      // Like `logo2` in `export { logo as logo2 }`, which is what another file calls it
+      (parent?.type === "ExportSpecifier" &&
+        parent.exported === node &&
+        (parent.local as Located).start !== (node as Located).start) ||
+      (parent?.type === "ImportSpecifier" &&
+        parent.imported === node &&
+        (parent.local as Located).start !== (node as Located).start);
+    if (node.type === "Identifier" && !isKey) {
+      variables.push(node as Variable);
+    }
+  });
+  return variables;
+}
+
+/** Returns code for an expression with different names for some of the variables in it. */
+export function renameInExpression(code: string, names: ReadonlyMap<string, string>): string {
+  if (![...names].some(([name, newName]) => name !== newName && code.includes(name))) {
+    return code;
+  }
+  const expression = parseExpression(code, { plugins: ["typescript"] });
+  const output = new MagicString(code);
+  // A property like `{ color }` has its key and its value in the same place
+  const variables = new Map(getVariables(expression).map((variable) => [variable.start, variable]));
+  for (const { end, name, start } of variables.values()) {
+    const newName = names.get(name);
+    if (newName !== undefined && newName !== name) {
+      output.update(start, end, newName);
+    }
+  }
+  return output.toString();
 }
 
 /** Returns the expression within any type assertions, like `as const`. */

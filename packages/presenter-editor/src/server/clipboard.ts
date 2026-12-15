@@ -2,10 +2,10 @@ import path from "path";
 
 import type { ImportDeclaration } from "@babel/types";
 
-import { Clip, ClipImport, ClipName } from "../shared/protocol";
+import { Clip, ClipDefinition, ClipImport, ClipName } from "../shared/protocol";
 import { Located, Node, walk, withoutTypes } from "./ast";
 import { getAncestors, getDeclaredNames, getName } from "./bindings";
-import { findDeclaration, getRootIdentifier } from "./declarations";
+import { findDeclaration, findGroupChildren, getRootIdentifier } from "./declarations";
 import { EditorError } from "./EditorError";
 import { getCalleeName, SourceModule } from "./SourceModules";
 
@@ -13,7 +13,11 @@ import { getCalleeName, SourceModule } from "./SourceModules";
  * Returns code for an item in a list of objects that works on its own, along with what it needs
  * to import and the names from its file that it uses.
  */
-export function copyItem(module: SourceModule, element: Located): Clip {
+export function copyItem(
+  module: SourceModule,
+  element: Located,
+  copying = new Set<string>(),
+): Clip {
   if (element.type === "SpreadElement") {
     throw new EditorError("This is created along with other objects, so it can't be copied.");
   }
@@ -58,10 +62,37 @@ export function copyItem(module: SourceModule, element: Located): Clip {
       localNames.add(name);
     }
   }
+  // Constants are copied too, in case they're gone by the time that this is pasted, like after cutting
+  const objectNames = new Set(
+    findGroupChildren(node).flatMap((child) => getRootIdentifier(child)?.name ?? []),
+  );
+  const definitions: ClipDefinition[] = [];
+  for (const name of localNames) {
+    const declaration = findDeclaration(module, {
+      type: "Identifier",
+      name,
+      start: module.code.length,
+      end: module.code.length,
+    } as Located);
+    const init = declaration?.declarator.init as Located | undefined;
+    if (
+      init !== undefined &&
+      declaration?.declarator.id.type === "Identifier" &&
+      !copying.has(name)
+    ) {
+      copying.add(name);
+      const clip = copyItem(module, init, copying);
+      definitions.push({ name, clip, isObject: objectNames.has(name) });
+    }
+  }
+  const definedNames = new Set(definitions.map(({ name }) => name));
   const callee = node.type === "CallExpression" ? getCalleeName(node.callee) : null;
   return {
     text,
-    names: names.filter(({ name }) => imports.some(({ local }) => local === name)),
+    definitions,
+    names: names.filter(
+      ({ name }) => imports.some(({ local }) => local === name) || definedNames.has(name),
+    ),
     imports,
     file: module.file,
     localNames: [...localNames],
@@ -77,14 +108,51 @@ export function pasteItem(
   module: SourceModule,
   clip: Clip,
   addImport: (source: string, name: string) => string,
+  {
+    addConstant = (name) => name,
+    position = Infinity,
+  }: {
+    /** Adds a constant that the code needs, and returns its name */
+    addConstant?: (name: string, code: string) => string;
+    /** Where the code goes, which what it uses from the file has to be defined before */
+    position?: number;
+  } = {},
 ): string {
-  const [localName] = clip.localNames;
-  if (localName !== undefined && clip.file !== module.file) {
+  const localNames = new Map<string, string>();
+  const isSameFile = clip.file === module.file;
+  for (const definition of clip.definitions) {
+    const { clip: definitionClip, isObject, name } = definition;
+    const declaration = isSameFile ? findTopLevel(module, name) : null;
+    // A group's copy has copies of what's in it, so that changing them doesn't change the original
+    if (!isObject && declaration !== null) {
+      if (declaration.statement.start > position) {
+        throw new EditorError(
+          `This uses “${name}”, which is defined after this slide in the code, so it can't be pasted here.`,
+        );
+      }
+      continue;
+    }
+    if (!isObject && !isSameFile) {
+      throw new EditorError(
+        `This uses “${name}”, which is defined in ${path.basename(clip.file)}, so it can only be pasted on slides from that file.`,
+      );
+    }
+    const code = pasteItem(module, definitionClip, addImport, { addConstant, position });
+    localNames.set(name, addConstant(name, code));
+  }
+  const missingName = clip.localNames.find(
+    (name) =>
+      !localNames.has(name) &&
+      (!isSameFile || findTopLevel(module, name) === null) &&
+      !clip.definitions.some((definition) => definition.name === name),
+  );
+  if (missingName !== undefined) {
     throw new EditorError(
-      `This uses “${localName}”, which is defined in ${path.basename(clip.file)}, so it can only be pasted on slides from that file.`,
+      isSameFile
+        ? `This uses “${missingName}”, which isn't in the code anymore, so it can't be pasted.`
+        : `This uses “${missingName}”, which is defined in ${path.basename(clip.file)}, so it can only be pasted on slides from that file.`,
     );
   }
-  const localNames = new Map<string, string>();
   for (const { imported, local, source } of clip.imports) {
     const from = path.isAbsolute(source) ? getRelativeSource(module.file, source) : source;
     localNames.set(
@@ -202,6 +270,12 @@ function findImport(module: SourceModule, name: string): ClipImport | null {
     }
   }
   return null;
+}
+
+/** Finds a constant that's defined at the top level of a file. */
+function findTopLevel(module: SourceModule, name: string) {
+  const end = module.code.length;
+  return findDeclaration(module, { type: "Identifier", name, start: end, end } as Located);
 }
 
 function getRelativeSource(file: string, source: string): string {

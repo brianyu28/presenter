@@ -30,10 +30,13 @@ async function request<T extends keyof Api>(
   const response = await post(`api/${method}`, body);
   const result = await response.json();
   if (!response.ok) {
-    throw new Error(result.error);
+    throw result.isStale ? new StaleCodeError(result.error) : new Error(result.error);
   }
   return result;
 }
+
+/** A request was about an older version of the code, so it can work after the next reload. */
+export class StaleCodeError extends Error {}
 
 export const api = {
   edit: (changes: Change[]) => request("edit", { changes, isAmending: false }),
@@ -42,6 +45,7 @@ export const api = {
   replaceEdit: (changes: Change[]) => request("replaceEdit", { changes }),
   undo: () => request("undo", {}),
   redo: () => request("redo", {}),
+  getHistory: () => request("getHistory", {}),
   trace: (requests: TraceRequest[]) => request("trace", { requests }),
   getUsers: (module: ModuleKey, name: string) => request("getUsers", { module, name }),
 
@@ -50,12 +54,12 @@ export const api = {
   setOption: (body: Body<"setOption">) => request("setOption", body),
   addObject: (body: Body<"addObject">) => request("addObject", body),
   addImage: (body: Body<"addImage">) => request("addImage", body),
-  duplicateObject: (item: ListItem) => request("duplicateObject", { item }),
-  copyObject: (item: ListItem) => request("copyObject", { item }),
-  pasteObject: (body: Body<"pasteObject">) => request("pasteObject", body),
+  duplicateObjects: (body: Body<"duplicateObjects">) => request("duplicateObjects", body),
+  copyObjects: (items: ListItem[]) => request("copyObjects", { items }),
+  pasteObjects: (body: Body<"pasteObjects">) => request("pasteObjects", body),
   addSlide: (body: Body<"addSlide">) => request("addSlide", body),
   duplicateSlide: (item: ListItem) => request("duplicateSlide", { item }),
-  removeItem: (item: ListItem) => request("removeItem", { item }),
+  removeItems: (items: ListItem[]) => request("removeItems", { items }),
   moveItem: (item: ListItem, index: number) => request("moveItem", { item, index }),
   groupItems: (body: Body<"groupItems">) => request("groupItems", body),
   ungroupItem: (item: ListItem) => request("ungroupItem", { item }),

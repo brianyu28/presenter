@@ -1,40 +1,44 @@
 import { existsSync, readFileSync } from "fs";
 import path from "path";
 
-import type { ArrayExpression, CallExpression, ObjectProperty } from "@babel/types";
+import type { CallExpression, ObjectProperty } from "@babel/types";
 import MagicString from "magic-string";
 
 import {
   Api,
+  Change,
   Clip,
   ColorValue,
   ComponentCall,
   ComponentOption,
   HistoryState,
-  ListValue,
   ListItem,
+  ListSite,
+  ListValue,
   OptionPath,
   OptionType,
   SiteId,
   StaticValue,
 } from "../shared/protocol";
-import { Located, Node, walk, withoutTypes } from "./ast";
-import { findBinding, getAncestors, getName } from "./bindings";
+import { getVariables, Located, Node, walk, withoutTypes } from "./ast";
+import { findBinding, getDeclaredNames, getName } from "./bindings";
 import {
+  applyChanges,
+  getItemsCode,
   getStartWithComments,
+  getTrailingComment,
   getPascalCase,
   getUnusedName,
-  ImportEditor,
   insertAfterItem,
   insertIntoList,
   addProperties,
   removeFromList,
-  removeWithLine,
+  removeStatement,
 } from "./codeEdits";
 import { copyItem, pasteItem } from "./clipboard";
 import { ComponentCatalog, ComponentSource, Option } from "./ComponentCatalog";
 import { EditorError } from "./EditorError";
-import { findDeclaration, getRootIdentifier } from "./declarations";
+import { findDeclaration, findGroupChildren, getRootIdentifier } from "./declarations";
 import { findReferences, removeAnimations, removeImports, removeUnused } from "./removeUnused";
 import { getListCode, getListValue, isListValue } from "./listOptions";
 import { findRenamableVariable, renameVariable } from "./renaming";
@@ -42,6 +46,7 @@ import {
   addSlideProperty,
   Draft,
   getMostCommon,
+  getStatement,
   getStatementStart,
   getVariableName,
   SlideCode,
@@ -52,6 +57,25 @@ import { getCalleeName, SourceModule, SourceModules } from "./SourceModules";
 import { getStaticValue } from "./traceProperties";
 
 type Request<K extends keyof Api> = Parameters<Api[K]>[0];
+
+/** Some of the items in one list in the code. */
+interface FoundList {
+  readonly list: ListSite;
+  readonly elements: Located[];
+  readonly indices: number[];
+}
+
+interface NewObject {
+  /** The function that makes it, to name its variable after */
+  readonly componentName: string;
+  /** Where the object is in what the function returns, or null if it's the object itself */
+  readonly resultKey: string | null;
+  /** Makes the code, which can add constants that it needs before it */
+  readonly createCode: (
+    draft: Draft,
+    addConstant: (name: string, code: string) => string,
+  ) => string;
+}
 
 const IMAGE_FILE = /\.(avif|gif|jpe?g|png|svg|webp)$/i;
 
@@ -132,13 +156,15 @@ export class SlideEditor {
 
   addObject({ component, placement, slide }: Request<"addObject">): Promise<HistoryState> {
     const source = this.catalog.getComponent(component);
-    return this.insertObject(slide, source.name.split(".").at(-1)!, source.resultKey, (draft) => {
+    const createCode = (draft: Draft) => {
       const callee = this.importComponent(draft, source);
       const args = this.catalog.createArguments(source, { placement, title: null }, (name) =>
         draft.imports.add("presenter", name),
       );
       return `${callee}(${args})`;
-    });
+    };
+    const componentName = source.name.split(".").at(-1)!;
+    return this.insertObjects(slide, [{ componentName, resultKey: source.resultKey, createCode }]);
   }
 
   addImage({ data, name, placement, slide }: Request<"addImage">): Promise<HistoryState> {
@@ -163,45 +189,69 @@ export class SlideEditor {
       .split(path.sep)
       .join("/");
     const { height, width, x, y } = placement;
-    return this.insertObject(
+    const createCode = ({ imports }: Draft) =>
+      `${imports.add("presenter", "Image")}({
+        imagePath: ${JSON.stringify(imagePath)},
+        anchor: ${imports.add("presenter", "Anchor")}.CENTER,
+        x: ${x}, y: ${y}, width: ${width}, height: ${height},
+      })`;
+    return this.insertObjects(
       slide,
-      "Image",
-      null,
-      ({ imports }) =>
-        `${imports.add("presenter", "Image")}({
-          imagePath: ${JSON.stringify(imagePath)},
-          anchor: ${imports.add("presenter", "Anchor")}.CENTER,
-          x: ${x}, y: ${y}, width: ${width}, height: ${height},
-        })`,
+      [{ componentName: "Image", resultKey: null, createCode }],
       isNew && contents !== null ? [{ file, before: null, after: contents }] : [],
     );
   }
 
-  duplicateObject({ item }: Request<"duplicateObject">): Promise<HistoryState> {
-    const { element, elements, module } = this.slideCode.getItem(item);
-    if (element.type === "SpreadElement") {
-      throw new EditorError(
-        "This is created along with other objects, so it can only be duplicated in the code.",
-      );
-    }
+  duplicateObjects({ objects }: Request<"duplicateObjects">): Promise<HistoryState> {
+    const { lists, module } = this.findItems(objects.map(({ item }) => item));
     const draft = this.slideCode.createDraft(module);
-    const itemText = this.duplicateValue(draft, element);
-    const isLast = element === elements.at(-1);
-    insertAfterItem(draft.output, module.code, isLast ? elements.at(-1)! : element, [itemText]);
+    const changes = new Map(objects.map(({ changes, item }) => [getItemKey(item), changes]));
+    // Parts of the same component are copied along with it, once
+    const copiedNames = new Map<string, string>();
+    for (const { elements, indices, list } of lists) {
+      const items = indices.map((index) => elements[index]!);
+      if (items.some(({ type }) => type === "SpreadElement")) {
+        throw new EditorError(
+          "This is created along with other objects, so it can only be duplicated in the code.",
+        );
+      }
+      const copies = indices.map((index) =>
+        this.duplicateValue(
+          draft,
+          elements[index]!,
+          changes.get(getItemKey({ list, index })) ?? [],
+          copiedNames,
+        ),
+      );
+      insertAfterItem(draft.output, module.code, items.at(-1)!, copies);
+    }
     return this.slideCode.apply(draft);
   }
 
-  copyObject({ item }: Request<"copyObject">): Promise<Clip> {
-    const { element, module } = this.slideCode.getItem(item);
-    return Promise.resolve(copyItem(module, element));
+  copyObjects({ items }: Request<"copyObjects">): Clip[] {
+    const { lists, module } = this.findItems(items);
+    return lists.flatMap(({ elements, indices }) =>
+      indices.map((index) => copyItem(module, elements[index]!)),
+    );
   }
 
-  pasteObject({ clip, slide }: Request<"pasteObject">): Promise<HistoryState> {
-    const { module } = this.slideCode.getCall(slide);
-    // Checks that it can be pasted before anything is changed
-    pasteItem(module, clip, (_, name) => name);
-    return this.insertObject(slide, clip.label, null, (draft) =>
-      pasteItem(module, clip, (source, name) => draft.imports.add(source, name)),
+  pasteObjects({ clips, slide }: Request<"pasteObjects">): Promise<HistoryState> {
+    const { call, module } = this.slideCode.getCall(slide);
+    const { statement } = this.slideCode.findList(module, call, "objects");
+    const position = getStatementStart(module, statement);
+    // Checks that they can be pasted before anything is changed
+    clips.forEach((clip) => pasteItem(module, clip, (_, name) => name, { position }));
+    return this.insertObjects(
+      slide,
+      clips.map((clip) => ({
+        componentName: clip.label,
+        resultKey: null,
+        createCode: ({ imports }, addConstant) =>
+          pasteItem(module, clip, (source, name) => imports.add(source, name), {
+            addConstant,
+            position,
+          }),
+      })),
     );
   }
 
@@ -223,8 +273,13 @@ export class SlideEditor {
     }
 
     const { directory, extension, isDefault } = this.getSlideStyle(module);
-    const baseName = `${getPascalCase(title) || "New"}Slide`.replace(/SlideSlide$/, "Slide");
-    const { file, name } = getNewFile(module, directory, baseName, extension);
+    // A slide called “Slide” needs a name that's different from the function
+    const pascalTitle = getPascalCase(title);
+    const baseName =
+      pascalTitle === "Slide"
+        ? "NewSlide"
+        : `${pascalTitle || "New"}Slide`.replace(/SlideSlide$/, "Slide");
+    const { file, name } = getNewFile(module, directory, baseName, extension, ["Slide"]);
     const definition = `Slide({
       title: ${JSON.stringify(title || "New Slide")},
       objects: [],
@@ -251,9 +306,16 @@ export class SlideEditor {
     // A copy of the slide's file can be changed without affecting the original
     const { exportName, module: slideModule } = source;
     const { dir, ext, name: originalName } = path.parse(slideModule.file);
-    const { file, name } = getNewFile(module, dir, originalName, ext);
+    const { file } = getNewFile(module, dir, originalName, ext);
     const output = new MagicString(slideModule.code);
-    const newExportName = exportName === "default" ? "default" : name;
+    const newExportName =
+      exportName === "default"
+        ? "default"
+        : getUnusedName(
+            module,
+            exportName,
+            getUnusedName(slideModule, exportName) === exportName ? [] : [exportName],
+          );
     if (exportName !== "default") {
       walk(slideModule.ast.program, (node) => {
         if (node.type === "Identifier" && node.name === exportName) {
@@ -268,12 +330,17 @@ export class SlideEditor {
 
   // Lists
 
-  async removeItem({ item }: Request<"removeItem">): Promise<HistoryState> {
-    const { element, elements, module } = this.slideCode.getItem(item);
+  /** Removes objects or slides, along with any code that was only for them. */
+  async removeItems({ items }: Request<"removeItems">): Promise<HistoryState> {
+    const { lists, module } = this.findItems(items);
     const draft = this.slideCode.createDraft(module);
-    const slideFile = this.findSlideFile(module, element);
-    removeFromList(draft.output, module.code, elements, [element]);
-    removeUnused(draft.output, module, element, { isObject: true });
+    const removed = lists.flatMap(({ elements, indices }) => {
+      const listItems = indices.map((index) => elements[index]!);
+      removeFromList(draft.output, module.code, elements, listItems);
+      return listItems;
+    });
+    const slideFile = this.findSlideFile(module, removed[0]!);
+    removeUnused(draft.output, module, removed, { areObjects: true });
     const history = await this.slideCode.apply(draft);
     const isUsed = this.modules
       .getAll()
@@ -290,28 +357,53 @@ export class SlideEditor {
         };
   }
 
+  /** Finds the code for several items, by the lists that they're in, from back to front. */
+  private findItems(items: ListItem[]): { module: SourceModule; lists: FoundList[] } {
+    const found = items.map((item) => ({ ...this.slideCode.getItem(item), item }));
+    const [first] = found;
+    if (first === undefined) {
+      throw new EditorError("Nothing is selected.");
+    }
+    if (found.some(({ module }) => module !== first.module)) {
+      throw new EditorError(
+        "These are in different files, so they can only be changed one at a time.",
+      );
+    }
+    const lists = [...new Set(items.map(({ list }) => list))].map((list): FoundList => {
+      const inList = found.filter(({ item }) => item.list === list);
+      const indices = new Set(inList.map(({ item }) => item.index));
+      return {
+        list,
+        elements: inList[0]!.elements,
+        indices: [...indices].sort((a, b) => a - b),
+      };
+    });
+    return { module: first.module, lists };
+  }
+
   /** Puts objects that are next to each other in a group, where the frontmost one was. */
   groupItems({ items }: Request<"groupItems">): Promise<HistoryState> {
-    const [first] = items;
-    if (first === undefined || items.some(({ list }) => list !== first.list)) {
+    const { lists, module } = this.findItems(items);
+    const [{ elements, indices }, otherList] = lists as [FoundList, ...FoundList[]];
+    if (otherList !== undefined) {
       throw new EditorError("Only objects in the same group can be grouped together.");
     }
-    const { elements, module } = this.slideCode.getItem(first);
-    const grouped = [...new Set(items.map(({ index }) => index))]
-      .sort((a, b) => a - b)
-      .map((index) => elements[index]);
-    if (grouped.some((element) => element === undefined)) {
-      throw new EditorError("The code has changed since this was selected. Try again.");
-    }
-    if (grouped.some((element) => element!.type === "SpreadElement")) {
+    const grouped = indices.map((index) => elements[index]!);
+    if (grouped.some(({ type }) => type === "SpreadElement")) {
       throw new EditorError("Objects that are made in a loop can't be grouped yet.");
     }
     const draft = this.slideCode.createDraft(module);
     const group = draft.imports.add("presenter", "Group");
-    const texts = grouped.map((element) => module.code.slice(element!.start, element!.end));
+    const { code } = module;
     const last = grouped.at(-1)!;
-    draft.output.update(last.start, last.end, `${group}([${texts.join(", ")}])`);
-    removeFromList(draft.output, module.code, elements, grouped.slice(0, -1) as Located[]);
+    const lastComment = getTrailingComment(code, last);
+    const hasComma = lastComment !== null && lastComment.itemEnd > last.end;
+    draft.output.update(
+      getStartWithComments(code, last),
+      lastComment?.end ?? last.end,
+      `${group}([${getItemsCode(code, grouped)}])${hasComma ? "," : ""}`,
+    );
+    removeFromList(draft.output, module.code, elements, grouped.slice(0, -1));
     return this.slideCode.apply(draft);
   }
 
@@ -333,10 +425,6 @@ export class SlideEditor {
     return this.slideCode.apply(draft);
   }
 
-  /**
-   * Puts what's in a group in its place, as long as the group doesn't change how they look. The
-   * group's own animations go with it.
-   */
   /** Returns the names of the options that a group sets, which ungrouping removes. */
   getGroupOptions({ item }: Request<"getGroupOptions">): ReturnType<Api["getGroupOptions"]> {
     const { props } = this.findGroup(item);
@@ -380,12 +468,17 @@ export class SlideEditor {
     };
   }
 
-  /** Puts a group's objects in its place, without the options that the group set. */
+  /** Puts a group's objects in its place, without the group's own options and animations. */
   ungroupItem({ item }: Request<"ungroupItem">): Promise<HistoryState> {
     const { call, declaration, element, module, objects, props, variable } = this.findGroup(item);
     const draft = this.slideCode.createDraft(module);
     const removed: Located[] = [];
     if (variable !== null) {
+      if (declaration?.statement.type === "ExportNamedDeclaration") {
+        throw new EditorError(
+          "This group is exported, so other files could be using it. Ungroup it in the code.",
+        );
+      }
       if (declaration === null || declaration.declaration.declarations.length !== 1) {
         throw new EditorError("Only groups made with Group([…]) can be ungrouped here.");
       }
@@ -403,19 +496,25 @@ export class SlideEditor {
       }
     }
     const children = objects.elements as Located[];
-    const texts = children.map((child) => module.code.slice(child.start, child.end));
+    const { code } = module;
+    const texts = children.map((child) => code.slice(getStartWithComments(code, child), child.end));
     if (texts.length === 0) {
       removeFromList(draft.output, module.code, this.slideCode.getItem(item).elements, [element]);
     } else {
-      draft.output.update(element.start, element.end, texts.join(", "));
+      const lineStart = code.lastIndexOf("\n", element.start) + 1;
+      const indent = /^[^\S\n]*/.exec(code.slice(lineStart))![0];
+      const hasComments = texts.some((text) => /\/[/*]/.test(text));
+      // Comments start on a line of their own, so that they stay with the objects that they're for
+      const isOnOwnLine = code.slice(lineStart, element.start).trim() === "";
+      const start = hasComments && !isOnOwnLine ? `\n${indent}` : "";
+      draft.output.update(
+        element.start,
+        element.end,
+        start + texts.join(hasComments ? `,\n${indent}` : ", "),
+      );
     }
     if (declaration !== null) {
-      removeWithLine(
-        draft.output,
-        module.code,
-        declaration.statement.start,
-        declaration.statement.end,
-      );
+      removeStatement(draft.output, module.code, declaration.statement);
     }
     // Only `Group` and the group's animations are gone, since what was in it is still used
     removeImports(draft.output, module, [
@@ -431,12 +530,31 @@ export class SlideEditor {
     const draft = this.slideCode.createDraft(module);
     const newOrder = elements.toSpliced(item.index, 1).toSpliced(index, 0, elements[item.index]!);
     const { code } = module;
+    // Comments at the ends of lines go with their items, if every item has a line of its own
+    const trailing = elements.map((element) => getTrailingComment(code, element));
+    const isOneEach = elements.every((element) =>
+      /^[^\S\n]*(,[^\S\n]*)?(\/\/[^\n]*|\/\*.*?\*\/[^\S\n]*)?(\n|$)/.test(code.slice(element.end)),
+    );
     // Only what's in each place changes, so that commas and blank lines stay where they are
     for (const [position, element] of elements.entries()) {
       const moved = newOrder[position]!;
-      if (moved !== element) {
-        const text = code.slice(getStartWithComments(code, moved), moved.end);
-        draft.output.update(getStartWithComments(code, element), element.end, text);
+      if (moved === element) {
+        continue;
+      }
+      const text = code.slice(getStartWithComments(code, moved), moved.end);
+      draft.output.update(getStartWithComments(code, element), element.end, text);
+      const comment = trailing[position];
+      const movedComment = trailing[elements.indexOf(moved)];
+      if (!isOneEach || comment?.text === movedComment?.text) {
+        continue;
+      }
+      if (comment) {
+        draft.output.remove(comment.start, comment.end);
+      }
+      const commentEnd =
+        comment?.itemEnd ?? /^[^\S\n]*,?/.exec(code.slice(element.end))![0].length + element.end;
+      if (movedComment) {
+        draft.output.appendLeft(commentEnd, ` ${movedComment.text}`);
       }
     }
     return this.slideCode.apply(draft);
@@ -448,51 +566,170 @@ export class SlideEditor {
     return path.relative(this.files.root, file);
   }
 
-  /** Adds an object to the end of a slide's objects, so that it's in front of the others. */
-  private insertObject(
+  /** Adds objects to the end of a slide's objects, so that they're in front of the others. */
+  private insertObjects(
     slide: SiteId,
-    componentName: string,
-    resultKey: string | null,
-    createCode: (draft: Draft) => string,
+    objects: NewObject[],
     otherFiles: FileChange[] = [],
   ): Promise<HistoryState> {
     const { call, module } = this.slideCode.getCall(slide);
     const draft = this.slideCode.createDraft(module);
     const { code } = module;
-    const name = getUnusedName(module, getVariableName(componentName));
-    const item = resultKey === null ? name : `${name}.${resultKey}`;
-
     const { list, statement } = this.slideCode.findList(module, call, "objects");
-    const definition = `const ${name} = ${createCode(draft)};`;
     const position = getStatementStart(module, statement);
     const indent = /[^\S\n]*$/.exec(code.slice(0, position))![0];
-    draft.output.appendLeft(position, `${definition}\n\n${indent}`);
+
+    const names: string[] = [];
+    const addConstant = (baseName: string, value: string) => {
+      const name = getUnusedName(module, baseName, [...names, ...draft.imports.addedNames]);
+      names.push(name);
+      draft.output.appendLeft(position, `const ${name} = ${value};\n\n${indent}`);
+      return name;
+    };
+    const items = objects.map(({ componentName, createCode, resultKey }) => {
+      const name = addConstant(getVariableName(componentName), createCode(draft, addConstant));
+      return resultKey === null ? name : `${name}.${resultKey}`;
+    });
     if (list !== null) {
-      insertIntoList(draft.output, code, list.elements as Located[], [item], list.start + 1);
+      insertIntoList(draft.output, code, list.elements as Located[], items, list.start + 1);
     } else {
-      addSlideProperty(draft, call, `objects: [${item}]`);
+      addSlideProperty(draft, call, `objects: [${items.join(", ")}]`);
     }
     return this.slideCode.apply(draft, otherFiles);
   }
 
-  /** Returns code for another copy of a list's item, after adding anything that it needs. */
-  private duplicateValue({ module, output }: Draft, element: Located): string {
+  /**
+   * Returns code for another copy of a list's item, after adding anything that it needs. Variables
+   * that were already copied are used again, by the names that they have in `copiedNames`.
+   */
+  private duplicateValue(
+    draft: Draft,
+    element: Located,
+    changes: Change[] = [],
+    copiedNames = new Map<string, string>(),
+  ): string {
+    const { module, output } = draft;
     const { code } = module;
-    const text = code.slice(element.start, element.end);
     const root = getRootIdentifier(element);
-    const declaration = root && findDeclaration(module, root);
-    if (!root || !declaration) {
-      return text;
+    if (root === null) {
+      return getChangedCode(draft, element, [
+        ...changes,
+        ...this.copyChildren(draft, element, copiedNames),
+      ]);
+    }
+    const suffix = code.slice(root.end, element.end);
+    const copiedName = copiedNames.get(root.name);
+    if (copiedName !== undefined) {
+      return copiedName + suffix;
+    }
+    const declaration = findDeclaration(module, root);
+    if (declaration === null) {
+      return this.duplicateImported(draft, element, root, copiedNames) + suffix;
     }
     const { declarator, statement } = declaration;
-    const name = getUnusedName(module, root.name);
     const init = declarator.init as Located;
+    const name = getUnusedName(module, root.name, copiedNames.values());
+    copiedNames.set(root.name, name);
+    // Objects in a group are copied too, so that the copy can be changed on its own
+    const childChanges = this.copyChildren(draft, init, copiedNames);
+    const value = getChangedCode(draft, init, [...changes, ...childChanges]);
+    const { typeAnnotation } = declarator.id as { typeAnnotation?: Located | null };
+    const type = typeAnnotation ? code.slice(typeAnnotation.start, typeAnnotation.end) : "";
     const indent = /[^\S\n]*$/.exec(code.slice(0, statement.start))![0];
-    output.appendLeft(
-      statement.end,
-      `\n\n${indent}const ${name} = ${code.slice(init.start, init.end)};`,
-    );
-    return name + code.slice(root.end, element.end);
+    const end = getTrailingComment(code, statement)?.end ?? statement.end;
+    output.appendLeft(end, `\n\n${indent}const ${name}${type} = ${value};`);
+    return name + suffix;
+  }
+
+  /**
+   * Returns changes that make a copy use copies of the objects in it, for a group or a slide, so
+   * that changing the copy doesn't change the original.
+   */
+  private copyChildren(draft: Draft, node: Located, copiedNames: Map<string, string>): Change[] {
+    const { key } = draft.module;
+    if (node.type === "CallExpression" && getCalleeName(node.callee) === "Slide") {
+      return this.copySlideObjects(draft, node, copiedNames);
+    }
+    return findGroupChildren(node).flatMap((child): Change[] => {
+      const root = getRootIdentifier(child);
+      if (root === null || findDeclaration(draft.module, root) === null) {
+        return [];
+      }
+      const name = this.duplicateValue(draft, root, [], copiedNames);
+      return [{ type: "replace", module: key, start: root.start, end: root.end, text: name }];
+    });
+  }
+
+  /** Returns changes that make a slide's copy use copies of its objects, in its animations too. */
+  private copySlideObjects(
+    draft: Draft,
+    call: Located<CallExpression>,
+    copiedNames: Map<string, string>,
+  ): Change[] {
+    const { key } = draft.module;
+    const [options] = call.arguments;
+    const objects =
+      options?.type === "ObjectExpression"
+        ? options.properties.find(
+            (property) => property.type === "ObjectProperty" && getName(property.key) === "objects",
+          )
+        : undefined;
+    const list = objects?.type === "ObjectProperty" ? objects.value : null;
+    if (list?.type !== "ArrayExpression") {
+      return [];
+    }
+    const names = new Map<string, string>();
+    for (const element of list.elements as Located[]) {
+      const item = element.type === "SpreadElement" ? (element.argument as Located) : element;
+      const root = getRootIdentifier(item);
+      if (root !== null && !names.has(root.name) && findDeclaration(draft.module, root) !== null) {
+        names.set(root.name, this.duplicateValue(draft, root, [], copiedNames));
+      }
+    }
+    return getVariables(call).flatMap((variable): Change[] => {
+      const name = names.get(variable.name);
+      return name === undefined
+        ? []
+        : [{ type: "replace", module: key, start: variable.start, end: variable.end, text: name }];
+    });
+  }
+
+  /**
+   * Copies an object that's defined in another file into this one, and returns its new name. Other
+   * slides use the same one, so changing it wouldn't change only the copy.
+   */
+  private duplicateImported(
+    draft: Draft,
+    element: Located,
+    root: Located<Extract<Node, { type: "Identifier" }>>,
+    copiedNames: Map<string, string>,
+  ): string {
+    const { imports, module, output } = draft;
+    const binding = findBinding(this.modules, module, root, root.name);
+    if (binding.type !== "constant" || binding.module === module || binding.accesses.length > 0) {
+      throw new EditorError(
+        "This object’s code is shared with other things, so it can only be duplicated in the code.",
+      );
+    }
+    const statement = getStatement(module, element);
+    const position = getStatementStart(module, statement);
+    const indent = /[^\S\n]*$/.exec(module.code.slice(0, position))![0];
+    const addConstant = (baseName: string, value: string) => {
+      const name = getUnusedName(module, baseName, [
+        ...copiedNames.values(),
+        ...imports.addedNames,
+      ]);
+      copiedNames.set(name, name);
+      output.appendLeft(position, `const ${name} = ${value};\n\n${indent}`);
+      return name;
+    };
+    const clip = copyItem(binding.module, binding.node);
+    const value = pasteItem(module, clip, (source, name) => imports.add(source, name), {
+      addConstant,
+    });
+    const name = addConstant(getVariableName(root.name), value);
+    copiedNames.set(root.name, name);
+    return name;
   }
 
   /** Imports a component if it needs to be, and returns code for the function to call. */
@@ -516,7 +753,7 @@ export class SlideEditor {
     insertAfterItem(output, module.code, element, [name]);
   }
 
-  /** Returns the file that a slide is in, if it has one of its own. */
+  /** Returns the file that a slide is in, if it has one of its own, following re-exports. */
   private findSlideFile(
     module: SourceModule,
     element: Located,
@@ -524,18 +761,16 @@ export class SlideEditor {
     if (element.type !== "Identifier") {
       return null;
     }
-    for (const statement of module.ast.program.body) {
-      if (statement.type === "ImportDeclaration") {
-        const specifier = statement.specifiers.find(({ local }) => local.name === element.name);
-        const source = specifier && this.modules.getImport(module, statement.source.value);
-        if (source && this.files.getLibraryName(source.file) === null) {
-          const exportName =
-            specifier.type === "ImportSpecifier" ? getName(specifier.imported) : "default";
-          return exportName === null ? null : { module: source, exportName };
-        }
-      }
+    const binding = findBinding(this.modules, module, element, element.name);
+    if (binding.type !== "constant" || binding.module === module) {
+      return null;
     }
-    return null;
+    const slideModule = binding.module;
+    if (this.files.getLibraryName(slideModule.file) !== null) {
+      return null;
+    }
+    const exportName = findExportName(slideModule, binding.name);
+    return exportName === null ? null : { module: slideModule, exportName };
   }
 
   /** Works out how to write a new slide based on how a presentation's other slides are written. */
@@ -772,6 +1007,55 @@ function insertIntoArguments(
   }
 }
 
+/** Returns code with changes made to it, unless some of them are to code outside of it. */
+/** Returns the name that a module exports one of its constants as. */
+function findExportName(module: SourceModule, name: string): string | null {
+  for (const statement of module.ast.program.body) {
+    if (
+      statement.type === "ExportDefaultDeclaration" &&
+      statement.declaration.type === "Identifier" &&
+      statement.declaration.name === name
+    ) {
+      return "default";
+    }
+    if (statement.type === "ExportNamedDeclaration" && statement.source == null) {
+      if (statement.declaration && getDeclaredNames(statement).includes(name)) {
+        return name;
+      }
+      const specifier = statement.specifiers.find(
+        (other) => other.type === "ExportSpecifier" && other.local.name === name,
+      );
+      if (specifier?.type === "ExportSpecifier") {
+        return getName(specifier.exported);
+      }
+    }
+  }
+  return null;
+}
+
+function getChangedCode({ imports, module }: Draft, node: Located, changes: Change[]): string {
+  const { code, key } = module;
+  const isInside = (change: Change) =>
+    change.module === key &&
+    (change.type === "import" || (change.start >= node.start && change.end <= node.end));
+  // Changes for the copy are planned for the original, so they're left out if they're elsewhere
+  const insideChanges = changes.every(isInside)
+    ? changes
+    : changes.filter(
+        (change) => change.type === "replace" && isInside(change) && !change.text.includes("("),
+      );
+  if (insideChanges.length === 0) {
+    return code.slice(node.start, node.end);
+  }
+  const output = new MagicString(code);
+  applyChanges(output, imports, module, insideChanges);
+  return output.slice(node.start, node.end);
+}
+
+function getItemKey({ index, list }: ListItem): string {
+  return `${list}:${index}`;
+}
+
 // Names
 
 /** Returns a file that doesn't exist yet, and whose name nothing in a module uses. */
@@ -780,8 +1064,9 @@ function getNewFile(
   directory: string,
   baseName: string,
   extension: string,
+  takenNames: string[] = [],
 ): { file: string; name: string } {
-  let name = getUnusedName(module, baseName);
+  let name = getUnusedName(module, getPascalCase(baseName) || "New", takenNames);
   while (existsSync(path.join(directory, name + extension))) {
     const number = Number(/\d+$/.exec(name)?.[0] ?? 1) + 1;
     name = `${name.replace(/\d+$/, "")}${number}`;

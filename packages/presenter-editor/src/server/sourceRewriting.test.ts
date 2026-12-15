@@ -8,6 +8,7 @@ import path from "path";
 
 import type { Located } from "./ast";
 import { copyItem, pasteItem } from "./clipboard";
+import { ImportEditor } from "./codeEdits";
 import { findThemeGroups } from "./DeckTools";
 import { SourceEditor } from "./SourceEditor";
 import { SourceFiles } from "./SourceFiles";
@@ -76,6 +77,27 @@ export const A = Slide({ objects: [circle, Round({ x: SIZE })] });
     expect(() => pasteItem(to, clip, (_, name) => name)).toThrow(/SIZE/);
     // The same file already imports Circle as Round
     expect(pasteItem(from, clip, () => "Round")).toBe("Round({ x: SIZE })");
+  });
+});
+
+describe("adding code that uses names from presenter", () => {
+  it("doesn't count a property like Theme.Color as a name that's taken", async () => {
+    const modules = new SourceModules();
+    const module = await load(
+      modules,
+      "/project/src/slides/a.ts",
+      `import { Rectangle, Slide } from "presenter";
+import { Theme } from "../theme";
+
+const box = Rectangle({ fillColor: Theme.Color.PRIMARY });
+export const A = Slide({ objects: [box] });
+`,
+    );
+    const imports = new ImportEditor(module);
+    expect(imports.addCode(["Color"], `Color("#ff8800")`)).toBe(`Color("#ff8800")`);
+    const output = new MagicString(module.code);
+    imports.apply(output);
+    expect(output.toString()).toContain(`import { Color, Rectangle, Slide } from "presenter";`);
   });
 });
 

@@ -1,0 +1,266 @@
+import type { SlideObject } from "presenter";
+
+import type { Point } from "../canvas/hitTesting";
+import type { Editor } from "../editor";
+import { findItem, FoundItem } from "./lists";
+import { findAncestry, getChildren, getObjectAtPath, getPathToObject, ObjectPath } from "./objects";
+
+export interface SelectedObject {
+  readonly path: ObjectPath;
+  readonly object: SlideObject;
+  /** The objects that contain this one, starting with the outermost */
+  readonly parents: SlideObject[];
+  /** How many objects are next to this one, including itself */
+  readonly siblingCount: number;
+}
+
+/** What's selected on the slide. */
+export class Selection {
+  /** The object that the panel is about */
+  main: SelectedObject | null = null;
+  /** Other objects that are selected along with the main one, which are always next to it */
+  private extraPaths: ObjectPath[] = [];
+
+  constructor(private readonly editor: Editor) {}
+
+  get hasExtras(): boolean {
+    return this.extraPaths.length > 0;
+  }
+
+  select(
+    object: SlideObject | null,
+    parents: SlideObject[] = [],
+    partIndex = this.editor.build.getPartIndex(object),
+  ): void {
+    const { build, position, slide } = this.editor;
+    build.activePartIndex = partIndex;
+    const path =
+      object === null || slide === null
+        ? null
+        : getPathToObject(slide, position.slideIndex, [...parents, object]);
+    if (path?.childIndices.join() !== this.main?.path.childIndices.join()) {
+      build.isChangingOriginal = false;
+    }
+    this.main =
+      object === null || path === null
+        ? null
+        : { object, parents, path, siblingCount: this.getSiblings(parents).length };
+    this.extraPaths = [];
+    this.show();
+  }
+
+  /** Selects objects by where they are, which are all in the same list. The first is the main one. */
+  selectPaths([path, ...extraPaths]: readonly ObjectPath[]): void {
+    const { build, session } = this.editor;
+    const object = path && session && getObjectAtPath(session.presentation, path);
+    // These can be selected at the same time as any object
+    const { activeAnimation, activePartIndex } = build;
+    const shouldKeepPart =
+      activeAnimation?.type === "Pause" ||
+      (activePartIndex !== null && build.getPartGroup(activePartIndex).count > 1);
+    this.select(
+      object ?? null,
+      object ? this.getParents(path!) : [],
+      shouldKeepPart ? activePartIndex : undefined,
+    );
+    if (this.main !== null && extraPaths.length > 0) {
+      this.extraPaths = extraPaths;
+      this.show();
+    }
+  }
+
+  /**
+   * Selects what was selected before the presentation reloaded. Objects only stay selected if
+   * nothing's been added or removed next to them, since they could be different ones otherwise.
+   */
+  restore(): void {
+    const { extraPaths, main } = this;
+    const { session } = this.editor;
+    const object = main && session && getObjectAtPath(session.presentation, main.path);
+    const isSameObject =
+      object !== null &&
+      object.objectType === main?.object.objectType &&
+      this.getSiblings(this.getParents(main.path)).length === main.siblingCount;
+    this.selectPaths(isSameObject ? [main!.path, ...extraPaths] : []);
+  }
+
+  /** Selects the group around what's selected, or only the main object if there are several. */
+  selectParent(): void {
+    void this.editor.edits.run(() => {
+      const parents = this.main?.parents ?? [];
+      if (this.hasExtras) {
+        this.select(this.main?.object ?? null, parents);
+      } else {
+        this.select(parents.at(-1) ?? null, parents.slice(0, -1));
+      }
+    });
+  }
+
+  /** Selects all of the slide's own objects, or all of the objects next to the selected one. */
+  selectAll(): void {
+    void this.editor.edits.run(() => {
+      const { position, session, slide, source } = this.editor;
+      if (session === null || slide === null) {
+        return;
+      }
+      const parents = this.main?.parents ?? [];
+      const objects = this.getSiblings(parents).filter(
+        (object) => !this.isBackground(object) && session.hitTester.getBounds(object) !== null,
+      );
+      void source.loadInfos(...objects);
+      this.selectPaths(
+        objects.flatMap(
+          (object) => getPathToObject(slide, position.slideIndex, [...parents, object]) ?? [],
+        ),
+      );
+    });
+  }
+
+  /** Selects an object from something that could be from before the presentation reloaded. */
+  choosePath(path: ObjectPath | null, isExtra = false): void {
+    void this.editor.edits.run(() => {
+      const { session } = this.editor;
+      const object = path && session && getObjectAtPath(session.presentation, path);
+      if (isExtra && object && this.isNextToMain(path)) {
+        this.toggleExtra(object);
+      } else {
+        this.select(object, object ? this.getParents(path!) : []);
+      }
+    });
+  }
+
+  getObject(path: ObjectPath): SlideObject | null {
+    const { session } = this.editor;
+    return session && getObjectAtPath(session.presentation, path);
+  }
+
+  /** Returns where an object on this slide is. */
+  getPath(object: SlideObject): ObjectPath | null {
+    const { position, slide } = this.editor;
+    const ancestry = slide && findAncestry(slide.objects, object);
+    return slide && ancestry && getPathToObject(slide, position.slideIndex, ancestry);
+  }
+
+  getParents({ childIndices, slideIndex }: ObjectPath): SlideObject[] {
+    const { session } = this.editor;
+    return childIndices.slice(0, -1).flatMap((_, index) => {
+      const path = { slideIndex, childIndices: childIndices.slice(0, index + 1) };
+      return (session && getObjectAtPath(session.presentation, path)) ?? [];
+    });
+  }
+
+  getSiblings(parents: SlideObject[]): SlideObject[] {
+    const parent = parents.at(-1);
+    return parent === undefined ? (this.editor.slide?.objects ?? []) : getChildren(parent);
+  }
+
+  /** Returns the other objects that are selected along with the main one. */
+  getExtras(): SelectedObject[] {
+    const { main } = this;
+    const { session } = this.editor;
+    if (main === null || session === null) {
+      return [];
+    }
+    return this.extraPaths.flatMap((path) => {
+      const object = getObjectAtPath(session.presentation, path);
+      return object === null || object === main.object
+        ? []
+        : [{ object, parents: main.parents, path, siblingCount: main.siblingCount }];
+    });
+  }
+
+  /** Every object that's selected, starting with the main one. */
+  getAll(): SelectedObject[] {
+    return this.main === null ? [] : [this.main, ...this.getExtras()];
+  }
+
+  has(object: SlideObject | null | undefined): boolean {
+    return this.getAll().some((selected) => selected.object === object);
+  }
+
+  /** Adds an object next to the selected one to the selection, or removes it if it's there. */
+  toggleExtra(object: SlideObject): void {
+    const { main } = this;
+    const { position, slide, source } = this.editor;
+    const path =
+      main && slide && getPathToObject(slide, position.slideIndex, [...main.parents, object]);
+    if (main === null || path === null) {
+      return;
+    }
+    const isSamePath = ({ childIndices }: ObjectPath) =>
+      childIndices.join() === path.childIndices.join();
+    if (object === main.object) {
+      // The next one becomes the main one
+      const extras = this.getExtras();
+      if (extras.length > 0) {
+        this.selectPaths(extras.map((extra) => extra.path));
+      }
+      return;
+    }
+    if (this.extraPaths.some(isSamePath)) {
+      this.extraPaths = this.extraPaths.filter((other) => !isSamePath(other));
+    } else {
+      this.extraPaths = [...this.extraPaths, path];
+      void source.loadInfos(object).then(() => source.loadTraces(object));
+    }
+    this.show();
+  }
+
+  /** Whether something is in the same list as what's selected, so can be selected along with it. */
+  isNextToMain({ childIndices, slideIndex }: ObjectPath): boolean {
+    const path = this.main?.path;
+    return (
+      path?.slideIndex === slideIndex &&
+      path.childIndices.slice(0, -1).join() === childIndices.slice(0, -1).join()
+    );
+  }
+
+  /** Returns what's at a point, preferring objects next to the one that's selected. */
+  pick(point: Point): { object: SlideObject; parents: SlideObject[] } | null {
+    const { hitTester } = this.editor.session ?? {};
+    if (hitTester === undefined || this.editor.slide === null) {
+      return null;
+    }
+    const parents = this.main?.parents ?? [];
+    for (let depth = parents.length; depth >= 0; depth--) {
+      const parent = parents[depth - 1];
+      const siblings =
+        parent === undefined
+          ? this.editor.slide.objects.filter((object) => !this.isBackground(object))
+          : getChildren(parent);
+      const object = hitTester.pick(siblings, point);
+      if (object !== null) {
+        return { object, parents: parents.slice(0, depth) };
+      }
+    }
+    return null;
+  }
+
+  /**
+   * Whether an object comes entirely from a library, like a border that's on every slide. These can
+   * only be selected from the list of objects, so that they don't get in the way.
+   */
+  isBackground(object: SlideObject): boolean {
+    const locations = this.editor.source.getLocations(object);
+    return (
+      !this.editor.source.isEditingSharedCode &&
+      object !== this.main?.object &&
+      locations.length > 0 &&
+      locations.every(({ library }) => library !== null)
+    );
+  }
+
+  /** Returns the code that adds an object to its list, if it's possible to change. */
+  findItem({ object, parents }: SelectedObject): FoundItem | null {
+    const siblings = this.getSiblings(parents);
+    return (
+      this.editor.session &&
+      findItem(this.editor.session.runtime, siblings, siblings.indexOf(object))
+    );
+  }
+
+  private show(): void {
+    this.editor.overlay.showSelection();
+    void this.editor.panel.update();
+  }
+}

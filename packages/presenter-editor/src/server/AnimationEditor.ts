@@ -10,8 +10,8 @@ import {
   NewAnimation,
   ObjectReference,
 } from "../shared/protocol";
-import { Located, walk, withoutTypes } from "./ast";
-import { findBinding, getAncestors, getName } from "./bindings";
+import { getVariables, Located, walk, withoutTypes } from "./ast";
+import { findBinding, findScope, getAncestors, getName } from "./bindings";
 import {
   addProperties,
   getStartWithComments,
@@ -118,7 +118,7 @@ export class AnimationEditor {
     const found = this.findAnimation(build, part);
     const draft = this.slideCode.createDraft(found.module);
     this.remove(draft, build, found);
-    removeUnused(draft.output, found.module, found.element, { isObject: false });
+    removeUnused(draft.output, found.module, [found.element], { areObjects: false });
     return this.slideCode.apply(draft, [], changes);
   }
 
@@ -126,7 +126,7 @@ export class AnimationEditor {
     imports,
     key,
     site,
-    text,
+    text: newText,
   }: Request<"setAnimationOption">): Promise<HistoryState> {
     const { call, module } = this.slideCode.getCall(site);
     const name = getCalleeName(call.callee) ?? "";
@@ -135,7 +135,7 @@ export class AnimationEditor {
       throw new EditorError("This can only be changed in the code.");
     }
     const draft = this.slideCode.createDraft(module);
-    imports.forEach((importedName) => draft.imports.add("presenter", importedName));
+    const text = draft.imports.addCode(imports, newText);
     const args = call.arguments as Located[];
 
     if (name === "Pause" && key === "duration") {
@@ -220,8 +220,9 @@ export class AnimationEditor {
     if (animation.type !== "Animate") {
       return `${this.importAnimation(draft, animation.type)}(${objectText})`;
     }
-    animation.imports.forEach((name) => draft.imports.add("presenter", name));
-    const properties = animation.properties.map(({ key, text }) => `${key}: ${text}`).join(", ");
+    const properties = animation.properties
+      .map(({ key, text }) => `${key}: ${draft.imports.addCode(animation.imports, text)}`)
+      .join(", ");
     const props = properties === "" ? "{}" : `{ ${properties} }`;
     const options =
       this.findUsualOptions(module, call) ??
@@ -325,7 +326,8 @@ export class AnimationEditor {
     }
     const text = module.code.slice(value.start, value.end);
     return {
-      text: isSpread ? `${text}[${item.offset}]!` : text,
+      // Only TypeScript needs to be told that the item is there
+      text: isSpread ? `${text}[${item.offset}]${/\.tsx?$/.test(module.file) ? "!" : ""}` : text,
       declaration: this.findVisible(module, slideCall, root.name),
     };
   }
@@ -355,6 +357,17 @@ export class AnimationEditor {
     }
     const { element } = found;
     const { code } = module;
+    // Moving the object out of a function would leave behind what it uses from there
+    const scopes = getAncestors(module, statement!);
+    const inner = getVariables(value).find((variable) => {
+      const scope = findScope(module, variable, variable.name);
+      return scope !== null && !scopes.includes(scope);
+    });
+    if (inner !== undefined) {
+      throw new EditorError(
+        `This uses “${inner.name}”, which only its function has. Give it a name in the code to animate it.`,
+      );
+    }
     const name = getUnusedName(module, getVariableName(getCalleeName(value.callee) ?? "object"));
     const position = getStatementStart(module, statement!);
     const indent = /[^\S\n]*$/.exec(code.slice(0, position))![0];
@@ -431,7 +444,9 @@ export class AnimationEditor {
 
     if (place.type === "build") {
       const text =
-        texts.length === 1 ? texts[0]!.replace(/(^|\n\s*)\.\.\./, "$1") : `[${texts.join(", ")}]`;
+        texts.length === 1
+          ? texts[0]!.replace(/^((?:\s|\/\/[^\n]*\n|\/\*(?:[^*]|\*(?!\/))*\*\/)*)\.\.\./, "$1")
+          : `[${texts.join(", ")}]`;
       if (place.after !== null) {
         insertAfterItem(output, code, getItem(place.after).element, [text]);
         return;

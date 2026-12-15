@@ -5,6 +5,7 @@ import {
   NumberCode,
   PropertyTrace,
   StaticValue,
+  TextLineCode,
   TraceRequest,
   TraceStep,
 } from "../shared/protocol";
@@ -396,8 +397,70 @@ class Tracer {
       }));
       return { ...base, kind: "helper", site: getSiteId(module.key, callIndex), args };
     }
-    return { ...base, kind: "other" };
+    const lines = getTextLines(module.code, node);
+    return lines === null ? { ...base, kind: "other" } : { ...base, kind: "text", lines };
   }
+}
+
+/** Reads the code for text with parts that have their own styles, or returns null if it's not. */
+function getTextLines(code: string, node: Node): TextLineCode[] | null {
+  if (node.type !== "ArrayExpression") {
+    return null;
+  }
+  const lines = node.elements.map((element): TextLineCode | null => {
+    if (element?.type === "CallExpression" && getCalleeName(element.callee) === "TextParagraph") {
+      const [units, props] = element.arguments as Located[];
+      const unitCodes = units === undefined ? null : getTextUnits(code, units);
+      return unitCodes && { units: unitCodes, props: props ? getText(code, props) : null };
+    }
+    const units = element === null ? null : getTextUnits(code, element);
+    return units && { units, props: null };
+  });
+  return lines.every((line) => line !== null) ? lines : null;
+}
+
+function getTextUnits(code: string, node: Node): TextLineCode["units"] | null {
+  if (typeof getStaticValue(node) === "string") {
+    return [null];
+  }
+  if (node.type !== "ArrayExpression") {
+    return null;
+  }
+  const units: TextLineCode["units"] = [];
+  for (const element of node.elements) {
+    if (element !== null && typeof getStaticValue(element) === "string") {
+      units.push(null);
+      continue;
+    }
+    const isUnit =
+      element?.type === "CallExpression" && getCalleeName(element.callee) === "TextUnit";
+    const [text, style] = isUnit ? (element.arguments as Located[]) : [];
+    if (text === undefined || typeof getStaticValue(text) !== "string") {
+      return null;
+    }
+    const properties = style?.type === "ObjectExpression" ? style.properties : [];
+    units.push(
+      style === undefined
+        ? null
+        : {
+            text: getText(code, style),
+            properties: Object.fromEntries(
+              properties.flatMap((property) =>
+                property.type === "ObjectProperty" &&
+                property.key.type === "Identifier" &&
+                !property.computed
+                  ? [[property.key.name, getText(code, property.value as Located)]]
+                  : [],
+              ),
+            ),
+          },
+    );
+  }
+  return units;
+}
+
+function getText(code: string, { end, start }: Located): string {
+  return code.slice(start, end);
 }
 
 function getNumberCode({ code }: SourceModule, node: Located): NumberCode {

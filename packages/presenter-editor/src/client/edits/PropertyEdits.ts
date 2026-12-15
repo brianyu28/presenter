@@ -1,0 +1,399 @@
+import type { SlideObject } from "presenter";
+
+import { api } from "../api";
+import { Edge, getAlignment, getDistribution } from "../canvas/alignment";
+import { getMovement } from "../canvas/handles";
+import type { Bounds, Point } from "../canvas/hitTesting";
+import type { Editor } from "../editor";
+import { createElement } from "../interface/dom";
+import { getHolder, getObjectAtPath } from "../session/objects";
+import type { Session } from "../session/PresentationFrame";
+import type { SelectedObject } from "../session/Selection";
+import { areEqual } from "../values";
+import {
+  DRAG_SETTINGS,
+  EditSettings,
+  getPropertySource,
+  INPUT_SETTINGS,
+  planEdit,
+  PlannedEdit,
+  PropertySource,
+  Target,
+} from "./planEdit";
+import { getValueCode } from "./valueCode";
+
+/** New values for an object's properties, by their names. */
+export type PropertyValues = Record<string, unknown>;
+
+interface ObjectChange {
+  readonly selected: SelectedObject;
+  readonly values: PropertyValues;
+}
+
+type Plan = NonNullable<ReturnType<typeof planEdit>>;
+
+/** How different a property can be from what an edit was meant to change it to. */
+const EXPECTED_TOLERANCE = 0.01;
+/** The smallest movement that does anything, in pixels on the canvas. */
+const MINIMUM_MOVEMENT = 0.5;
+
+/** Changes the properties of what's selected, affecting as little else as possible. */
+export class PropertyEdits {
+  constructor(private readonly editor: Editor) {}
+
+  /** Changes the selected object to have values that were typed or chosen. */
+  change(values: PropertyValues): void {
+    void this.editor.edits.run(() => this.changeSelected([values], INPUT_SETTINGS), {
+      key: `change ${Object.keys(values).join()}`,
+    });
+  }
+
+  align(edge: Edge): Promise<void> {
+    return this.moveSelected((boxes) => getAlignment(boxes, edge));
+  }
+
+  distribute(axis: "x" | "y"): Promise<void> {
+    return this.moveSelected((boxes) => getDistribution(boxes, axis));
+  }
+
+  // Actions for the edit queue
+
+  /** Changes each selected object, starting with the main one, as a single edit. */
+  async changeSelected(values: PropertyValues[], settings: EditSettings): Promise<void> {
+    const changes = this.editor.selection
+      .getAll()
+      .map((selected, index) => ({ selected, values: values[index] ?? {} }))
+      .filter((change) => Object.keys(change.values).length > 0);
+    if (changes.length === 0 || this.editor.agents.isLocked()) {
+      return;
+    }
+    const { panel, preview, source } = this.editor;
+    // Shows the change right away, since working out how to make it takes a moment
+    preview.show(...changes.map(({ selected, values }) => ({ object: selected.object, values })));
+    let didChange = false;
+    try {
+      await source.loadSources(changes.map(({ selected }) => selected.object));
+      const [first] = changes;
+      didChange =
+        changes.length === 1 && first!.selected === this.editor.selection.main
+          ? await this.changeOne(first!, settings)
+          : await this.changeSeveral(changes, settings);
+    } finally {
+      if (!didChange) {
+        preview.clear();
+        void panel.update();
+      }
+    }
+  }
+
+  /** Changes only what's selected, as part of the last edit, if that's possible. */
+  async amendSelected(values: PropertyValues[]): Promise<void> {
+    const { edits, selection, source } = this.editor;
+    const selections = selection.getAll();
+    await source.loadSources(selections.map(({ object }) => object));
+    const planned = selections.flatMap((selected, index) => {
+      const edit = this.planOwnEdit(selected.object, values[index] ?? {});
+      return edit === null || edit.changes.length === 0 ? [] : [{ selected, edit }];
+    });
+    if (planned.length > 0) {
+      await edits.send(() => api.amendEdit(planned.flatMap(({ edit }) => edit.changes)), {
+        isCorrect: this.createCheck(planned),
+      });
+    }
+  }
+
+  /**
+   * Plans a change to an object itself, rather than to an animation or to anything that it shares,
+   * or returns null if that isn't possible. Its sources need to be loaded.
+   */
+  planOwnEdit(object: SlideObject, values: PropertyValues): PlannedEdit | null {
+    const { session, source } = this.editor;
+    const props = object as unknown as Record<string, unknown>;
+    const targets = Object.entries(values).map(([key, value]): Target => ({
+      key,
+      value,
+      // Properties that hide an object are optional, and are 1 when all of it is showing
+      currentValue: props[key] ?? 1,
+      source: getPropertySource(
+        session!.runtime,
+        source.traces.get(object)?.[key],
+        { source: object, props, isAnimation: false },
+        key,
+        source.isEditingSharedCode,
+      ),
+    }));
+    const plan = planEdit(session!.runtime, targets, INPUT_SETTINGS);
+    return [plan?.edit, plan?.alternative].find((option) => option?.subject === "") ?? null;
+  }
+
+  /** Changes one object, and offers other ways to change it. Returns whether it was changed. */
+  private async changeOne(change: ObjectChange, settings: EditSettings): Promise<boolean> {
+    const { edits, position } = this.editor;
+    const { selected } = change;
+    const { plan, targets } = this.plan(change, settings);
+    if (plan === null) {
+      this.showLock(
+        selected.object,
+        targets.map(({ source }) => source),
+      );
+      return false;
+    }
+    const users = await this.getUsers(plan.edit);
+    const canAnimate = this.canAnimate(change);
+    const didSucceed = await edits.send(() => api.edit(plan.edit.changes), {
+      isCorrect: this.createCheck([{ selected, edit: plan.edit }], position.buildIndex),
+    });
+    if (didSucceed) {
+      this.describeEdit(change, plan, users, settings === DRAG_SETTINGS, canAnimate);
+    }
+    return didSucceed;
+  }
+
+  /** Changes several objects, which are undone all together. Returns whether they were changed. */
+  private async changeSeveral(
+    originalChanges: ObjectChange[],
+    settings: EditSettings,
+  ): Promise<boolean> {
+    const { edits, messages, position, source } = this.editor;
+    const { changes, followed } = await this.allowForFollowers(originalChanges);
+    const planned: { selected: SelectedObject; edit: PlannedEdit }[] = [];
+    for (const [index, change] of changes.entries()) {
+      const { plan } = this.plan(change, settings);
+      if (plan === null) {
+        const label = source.getLabel(change.selected.object);
+        messages.showNote(`${label} can’t be changed here, so nothing was.`);
+        return false;
+      }
+      // Each object's own code changes, rather than anything that they share
+      const ownEdit = [plan.edit, plan.alternative].find((option) => option?.subject === "");
+      const edit = ownEdit ?? plan.edit;
+      // An object that follows another one ends up moving as much as that one, too
+      const expected = { ...edit.expected };
+      for (const [key, amount] of Object.entries(followed[index] ?? {})) {
+        if (typeof expected[key] === "number") {
+          expected[key] += amount;
+        }
+      }
+      planned.push({ selected: change.selected, edit: { ...edit, expected } });
+    }
+    const codeChanges = planned.flatMap(({ edit }) => edit.changes);
+    const replaced = codeChanges.flatMap((change) =>
+      change.type === "replace" ? [`${change.module}:${change.start}`] : [],
+    );
+    if (new Set(replaced).size < replaced.length) {
+      messages.showNote(
+        "These objects get their positions from the same code, so they can’t be changed separately.",
+      );
+      return false;
+    }
+    return edits.send(() => api.edit(codeChanges), {
+      isCorrect: this.createCheck(planned, position.buildIndex),
+    });
+  }
+
+  /**
+   * Allows for objects that are placed relative to others that are changing too, like a label with
+   * `x: box.x + 300`, which moves along with the box by itself. Returns the changes that are left
+   * to make, and how much each property moves because of another object.
+   */
+  private async allowForFollowers(
+    changes: ObjectChange[],
+  ): Promise<{ changes: ObjectChange[]; followed: Record<string, number>[] }> {
+    const { preview, selection, source } = this.editor;
+    const texts = changes.map(({ selected, values }) =>
+      Object.keys(values).map((key) => source.getSource(selected.object, key).text),
+    );
+    const followed = changes.map(() => ({}) as Record<string, number>);
+    if (!texts.flat().some((text) => text !== null && /^[\w$]+\.\w+\b/.test(text))) {
+      return { changes, followed };
+    }
+    const names = await Promise.all(
+      changes.map(async ({ selected }) => {
+        const found = selection.findItem(selected);
+        return found === null ? null : (await api.getItemName(found.item)).name;
+      }),
+    );
+    const adjusted = changes.map((change, index): ObjectChange => {
+      const values = { ...change.values };
+      for (const [key, value] of Object.entries(change.values)) {
+        const text = source.getSource(change.selected.object, key).text ?? "";
+        // Only code that adds to the other value moves as much as it does
+        const match = /^([\w$]+)\.(\w+)\s*(?:[+-][^*/]*)?$/.exec(text);
+        const leader = match === null ? undefined : changes[names.indexOf(match[1]!)];
+        const leaderValue = leader?.values[match?.[2] ?? ""];
+        if (leader === undefined || leader === change || typeof leaderValue !== "number") {
+          continue;
+        }
+        const current = preview.withoutPreview(
+          () => source.getTarget(leader.selected.object, match![2]!).currentValue,
+        );
+        const amount = leaderValue - Number(current);
+        values[key] = Number(value) - amount;
+        followed[index]![key] = amount;
+      }
+      return { ...change, values };
+    });
+    return { changes: adjusted, followed };
+  }
+
+  /** Moves each selected object by an amount on the canvas that depends on where they all are. */
+  private moveSelected(getMovements: (boxes: Bounds[]) => Point[]): Promise<void> {
+    return this.editor.edits.run(async () => {
+      const { messages, selection, session, source, stage } = this.editor;
+      const objects = selection.getAll().map(({ object }) => object);
+      const boxes = objects.flatMap((object) => session?.hitTester.getBounds(object) ?? []);
+      if (boxes.length !== objects.length || boxes.length < 2) {
+        return;
+      }
+      const movements = getMovements(boxes);
+      const values = objects.map((object, index): PropertyValues => {
+        const transform = stage.getDrawing(object)?.transform;
+        const movement = movements[index]!;
+        if (transform === undefined || Math.hypot(movement.x, movement.y) < MINIMUM_MOVEMENT) {
+          return {};
+        }
+        const { a, b, c, d } = transform;
+        const { x, y } = new DOMMatrix([a, b, c, d, 0, 0]).inverse().transformPoint(movement);
+        return Object.fromEntries(
+          Object.entries(getMovement(source.getCurrentState(object))).map(([key, getValue]) => [
+            key,
+            getValue(x, y, false),
+          ]),
+        );
+      });
+      if (values.every((other) => Object.keys(other).length === 0)) {
+        messages.showNote("They’re already lined up.");
+      } else {
+        await this.changeSelected(values, DRAG_SETTINGS);
+      }
+    });
+  }
+
+  private plan({ selected, values }: ObjectChange, settings: EditSettings) {
+    const { preview, session, source } = this.editor;
+    const { object } = selected;
+    // Code needs to be compared with the values that it gives
+    const targets = preview.withoutPreview(() =>
+      Object.entries(values).map(([key, value]): Target => ({
+        key,
+        value,
+        currentValue: source.getTarget(object, key).currentValue,
+        source: source.getSource(object, key),
+      })),
+    );
+    return { targets, plan: planEdit(session!.runtime, targets, settings) };
+  }
+
+  /** Returns what checks that edits gave objects the values that they were meant to have. */
+  private createCheck(
+    planned: { selected: SelectedObject; edit: PlannedEdit }[],
+    buildIndex = 0,
+  ): ({ presentation }: Session) => boolean {
+    return ({ presentation }) =>
+      planned.every(({ edit, selected: { path } }) => {
+        const slide = presentation.slides[path.slideIndex];
+        const object = getObjectAtPath(presentation, path);
+        return (
+          slide !== undefined &&
+          object !== null &&
+          Object.entries(edit.expected).every(([key, value]) =>
+            areEqual(
+              getHolder(slide, buildIndex, object, key).props[key],
+              value,
+              EXPECTED_TOLERANCE,
+            ),
+          )
+        );
+      });
+  }
+
+  // Messages
+
+  /** Says anything about an edit that isn't clear from the slide, like if other things changed. */
+  private describeEdit(
+    { selected, values }: ObjectChange,
+    { alternative, edit }: Plan,
+    users: string[],
+    isMovement: boolean,
+    canAnimate: boolean,
+  ): void {
+    const { animations, messages, position } = this.editor;
+    const verb = isMovement ? "Moved" : "Changed";
+    const sentences = [
+      edit.subject !== "" &&
+        `${edit.items.length > 0 ? "Changed" : verb} ${edit.subject}${getUsageText(users)}.`,
+      edit.replacedCode !== null && `Replaced “${edit.replacedCode}” with a fixed value.`,
+    ].filter((sentence) => sentence !== false);
+    if (sentences.length === 0 && alternative === null && !canAnimate) {
+      return;
+    }
+    const scope = canAnimate ? "this from the start of the slide" : "only this object";
+    messages.showNote(
+      sentences.join(" ") || `${verb} ${scope}.`,
+      alternative !== null && this.createAlternativeButton(selected, alternative),
+      canAnimate &&
+        createElement("button", { onclick: () => void animations.animateInstead(values) }, [
+          `Animate in build ${position.buildIndex} instead`,
+        ]),
+    );
+    messages.describeNote(users.join("\n"));
+  }
+
+  /** Whether a change to the slide itself could have been meant for the current build instead. */
+  private canAnimate({ selected, values }: ObjectChange): boolean {
+    const { build, position, source } = this.editor;
+    return (
+      position.buildIndex > 0 &&
+      !build.isChangingOriginal &&
+      Object.entries(values).every(
+        ([key, value]) =>
+          !source.getTarget(selected.object, key).holder.isAnimation &&
+          getValueCode(key, value) !== null,
+      )
+    );
+  }
+
+  /** Creates a button that replaces the edit that was just made with a different one. */
+  private createAlternativeButton(selected: SelectedObject, edit: PlannedEdit): HTMLElement {
+    const { edits, messages, position } = this.editor;
+    const replace = async () => {
+      const users = await this.getUsers(edit);
+      const didSucceed = await edits.send(() => api.replaceEdit(edit.changes), {
+        isCorrect: this.createCheck([{ selected, edit }], position.buildIndex),
+      });
+      if (didSucceed) {
+        messages.showNote(`Changed ${edit.subject}${getUsageText(users)}.`);
+      }
+    };
+    return createElement("button", { onclick: () => void edits.run(replace) }, [
+      `Change ${edit.subject} instead`,
+    ]);
+  }
+
+  /** Returns the presentations that are affected by what an edit changes in libraries. */
+  private async getUsers({ items }: PlannedEdit): Promise<string[]> {
+    const users = await Promise.all(items.map(({ module, name }) => api.getUsers(module, name)));
+    return [...new Set(users.flat())].sort();
+  }
+
+  /** Explains why an object can't be changed, and offers what can be done about it. */
+  showLock(object: SlideObject, sources: PropertySource[]): void {
+    const { header, messages, source } = this.editor;
+    const lock = sources.find((other) => other.lock !== null)?.lock;
+    const location = source.getLocation(object);
+    messages.showNote(
+      lock
+        ? `This comes from shared code in ${lock.library}${lock.isEditable ? "." : ", which can’t be changed here."}`
+        : "The code for this cannot be edited visually.",
+      lock?.isEditable === true && header.createSharedCodeButton(),
+      location !== undefined &&
+        createElement("button", { onclick: () => void api.openInEditor(location) }, ["Open code"]),
+    );
+  }
+}
+
+function getUsageText(users: string[]): string {
+  return users.length === 0
+    ? ""
+    : `, which ${users.length === 1 ? "1 presentation uses" : `${users.length} presentations use`}`;
+}
