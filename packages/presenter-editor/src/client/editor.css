@@ -286,6 +286,11 @@ h3 {
   margin: 2px 0 12px;
 }
 
+/* Like when nothing else is in the menu, so that there's as much space below it as above */
+.menu > p:last-child {
+  margin-bottom: 2px;
+}
+
 .slides {
   background: var(--surface);
   border-right: 1px solid var(--border);

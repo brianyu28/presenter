@@ -147,10 +147,7 @@ export class AnimationControls {
     };
     const pauseList = isNewBuild ? [] : [createList("Timing", [pause])];
     if (selection === null) {
-      return [
-        createElement("p", {}, ["Select an object on the slide to animate it."]),
-        ...pauseList,
-      ];
+      return [createElement("p", {}, ["Select an object to animate it."]), ...pauseList];
     }
 
     const { object } = selection;
@@ -269,7 +266,7 @@ export class AnimationControls {
       ...(location === undefined ? [] : [createLocationButton(location)]),
       createActions([
         {
-          label: "Own build",
+          label: "Move to new build",
           title: "Move this to a build of its own, after this one",
           onClick: () => void this.editor.animations.movePartToBuild(partIndex, null),
           isEnabled: part !== null,
@@ -314,8 +311,9 @@ export class AnimationControls {
 
   private createTimingList(animation: Animation, partIndex: number): HTMLElement {
     const createRow = (name: string, title: string, input: HTMLElement) => {
-      input.setAttribute("aria-label", name);
-      return [createElement("dt", { title }, [name]), createElement("dd", { title }, [input])];
+      const label = name.charAt(0).toUpperCase() + name.slice(1);
+      input.setAttribute("aria-label", label);
+      return [createElement("dt", { title }, [label]), createElement("dd", { title }, [input])];
     };
     const createTimeInput = (key: Timing["key"], value: number) => {
       const input = createElement("input", {

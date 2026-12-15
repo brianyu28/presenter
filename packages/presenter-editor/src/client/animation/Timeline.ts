@@ -221,10 +221,7 @@ export class Timeline {
     this.props.addPartButton.hidden = buildIndex === 0;
     this.tracks.hidden = parts.length === 0;
     this.empty.hidden = parts.length > 0;
-    this.empty.textContent =
-      builds.length === 0
-        ? "This slide doesn’t have any animations. Select an object, then add a build to animate it."
-        : "";
+    this.empty.textContent = builds.length === 0 ? "This slide has no animations." : "";
     const end = Math.max(...parts.map((part) => part.end), 0);
     this.span = Math.max(MINIMUM_SPAN, end * 1.15);
     this.ruler.replaceChildren(...this.createTicks());

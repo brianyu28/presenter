@@ -163,7 +163,13 @@ export class LayersList {
    */
   private choose(path: ObjectPath, { ctrlKey, metaKey, shiftKey }: MouseEvent): void {
     const { edits, selection } = this.editor;
-    const anchor = this.anchor ?? selection.main?.path ?? null;
+    // Where a range starts only counts while it's still selected, rather than chosen somewhere else
+    const isSelected = (other: ObjectPath) =>
+      selection.getAll().some((selected) => isSamePath(selected.path, other));
+    const anchor =
+      this.anchor !== null && isSelected(this.anchor)
+        ? this.anchor
+        : (selection.main?.path ?? null);
     if (shiftKey && anchor !== null && areSiblings(anchor, path)) {
       const [start, end] = [getIndex(anchor), getIndex(path)].sort((a, b) => a - b);
       const others = Array.from({ length: end! - start! + 1 }, (_, offset) =>

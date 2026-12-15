@@ -117,9 +117,14 @@ export class DefaultCode {
       const startX = Math.round(x - width / 2);
       return [`startX: ${startX}`, `startY: ${y}`, `endX: ${startX + width}`, `endY: ${y}`];
     }
+    // Text starts where it's placed and grows to the right as it's typed, like in other editors
+    // Like `Text`, which takes what it says separately
+    const isLeft = has("anchor") && has("fontSize");
     return [
-      ...(has("anchor") ? [`anchor: ${this.addImport("Anchor")}.CENTER`] : []),
-      `x: ${x}`,
+      ...(has("anchor")
+        ? [`anchor: ${this.addImport("Anchor")}.${isLeft ? "LEFT" : "CENTER"}`]
+        : []),
+      `x: ${isLeft ? Math.round(x - width / 2) : x}`,
       `y: ${y}`,
       // Text and libraries' own components have sizes that already make sense
       ...(isFromPresenter && has("height") && !has("text")

@@ -44,7 +44,10 @@ export class PointerInput {
     element.addEventListener("pointercancel", (event) => this.endGesture(event, "cancel"));
     element.addEventListener("pointerleave", () => this.editor.overlay.showHover(null));
     element.addEventListener("dblclick", (event) => {
-      void this.editor.edits.run(() => this.onDoubleClick(event));
+      // Double-clicking text that's being edited selects a word, as it does anywhere else
+      if (!this.editor.textEditor.contains(event.target as Element)) {
+        void this.editor.edits.run(() => this.onDoubleClick(event));
+      }
     });
     // Shows that what's under the pointer would be copied
     for (const type of ["keydown", "keyup"] as const) {
@@ -235,14 +238,13 @@ export class PointerInput {
       bounds.y < box.y + box.height &&
       bounds.y + bounds.height > box.y;
     const parents = isAdding ? (selection.main?.parents ?? []) : [];
-    const objects = selection
-      .getSiblings(parents)
-      .filter(
-        (object) =>
-          !selection.has(object) &&
-          !selection.isBackground(object) &&
-          isTouching(session.hitTester.getBounds(object)),
-      );
+    const objects = selection.getSiblings(parents).filter(
+      (object) =>
+        // Without Shift, the box replaces what's selected, including what's already in it
+        !(isAdding && selection.has(object)) &&
+        !selection.isBackground(object) &&
+        isTouching(session.hitTester.getBounds(object)),
+    );
     const paths = objects.flatMap((object) => selection.getPath(object) ?? []);
     const current = isAdding ? selection.getAll().map(({ path }) => path) : [];
     if (paths.length > 0 || !isAdding) {

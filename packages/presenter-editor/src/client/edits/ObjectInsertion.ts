@@ -227,7 +227,12 @@ export class ObjectInsertion {
       const row = index % MAX_OFFSET_COUNT;
       const x = centerX + (row + Math.floor(index / MAX_OFFSET_COUNT)) * NEW_OBJECT_OFFSET;
       const y = centerY + row * NEW_OBJECT_OFFSET;
-      if (!objects.some((object) => object["x"] === x && object["y"] === y)) {
+      // Text is placed by its left edge, which is half of the width to the left
+      const isTaken = objects.some(
+        (object) =>
+          object["y"] === y && (object["x"] === x || object["x"] === Math.round(x - width / 2)),
+      );
+      if (!isTaken) {
         return { x, y, width, height };
       }
     }
