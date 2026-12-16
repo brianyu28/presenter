@@ -1,4 +1,4 @@
-import type { Component, ExportKind } from "../../shared/protocol";
+import type { Component, ExportKind, MissingPackages } from "../../shared/protocol";
 import { api } from "../api";
 import type { Editor } from "../editor";
 import type { PanelTab } from "../panel/SidePanel";
@@ -15,6 +15,14 @@ const TOOLBAR_OBJECTS = ["Text", "Rectangle", "Circle", "Line", "Arrow"];
 const EXPORT_NAMES: Record<ExportKind, string> = {
   pdf: "a PDF",
   powerpoint: "a PowerPoint file",
+  images: "images",
+  notes: "speaker notes",
+};
+
+/** What each export is called in a sentence that starts with "Exporting" */
+const EXPORT_PHRASES: Record<ExportKind, string> = {
+  pdf: "to PDF",
+  powerpoint: "to PowerPoint",
   images: "images",
   notes: "speaker notes",
 };
@@ -38,7 +46,7 @@ export class HeaderMenus {
 
   createSlideMenu(close: () => void): Child[] {
     const { insertion, slideEdits } = this.editor;
-    const input = createElement("input", { placeholder: "Title", ariaLabel: "Title" });
+    const input = createElement("input", { placeholder: "Slide Name", ariaLabel: "Slide name" });
     const add = (component: Component | null) => {
       close();
       void slideEdits.add(component, input.value.trim());
@@ -283,7 +291,12 @@ export class HeaderMenus {
     const { messages } = this.editor;
     messages.showMessage(`Exporting ${EXPORT_NAMES[kind]}. This can take a minute…`, false, true);
     try {
-      const { file } = await api.exportDeck({ kind });
+      const result = await api.exportDeck({ kind });
+      if ("missing" in result) {
+        this.offerInstall(kind, result.missing);
+        return;
+      }
+      const { file } = result;
       messages.hideMessage();
       messages.showNote(
         `Exported ${file.split("/").at(-1) ?? file}.`,
@@ -292,5 +305,38 @@ export class HeaderMenus {
     } catch (error) {
       messages.showError(error);
     }
+  }
+
+  /** Says which packages an export needs, and offers to install them and try again. */
+  private offerInstall(kind: ExportKind, { command, packages }: MissingPackages): void {
+    const { messages } = this.editor;
+    const names = packages.join(" and ");
+    const codeNames = packages.flatMap((name, index) => [
+      index > 0 && " and ",
+      createElement("code", {}, [name]),
+    ]);
+    const install = async () => {
+      messages.showMessage(`Installing ${names}…`, false, true);
+      try {
+        await api.installExportPackages({ packages });
+      } catch (error) {
+        messages.showError(error);
+        return;
+      }
+      await this.exportDeck(kind);
+    };
+    messages.showMessage(
+      createElement("div", {}, [
+        `Exporting ${EXPORT_PHRASES[kind]} requires `,
+        ...codeNames,
+        " to be installed: ",
+        createElement("code", { className: "command" }, [command]),
+      ]),
+      true,
+      true,
+      createElement("button", { className: "primary", onclick: () => void install() }, [
+        "Install and Retry Export",
+      ]),
+    );
   }
 }

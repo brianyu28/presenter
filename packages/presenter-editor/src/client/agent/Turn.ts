@@ -2,6 +2,7 @@ import { ChangedFile, SavedTurn, TurnChange } from "../../shared/protocol";
 import { getDiff, getHunks } from "./diff";
 import { Child, createElement } from "../interface/dom";
 
+import { renderMarkdown } from "./markdown";
 import { createTime } from "./relativeTime";
 
 interface TurnProps {
@@ -35,7 +36,7 @@ export class Turn {
   /** Small pictures of the slide before and after the agent changed it */
   beforeImage: string | null = null;
   afterImage: string | null = null;
-  private readonly replyText = createElement("p", { className: "reply" });
+  private readonly replyText = createElement("div", { className: "reply" });
   private readonly changesElement = createElement("div", {
     className: "turn-changes",
     hidden: true,
@@ -100,7 +101,7 @@ export class Turn {
 
   addText(text: string): void {
     this.reply += text;
-    this.replyText.textContent = this.reply.trim();
+    renderMarkdown(this.replyText, this.reply.trim());
   }
 
   /**

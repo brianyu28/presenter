@@ -439,6 +439,17 @@ export interface ThemeGroup {
 
 export type ExportKind = "pdf" | "powerpoint" | "images" | "notes";
 
+/** Packages that exports need, which presentations only install if they export */
+export const EXPORT_PACKAGES = ["skia-canvas", "pptxgenjs"] as const;
+export type ExportPackage = (typeof EXPORT_PACKAGES)[number];
+
+/** Packages that an export needs and the presentation doesn't have, and how to install them. */
+export interface MissingPackages {
+  readonly packages: ExportPackage[];
+  /** The command to run in the presentation's folder */
+  readonly command: string;
+}
+
 export interface CodeFile {
   readonly file: string;
   readonly displayPath: string;
@@ -660,8 +671,12 @@ export interface Api {
   getImages(request: Record<string, never>): DeckImage[];
   getTheme(request: Record<string, never>): ThemeGroup[];
   setThemeValue(request: { file: string; value: ThemeValue; text: string }): Result<HistoryState>;
-  /** Returns the file that it's exported to */
-  exportDeck(request: { kind: ExportKind }): Result<{ file: string }>;
+  /** Returns the file that it's exported to, or the packages to install first */
+  exportDeck(request: {
+    kind: ExportKind;
+  }): Result<{ file: string } | { missing: MissingPackages }>;
+  /** Installs packages that exports need in the presentation */
+  installExportPackages(request: { packages: ExportPackage[] }): Result<null>;
   /** Shows a file in the system's file browser */
   revealFile(request: { file: string }): null;
 

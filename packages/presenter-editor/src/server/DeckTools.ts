@@ -3,7 +3,16 @@ import { spawn } from "child_process";
 import { existsSync, readFileSync, realpathSync, statSync } from "fs";
 import path from "path";
 
-import { DeckImage, ExportKind, HistoryState, ThemeGroup, ThemeValue } from "../shared/protocol";
+import {
+  DeckImage,
+  EXPORT_PACKAGES,
+  ExportKind,
+  ExportPackage,
+  HistoryState,
+  MissingPackages,
+  ThemeGroup,
+  ThemeValue,
+} from "../shared/protocol";
 import { Located, parseSource } from "./ast";
 import { EditorError } from "./EditorError";
 import { SourceEditor } from "./SourceEditor";
@@ -14,6 +23,18 @@ import { SourceFiles } from "./SourceFiles";
 const IMAGE_FILE = /\.(avif|gif|jpe?g|png|svg|webp)$/i;
 /** Exports can take a while for long presentations, in milliseconds */
 const EXPORT_TIMEOUT = 15 * 60 * 1000;
+/** Installing can take a while on a slow connection, in milliseconds */
+const INSTALL_TIMEOUT = 5 * 60 * 1000;
+/** What Presenter.js says when an export needs packages that aren't installed */
+const MISSING_PACKAGES = /To use this export, install ([\w-]+(?: and [\w-]+)*):/;
+/** Files that show which package manager a project uses, and the command it adds packages with */
+const LOCKFILES: [file: string, command: string][] = [
+  ["pnpm-lock.yaml", "pnpm add"],
+  ["yarn.lock", "yarn add"],
+  ["bun.lock", "bun add"],
+  ["bun.lockb", "bun add"],
+  ["package-lock.json", "npm install"],
+];
 const EXPORT_TYPES: Record<ExportKind, string> = {
   pdf: "pdf",
   powerpoint: "powerpoint",
@@ -92,8 +113,11 @@ export class DeckTools {
     return this.editor.applyEdits([{ file, before: code, after }]);
   }
 
-  /** Exports the presentation with its own copy of Presenter.js, and returns the file. */
-  async export(kind: ExportKind): Promise<string> {
+  /**
+   * Exports the presentation with its own copy of Presenter.js, and returns the file, or the
+   * packages that need to be installed first.
+   */
+  async export(kind: ExportKind): Promise<{ file: string } | { missing: MissingPackages }> {
     const type = EXPORT_TYPES[kind];
     const cli = path.join(this.files.root, "node_modules", PRESENTER.package, "dist", "cli.mjs");
     if (type === undefined) {
@@ -107,20 +131,60 @@ export class DeckTools {
     }
     this.isExporting = true;
     try {
-      const output = await run(
+      const { code, output, errors } = await run(
         process.execPath,
         [realpathSync(cli), "export", type],
         this.files.root,
+        EXPORT_TIMEOUT,
       );
+      if (code !== 0) {
+        const packages = getMissingPackages(errors);
+        if (packages.length > 0) {
+          return { missing: { packages, command: this.getInstallCommand(packages) } };
+        }
+        throw new EditorError(`The export didn't finish: ${getLastLine(errors)}`);
+      }
       const match = /Exported to (.+) in [\d.]+ seconds/.exec(output);
       if (match === null) {
         throw new EditorError("The export didn't say where it saved to.");
       }
       const file = path.resolve(this.files.root, match[1]!.trim());
       this.exportedFiles.add(file);
-      return file;
+      return { file };
     } finally {
       this.isExporting = false;
+    }
+  }
+
+  /** Installs packages that exports need, with the presentation's package manager. */
+  async installPackages(packages: readonly ExportPackage[]): Promise<void> {
+    // Only ever installs the packages that exports need, whatever's asked for
+    const names = EXPORT_PACKAGES.filter((name) => packages.includes(name));
+    if (names.length === 0) {
+      return;
+    }
+    const [command, ...args] = this.getInstallCommand(names).split(" ");
+    const { code, errors } = await run(command!, args, this.files.root, INSTALL_TIMEOUT, {
+      // Package managers are scripts on Windows, which only run in a shell
+      shell: process.platform === "win32",
+    });
+    if (code !== 0) {
+      throw new EditorError(
+        `Installing ${names.join(" and ")} didn't finish: ${getLastLine(errors)}`,
+      );
+    }
+  }
+
+  /** Returns the command that adds packages with the package manager the presentation uses. */
+  private getInstallCommand(packages: readonly string[]): string {
+    let directory = this.files.root;
+    while (true) {
+      const lockfile = LOCKFILES.find(([file]) => existsSync(path.join(directory, file)));
+      const parent = path.dirname(directory);
+      if (lockfile !== undefined || parent === directory) {
+        return `${lockfile?.[1] ?? "npm install"} ${packages.join(" ")}`;
+      }
+      directory = parent;
     }
   }
 
@@ -296,24 +360,39 @@ function readColor(node: Expression): ThemeValue["color"] {
   return null;
 }
 
-/** Runs a command, and returns what it printed if it finishes without failing. */
-function run(command: string, args: string[], cwd: string): Promise<string> {
+/** Returns the packages that Presenter.js said an export needs, from what it printed. */
+function getMissingPackages(errors: string): ExportPackage[] {
+  const named = MISSING_PACKAGES.exec(errors)?.[1]?.split(" and ") ?? [];
+  return EXPORT_PACKAGES.filter((name) => named.includes(name));
+}
+
+function getLastLine(errors: string): string {
+  const line = errors.trim().split("\n").filter(Boolean).at(-1) ?? "it didn't say why";
+  return line.replace(/^Error: /, "");
+}
+
+/** Runs a command, and returns how it exited and what it printed. */
+function run(
+  command: string,
+  args: string[],
+  cwd: string,
+  timeout: number,
+  options: { shell?: boolean } = {},
+): Promise<{ code: number | null; output: string; errors: string }> {
   return new Promise((resolve, reject) => {
-    const child = spawn(command, args, { cwd, stdio: ["ignore", "pipe", "pipe"] });
+    const child = spawn(command, args, { cwd, stdio: ["ignore", "pipe", "pipe"], ...options });
     let output = "";
     let errors = "";
     child.stdout.on("data", (data: Buffer) => (output += data.toString()));
     child.stderr.on("data", (data: Buffer) => (errors += data.toString()));
-    const timer = setTimeout(() => child.kill(), EXPORT_TIMEOUT);
-    child.on("error", (error) => reject(error));
+    const timer = setTimeout(() => child.kill(), timeout);
+    child.on("error", (error) => {
+      clearTimeout(timer);
+      reject(error);
+    });
     child.on("close", (code) => {
       clearTimeout(timer);
-      if (code === 0) {
-        resolve(output);
-      } else {
-        const message = errors.trim().split("\n").filter(Boolean).at(-1) ?? "it didn't say why";
-        reject(new EditorError(`The export didn't finish: ${message.replace(/^Error: /, "")}`));
-      }
+      resolve({ code, output, errors });
     });
   });
 }

@@ -114,6 +114,9 @@ importers:
       magic-string:
         specifier: ^0.30.17
         version: 0.30.21
+      marked:
+        specifier: ^18.4.1
+        version: 18.4.1
       typescript:
         specifier: ^6.0.2
         version: 6.0.3

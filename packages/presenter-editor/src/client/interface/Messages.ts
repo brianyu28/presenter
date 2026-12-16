@@ -13,14 +13,24 @@ export class Messages {
   /** Whether the message is still worth reading once the presentation has reloaded */
   private shouldStay = false;
 
-  showMessage(text: string, canDismiss = false, shouldStay = false): void {
+  showMessage(
+    text: string | Node,
+    canDismiss = false,
+    shouldStay = false,
+    ...actions: Child[]
+  ): void {
     this.shouldStay = shouldStay;
-    this.message.classList.toggle("loading", text.endsWith("…"));
+    this.message.classList.toggle("loading", typeof text === "string" && text.endsWith("…"));
+    const buttons = [
+      ...actions,
+      canDismiss && createElement("button", { onclick: () => this.hideMessage() }, ["Dismiss"]),
+    ];
     this.message.replaceChildren(
       text,
-      ...(canDismiss
-        ? [createElement("button", { onclick: () => this.hideMessage() }, ["Dismiss"])]
-        : []),
+      // Buttons for actions go on a line of their own, below what the message says
+      ...(actions.length > 0
+        ? [createElement("div", { className: "message-actions" }, buttons)]
+        : createElement("div", {}, buttons).childNodes),
     );
     this.message.hidden = false;
   }

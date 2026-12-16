@@ -146,7 +146,11 @@ export function editorPlugin(root: string): Plugin {
     getImages: () => deckTools.getImages(),
     getTheme: () => deckTools.getTheme(),
     setThemeValue: ({ file, text, value }) => deckTools.setThemeValue(file, value, text),
-    exportDeck: async ({ kind }) => ({ file: await deckTools.export(kind) }),
+    exportDeck: ({ kind }) => deckTools.export(kind),
+    installExportPackages: async ({ packages }) => {
+      await deckTools.installPackages(packages);
+      return null;
+    },
     revealFile: ({ file }) => {
       deckTools.reveal(file);
       return null;

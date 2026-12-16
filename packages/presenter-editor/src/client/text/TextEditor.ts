@@ -22,6 +22,8 @@ interface OpenText {
   readonly field: StyledTextField;
   readonly initialText: StyledText;
   readonly initialContent: unknown;
+  /** Keeps the toolbar in view as the text changes size */
+  readonly resizeObserver: ResizeObserver;
 }
 
 const STYLE_KEYS: readonly (keyof TextStyle)[] = [
@@ -35,8 +37,8 @@ const STYLE_KEYS: readonly (keyof TextStyle)[] = [
   "subscript",
   "superscript",
 ];
-/** How much room the toolbar needs above the text, in pixels. */
-const TOOLBAR_SPACE = 48;
+/** How far the toolbar stays from the text and from the edges of the editing area, in pixels. */
+const TOOLBAR_GAP = 8;
 
 /** Changes text on the slide, where it is. */
 export class TextEditor {
@@ -96,10 +98,6 @@ export class TextEditor {
     element.style.left = `${canvasRect.left + (bounds.x + bounds.width * anchor.x) * canvasScale}px`;
     element.style.top = `${top}px`;
     element.style.translate = `${-anchor.x * 100}% ${-anchor.y * 100}%`;
-    element.classList.toggle(
-      "toolbar-below",
-      canvasRect.top + bounds.y * canvasScale < overlay.element.offsetTop + TOOLBAR_SPACE,
-    );
     const { style } = field.element;
     style.lineHeight = String(state["lineSpacing"] ?? 1);
     style.textAlign = String(state["alignment"] ?? "left");
@@ -109,13 +107,22 @@ export class TextEditor {
     }
     element.addEventListener("keydown", (event) => this.onKeyDown(event));
 
-    this.current = { element, field, initialText: text, initialContent: state["text"] };
+    const resizeObserver = new ResizeObserver(() => this.placeToolbar(element, toolbar.element));
+    this.current = {
+      element,
+      field,
+      initialText: text,
+      initialContent: state["text"],
+      resizeObserver,
+    };
     preview.show({ object, values: { opacity: 0 } });
     overlay.element.append(element);
     // Slides leave room for all of a font's letters, even if lines are closer together than that
     const extraHeight = bounds.height * canvasScale - field.element.offsetHeight;
     style.paddingBlock = `${Math.max(0, extraHeight / 2)}px`;
     toolbar.update();
+    this.placeToolbar(element, toolbar.element);
+    resizeObserver.observe(field.element);
     field.focus();
     window.addEventListener("pointerdown", this.onPointerDown, true);
   }
@@ -125,8 +132,9 @@ export class TextEditor {
     if (this.current === null) {
       return;
     }
-    const { element, field, initialContent, initialText } = this.current;
+    const { element, field, initialContent, initialText, resizeObserver } = this.current;
     this.current = null;
+    resizeObserver.disconnect();
     window.removeEventListener("pointerdown", this.onPointerDown, true);
     field.dispose();
     element.remove();
@@ -151,6 +159,30 @@ export class TextEditor {
         }
       });
     }
+  }
+
+  /**
+   * Puts the toolbar above the text, or below it if there isn't room, and moves it over as little
+   * as it takes to keep all of it inside the editing area, which hides anything past its edges.
+   */
+  private placeToolbar(element: HTMLElement, toolbar: HTMLElement): void {
+    const area = this.editor.overlay.element.getBoundingClientRect();
+    const text = element.getBoundingClientRect();
+    const { width, height } = toolbar.getBoundingClientRect();
+    const minLeft = area.left + TOOLBAR_GAP;
+    const maxLeft = Math.max(minLeft, area.right - TOOLBAR_GAP - width);
+    const minTop = area.top + TOOLBAR_GAP;
+    const maxTop = Math.max(minTop, area.bottom - TOOLBAR_GAP - height);
+    const centeredLeft = text.left + (text.width - width) / 2;
+    const aboveTop = text.top - TOOLBAR_GAP - height;
+    const belowTop = text.bottom + TOOLBAR_GAP;
+    // If it fits neither above nor below, it goes over the text, on whichever side has more room
+    const isBelow =
+      aboveTop < minTop && (belowTop <= maxTop || belowTop - maxTop < minTop - aboveTop);
+    const top = isBelow ? belowTop : aboveTop;
+    const left = Math.min(Math.max(centeredLeft, minLeft), maxLeft);
+    toolbar.style.left = `${left - text.left}px`;
+    toolbar.style.top = `${Math.min(Math.max(top, minTop), maxTop) - text.top}px`;
   }
 
   /** Offers to remove text that was all deleted, since there'd be nothing left to see or select. */
