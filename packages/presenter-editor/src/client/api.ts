@@ -76,6 +76,7 @@ export const api = {
   setAnimationOption: (body: Body<"setAnimationOption">) => request("setAnimationOption", body),
 
   getSettings: () => request("getSettings", {}),
+  getVersions: () => request("getVersions", {}),
   changeSettings: (body: Body<"changeSettings">) => request("changeSettings", body),
 
   getAgents: () => request("getAgents", {}),

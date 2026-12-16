@@ -648,6 +648,8 @@ export interface Api {
   }): Result<HistoryState>;
 
   getSettings(request: Record<string, never>): SettingsFiles;
+  /** The editor's version, and the version of Presenter.js the presentation has installed */
+  getVersions(request: Record<string, never>): { editor: string; presenter: string | null };
   changeSettings(request: { scope: SettingsScope; changes: SettingsChanges }): SettingsFiles;
 
   /** Returns a file's code, to show and edit next to the slide */

@@ -8,7 +8,7 @@ import {
 } from "../../shared/settings";
 import { api } from "../api";
 import type { Editor } from "../editor";
-import { SettingsDialog } from "./SettingsDialog";
+import { SettingsDialog, Versions } from "./SettingsDialog";
 
 /** The editor's settings. */
 export class SettingsController {
@@ -16,8 +16,11 @@ export class SettingsController {
     global: { path: "", settings: {} },
     project: { path: "", settings: {} },
   };
+  /** What's running, which only changes when the editor restarts */
+  private versions: Versions | null = null;
   readonly dialog = new SettingsDialog({
     getFiles: () => this.files,
+    getVersions: () => this.versions,
     getAgents: () => this.editor.agents.all,
     onChange: (scope, changes) => this.change(scope, changes),
     onAgentsChange: () => this.editor.agents.load(),
@@ -41,6 +44,7 @@ export class SettingsController {
   async open(): Promise<void> {
     // The files could have been changed by hand
     await this.load();
+    this.versions ??= await api.getVersions().catch(() => null);
     this.dialog.open();
     // An agent could have been installed or signed in to since
     void this.editor.agents.load();

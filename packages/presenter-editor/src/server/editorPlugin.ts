@@ -27,6 +27,7 @@ import { SlideFiles } from "./SlideFiles";
 import { SourceFiles } from "./SourceFiles";
 import { SourceModules } from "./SourceModules";
 import { traceProperties } from "./traceProperties";
+import { EDITOR_VERSION, readPresenterVersion } from "./versions";
 
 /** Where agents find the editor's MCP server, which draws slides for them */
 const MCP_PATH = "mcp";
@@ -110,6 +111,7 @@ export function editorPlugin(root: string): Plugin {
     setAnimationOption: (request) => animationEditor.setAnimationOption(request),
 
     getSettings: () => settings.getFiles(),
+    getVersions: () => ({ editor: EDITOR_VERSION, presenter: readPresenterVersion(files.root) }),
     changeSettings: ({ changes, scope }) => settings.change(scope, changes),
 
     readCode: ({ file }) => {

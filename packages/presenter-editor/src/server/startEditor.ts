@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "fs";
+import { existsSync } from "fs";
 import { createRequire } from "module";
 import path from "path";
 import { pathToFileURL } from "url";
@@ -7,6 +7,7 @@ import type { ViteDevServer } from "vite";
 import { EDITOR_PATH } from "../shared/protocol";
 import { EditorError } from "./EditorError";
 import { editorPlugin } from "./editorPlugin";
+import { readPresenterVersion } from "./versions";
 
 /** The first version of Presenter.js that tells the editor enough about what it's drawing. */
 const MINIMUM_VERSION = "0.11";
@@ -50,11 +51,10 @@ export async function startEditor(root: string, { open, port }: Options): Promis
  * it's newer than any the editor was made for, since the editor relies on how it draws objects.
  */
 function checkPresenterVersion(root: string): string | null {
-  const packagePath = path.join(root, "node_modules/presenter/package.json");
-  if (!existsSync(packagePath)) {
+  const version = readPresenterVersion(root);
+  if (version === null) {
     return null;
   }
-  const { version } = JSON.parse(readFileSync(packagePath, "utf8")) as { version: string };
   if (compareReleases(version, MINIMUM_VERSION) < 0) {
     throw new EditorError(
       `The editor requires Presenter.js ${MINIMUM_VERSION} or later, but this presentation uses ` +

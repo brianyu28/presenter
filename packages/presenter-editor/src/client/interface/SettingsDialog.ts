@@ -11,8 +11,14 @@ import {
 import { api } from "../api";
 import { createElement } from "./dom";
 
+export interface Versions {
+  readonly editor: string;
+  readonly presenter: string | null;
+}
+
 interface SettingsDialogProps {
   readonly getFiles: () => SettingsFiles;
+  readonly getVersions: () => Versions | null;
   readonly getAgents: () => AgentInfo[];
   readonly onChange: (scope: SettingsScope, changes: SettingsChanges) => Promise<void>;
   /** Asks agents about themselves again, after something that they depend on has changed */
@@ -273,10 +279,25 @@ export class SettingsDialog {
       ),
       ...(this.tab === "general" ? generalRows() : createAgentRows()),
       createElement("p", { className: "settings-path" }, [`Saved in ${path}`]),
+      ...this.createVersions(),
     );
     [...this.contents.querySelectorAll<HTMLElement>("select, input")]
       .find(({ ariaLabel }) => ariaLabel !== null && ariaLabel === focused)
       ?.focus();
+  }
+
+  /** Says which versions of the editor and Presenter.js are running. */
+  private createVersions(): HTMLElement[] {
+    const versions = this.props.getVersions();
+    if (versions === null) {
+      return [];
+    }
+    const presenter = versions.presenter ?? "not found";
+    return [
+      createElement("p", { className: "settings-versions" }, [
+        `Presenter.js ${presenter} · Editor ${versions.editor}`,
+      ]),
+    ];
   }
 
   /** Saves a key, which is never shown again, so it only says how the key ends. */

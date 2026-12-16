@@ -871,7 +871,8 @@ main.zoomed + .zoom-controls {
 }
 
 .settings-row small,
-.settings-path {
+.settings-path,
+.settings-versions {
   color: var(--muted);
   display: block;
   font-size: 12px;
