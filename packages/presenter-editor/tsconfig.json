@@ -8,7 +8,8 @@
     "noUncheckedIndexedAccess": true,
     "paths": {
       "presenter": ["../../src/index.ts"],
-      "presenter/3d": ["../../src/3d/index.ts"]
+      "presenter/3d": ["../../src/3d/index.ts"],
+      "presenter/equation": ["../../src/equation/index.ts"]
     },
     "skipLibCheck": true,
     "strict": true,
