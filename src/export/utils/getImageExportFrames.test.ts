@@ -1,3 +1,4 @@
+import { Show } from "../../animations/Show";
 import { Rectangle } from "../../objects/Rectangle";
 import { Animate } from "../../types/Animate";
 import { Pause } from "../../types/Pause";
@@ -25,10 +26,10 @@ describe("getImageExportFrames", () => {
         framesPerSecond: 30,
       }),
     ]).toEqual([
-      { imageIndex: 0, slideIndex: 0, buildIndex: 0, buildTime: null },
-      { imageIndex: 1, slideIndex: 0, buildIndex: 1, buildTime: null },
-      { imageIndex: 2, slideIndex: 0, buildIndex: 2, buildTime: null },
-      { imageIndex: 3, slideIndex: 1, buildIndex: 0, buildTime: null },
+      { imageIndex: 0, slideIndex: 0, buildIndex: 0, buildTime: null, repeatOf: null },
+      { imageIndex: 1, slideIndex: 0, buildIndex: 1, buildTime: null, repeatOf: null },
+      { imageIndex: 2, slideIndex: 0, buildIndex: 2, buildTime: null, repeatOf: null },
+      { imageIndex: 3, slideIndex: 1, buildIndex: 0, buildTime: null, repeatOf: null },
     ]);
   });
 
@@ -51,12 +52,55 @@ describe("getImageExportFrames", () => {
         framesPerSecond: 2,
       }),
     ]).toEqual([
-      { imageIndex: 0, slideIndex: 0, buildIndex: 0, buildTime: null },
-      { imageIndex: 1, slideIndex: 0, buildIndex: 0, buildTime: null },
-      { imageIndex: 2, slideIndex: 0, buildIndex: 1, buildTime: 0 },
-      { imageIndex: 3, slideIndex: 0, buildIndex: 1, buildTime: 500 },
-      { imageIndex: 4, slideIndex: 0, buildIndex: 1, buildTime: null },
-      { imageIndex: 5, slideIndex: 0, buildIndex: 1, buildTime: null },
+      { imageIndex: 0, slideIndex: 0, buildIndex: 0, buildTime: null, repeatOf: null },
+      { imageIndex: 1, slideIndex: 0, buildIndex: 0, buildTime: null, repeatOf: 0 },
+      { imageIndex: 2, slideIndex: 0, buildIndex: 1, buildTime: 0, repeatOf: null },
+      { imageIndex: 3, slideIndex: 0, buildIndex: 1, buildTime: 500, repeatOf: null },
+      { imageIndex: 4, slideIndex: 0, buildIndex: 1, buildTime: null, repeatOf: null },
+      { imageIndex: 5, slideIndex: 0, buildIndex: 1, buildTime: null, repeatOf: 4 },
     ]);
+  });
+
+  describe("for slides with durations", () => {
+    const rectangle = Rectangle({ opacity: 0 });
+    const presentation = Presentation({
+      slides: [
+        Slide({
+          objects: [rectangle],
+          animations: [
+            [
+              Show(rectangle, { delay: 750 }),
+              Animate(rectangle, { x: 100 }, { delay: 250, duration: 250 }),
+            ],
+          ],
+          duration: 1000,
+        }),
+        Slide({ duration: 500 }),
+      ],
+    });
+    const props = {
+      presentation,
+      isAnimatedExport: true,
+      animationHoldFrames: 1,
+      framesPerSecond: 4,
+    };
+
+    it("shows each moment at its time, and starts slides at their times", () => {
+      expect([...getImageExportFrames(props)]).toEqual([
+        { imageIndex: 0, slideIndex: 0, buildIndex: 1, buildTime: 0, repeatOf: null },
+        { imageIndex: 1, slideIndex: 0, buildIndex: 1, buildTime: 250, repeatOf: 0 },
+        { imageIndex: 2, slideIndex: 0, buildIndex: 1, buildTime: 500, repeatOf: null },
+        { imageIndex: 3, slideIndex: 0, buildIndex: 1, buildTime: null, repeatOf: null },
+        { imageIndex: 4, slideIndex: 1, buildIndex: 0, buildTime: null, repeatOf: null },
+        { imageIndex: 5, slideIndex: 1, buildIndex: 0, buildTime: null, repeatOf: 4 },
+      ]);
+    });
+
+    it("keeps frame numbers when only some slides are exported", () => {
+      const selection = { slideIndices: [1], startTime: null, endTime: null };
+      expect(
+        [...getImageExportFrames({ ...props, selection })].map((frame) => frame.imageIndex),
+      ).toEqual([4, 5]);
+    });
   });
 });

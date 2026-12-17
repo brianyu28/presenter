@@ -36,7 +36,7 @@
     "node": ">=20"
   },
   "peerDependencies": {
-    "presenter": ">=0.11.0",
+    "presenter": ">=0.13.0",
     "vite": ">=6"
   },
   "peerDependenciesMeta": {
@@ -52,6 +52,7 @@
     "@babel/types": "^7.28.0",
     "magic-string": "^0.30.17",
     "marked": "^18.4.1",
+    "presenter": "link:../..",
     "typescript": "^6.0.2",
     "vite": "^6.4.3"
   }

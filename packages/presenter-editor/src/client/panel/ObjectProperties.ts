@@ -10,6 +10,7 @@ import { createField, groupProperties, makeScrubbable } from "./inspector";
 import { createCodeHint } from "./panelParts";
 import { createPropertyInput } from "./propertyInput";
 import { isPlainCode } from "../edits/valueCode";
+import { getThreeApi } from "../three/threeApi";
 
 /** Properties that aren't about how an object looks. */
 const HIDDEN_KEYS = new Set(["objectType", "description"]);
@@ -111,6 +112,38 @@ export class ObjectProperties {
     ];
   }
 
+  /** Creates a choice of a model's clips, which are the animations made for it in Blender. */
+  private createClipInput(object: SlideObject, value: unknown): HTMLElement | null {
+    const src = (object as { src?: unknown }).src;
+    const names =
+      typeof src === "string" ? (getThreeApi(this.editor)?.getModelClipNames(src) ?? []) : [];
+    if (names.length === 0 && value === null) {
+      return createElement("span", { className: "complex" }, ["This model has no clips"]);
+    }
+    const choices = [
+      null,
+      ...names,
+      ...(typeof value === "string" && !names.includes(value) ? [value] : []),
+    ];
+    const select = createElement(
+      "select",
+      {
+        onchange: () => {
+          const choice = select.value === "" ? null : select.value;
+          if (choice !== value) {
+            void this.editor.propertyEdits.change({ clip: choice });
+          }
+        },
+      },
+      choices.map((choice) =>
+        createElement("option", { value: choice ?? "", selected: choice === value }, [
+          choice ?? "None",
+        ]),
+      ),
+    );
+    return select;
+  }
+
   private createField(object: SlideObject, key: string, value: unknown): HTMLElement {
     const { preview, propertyEdits, source, styles } = this.editor;
     const { holder, isNew } = source.getTarget(object, key);
@@ -118,12 +151,14 @@ export class ObjectProperties {
     // Text can only change where the code already has it, rather than as a new option
     const isLocked = key === "text" ? !source.canChangeText(object) : choice === null;
     const input =
+      (key === "clip" ? this.createClipInput(object, value) : null) ??
       createPropertyInput(
         key,
         value,
         (newValue) => propertyEdits.change({ [key]: newValue }),
         () => styles.getColors(),
-      ) ?? createElement("span", { className: "complex" }, ["Edit in code"]);
+      ) ??
+      createElement("span", { className: "complex" }, ["Edit in code"]);
     input.setAttribute("aria-label", key);
     for (const control of [input, ...input.querySelectorAll("button, input, select")]) {
       control.toggleAttribute("disabled", isLocked);
@@ -161,9 +196,13 @@ export class ObjectProperties {
   }
 }
 
+/** Properties of 3D objects that are often null, which still have fields */
+const OPTIONAL_KEYS = new Set(["clip", "shadowFloorY"]);
+
 /** Whether a value can be shown in the panel, as opposed to something like a list of objects. */
 function isSimpleValue(key: string, value: unknown): boolean {
   return (
+    (OPTIONAL_KEYS.has(key) && value === null) ||
     key === "text" ||
     ["string", "number", "boolean"].includes(typeof value) ||
     (typeof value === "object" && value !== null && "red" in value)

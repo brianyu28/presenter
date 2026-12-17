@@ -5,6 +5,13 @@ export const EDITOR_PATH = "/__presenter-editor/";
 export const TOKEN_HEADER = "x-presenter-editor-token";
 /** Where to send an `AgentRequest` */
 export const AGENT_PATH = "api/runAgent";
+/**
+ * Where to send a file's contents as they are, for an edit that adds it to the public folder. The
+ * response is `{ upload }`, which the edit refers to it by.
+ */
+export const UPLOAD_PATH = "api/upload";
+/** The largest file that can be added to the public folder from the editor, in bytes */
+export const MAX_UPLOAD_SIZE = 1_000_000_000;
 
 /** Identifies a call in a particular version of a source file. */
 export type SiteId = string;
@@ -261,6 +268,14 @@ export interface Placement {
   readonly height: number;
 }
 
+/** Where to put a new 3D model in its scene, and how much to scale it by. */
+export interface ModelPlacement {
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+  readonly scale: number;
+}
+
 /** How to find an object in the code, so that an animation can refer to it. */
 export interface ObjectReference {
   /** The calls that only created this object, and where it is in what each one returned */
@@ -419,8 +434,8 @@ export interface AgentRequest {
   readonly canEditSharedCode: boolean;
 }
 
-/** An image in the presentation's public folder. */
-export interface DeckImage {
+/** A file in the presentation's public folder, like an image or a 3D model. */
+export interface PublicFile {
   /** Relative to the public folder, which is how objects refer to it */
   readonly name: string;
   /** In bytes */
@@ -597,6 +612,12 @@ export interface Api {
     path: OptionPath;
     value: StaticValue | ColorValue | ListValue;
   }): Result<HistoryState>;
+  /**
+   * Adds a part of a 3D model to the ones that can be changed and animated, as a `ThreeModelNode` in
+   * the `nodes` of the call that creates the model. It's found by its `path`, like "Body/Cube", if
+   * other parts have the same name, and by its name otherwise.
+   */
+  addModelNode(request: { site: SiteId; name: string; path?: string }): Result<HistoryState>;
 
   /** Adds an object to the slide that a call creates. */
   addObject(request: {
@@ -608,10 +629,42 @@ export interface Api {
     slide: SiteId;
     /** The file's name, or where it is in the public folder if it's already there */
     name: string;
-    /** The image's contents in base 64, or null to use one that's already in the public folder */
-    data: string | null;
+    /**
+     * The file's contents, sent to `UPLOAD_PATH`, or null to use one that's already in the public
+     * folder. A new file is only saved if the public folder doesn't already have the same one.
+     */
+    upload: string | null;
     placement: Placement;
   }): Result<HistoryState>;
+  /**
+   * Adds a 3D scene with a model from a .glb file in it, whose camera looks at the middle of the
+   * scene from a little above. A new file goes in the public folder's models folder.
+   */
+  addSceneWithModel(request: {
+    slide: SiteId;
+    /** The file's name, or where it is in the public folder if it's already there */
+    name: string;
+    /** As for `addImage` */
+    upload: string | null;
+    placement: Placement;
+    model: ModelPlacement;
+    /** Where the bottom of the model is, which is where its shadow falls */
+    floorY: number;
+  }): Result<HistoryState>;
+  /** Adds a model from a .glb file to a 3D scene, after the scene's other objects. */
+  addModelToScene(request: {
+    /** The call that creates the scene */
+    scene: SiteId;
+    name: string;
+    upload: string | null;
+    model: ModelPlacement;
+  }): Result<HistoryState>;
+  /**
+   * Sets the presentation's audio to a file, as the `soundtrack` of the call that creates the
+   * presentation, in place of any it has already. A new file goes in the public folder's audio
+   * folder.
+   */
+  setSoundtrack(request: { site: SiteId; name: string; upload: string }): Result<HistoryState>;
   /**
    * Adds copies of objects in front of them. Each can come with changes to its code to make to the
    * copy instead, which are left out if the code isn't part of what's copied.
@@ -629,6 +682,11 @@ export interface Api {
     after: ListItem;
     component: string | null;
     title: string;
+    /**
+     * Gives the slide a duration and one build that plays straight away, for presentations that are
+     * videos, in milliseconds, or null for an ordinary slide.
+     */
+    duration?: number | null;
   }): Result<HistoryState>;
   duplicateSlide(request: { item: ListItem }): Result<HistoryState>;
 
@@ -657,6 +715,11 @@ export interface Api {
     place: AnimationPlace;
     /** Anything else to change, like hiding an object that's going to fade in */
     changes: Change[];
+    /**
+     * How long the animation waits to start, in milliseconds, which replaces any delay that it
+     * copies from another animation. Pauses and components' own animations don't have delays.
+     */
+    delay?: number;
   }): Result<HistoryState>;
   /** Moves a build's animations, or only one part of it. */
   moveAnimation(request: {
@@ -688,7 +751,9 @@ export interface Api {
   /** Saves code that's been edited, unless the file has changed or the code can't be read */
   saveCode(request: { file: string; before: string; code: string }): Result<CodeSaveResult>;
 
-  getImages(request: Record<string, never>): DeckImage[];
+  getImages(request: Record<string, never>): PublicFile[];
+  /** Lists the .glb 3D models in the public folder */
+  getModels(request: Record<string, never>): PublicFile[];
   getTheme(request: Record<string, never>): ThemeGroup[];
   setThemeValue(request: { file: string; value: ThemeValue; text: string }): Result<HistoryState>;
   /** Returns the file that it's exported to, or the packages to install first */

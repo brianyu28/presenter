@@ -9,19 +9,24 @@ import { ThreeModelNode } from "../objects/ThreeModelNode";
 import { ThreeModelTarget } from "../objects/ThreeModelTarget";
 import { colorToThreeHex } from "./colorToThreeHex";
 import { degreesToRadians } from "./degreesToRadians";
+import { getMaterials, isMesh } from "./isMesh";
 import {
   collectObjectPaths,
   getPresenterId,
   modelTargetToString,
   objectPathMatches,
 } from "./modelPaths";
-import {
-  isMesh,
-  isRendererOwnedResource,
-  markRendererOwnedResource,
-} from "./rendererOwnedResources";
+import { warnOnce } from "./warnOnce";
 
-const loggedTargetWarningKeys = new Set<string>();
+/**
+ * The materials that each mesh in a copy of a model is drawn with when they're changed, one for
+ * each of its own. They're kept between frames and copied from its own each time, since a new
+ * material would need its shader to be made again.
+ */
+const changedMaterialsByMesh = new WeakMap<Three.Mesh, (CustomizableMaterial | undefined)[]>();
+
+/** Whether each changed material was see-through when it was last drawn, which its shader uses */
+const transparencyByMaterial = new WeakMap<Three.Material, boolean>();
 
 interface MaterialOverrideState {
   readonly opacity: number;
@@ -44,6 +49,31 @@ export function applyModelOverrides(
   applyModelMaterialOverrides(object, model);
   applyModelMaterialTargetOverrides(object, model, originalModel, getCurrentObject);
   applyModelNodeOverrides(object, model, originalModel, getCurrentObject);
+
+  // A material's shader depends on whether it's see-through, so it's made again when that changes
+  object.traverse((child) => {
+    if (!isMesh(child)) {
+      return;
+    }
+    for (const material of getMaterials(child)) {
+      const wasTransparent = transparencyByMaterial.get(material);
+      if (wasTransparent !== undefined && wasTransparent !== material.transparent) {
+        material.needsUpdate = true;
+        transparencyByMaterial.set(material, material.transparent);
+      }
+    }
+  });
+}
+
+/** Disposes of the changed materials in a copy of a model, once the copy isn't needed. */
+export function disposeChangedMaterials(object: Three.Object3D): void {
+  object.traverse((child) => {
+    if (isMesh(child)) {
+      for (const material of changedMaterialsByMesh.get(child) ?? []) {
+        material?.dispose();
+      }
+    }
+  });
 }
 
 function applyModelMaterialOverrides(object: Three.Object3D, model: ThreeModel): void {
@@ -136,6 +166,13 @@ function applyNodeMaterialOverrides(object: Three.Object3D, node: ThreeModelNode
   });
 }
 
+/** Finds the parts of a copy of a model that a node changes. */
+export function findNodeObjects(root: Three.Object3D, node: ThreeModelNode): Three.Object3D[] {
+  return collectObjectPaths(root)
+    .filter((objectPath) => nodeMatchesTarget(objectPath, node))
+    .map(({ object }) => object);
+}
+
 function nodeMatchesTarget(
   objectPath: { readonly object: Three.Object3D; readonly path: readonly string[] },
   target: ThreeModelNode,
@@ -173,17 +210,12 @@ function warnForTargetMatchCount(
   }
 
   const targetDescription = modelTargetToString(target);
-  const key = `${src}:${targetType}:${targetDescription}:${matchCount}`;
-  if (loggedTargetWarningKeys.has(key)) {
-    return;
-  }
-
-  loggedTargetWarningKeys.add(key);
-  const message =
+  warnOnce(
+    `${src}:${targetType}:${targetDescription}:${matchCount}`,
     matchCount === 0
       ? `ThreeModel ${src} did not find ${targetType} target ${targetDescription}.`
-      : `ThreeModel ${src} found ${matchCount} ${targetType} targets for ${targetDescription}. Use a path or presenterId to make the target unique.`;
-  console.warn(message);
+      : `ThreeModel ${src} found ${matchCount} ${targetType} targets for ${targetDescription}. Use a path or presenterId to make the target unique.`,
+  );
 }
 
 function updateMeshMaterials(
@@ -191,40 +223,48 @@ function updateMeshMaterials(
   state: MaterialOverrideState,
   predicate: (material: Three.Material) => boolean,
 ): void {
-  const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+  const materials = getMaterials(mesh);
   let didUpdate = false;
-  const updatedMaterials = materials.map((material) => {
+  const updatedMaterials = materials.map((material, index) => {
     if (!predicate(material)) {
       return material;
     }
     didUpdate = true;
-    const updatedMaterial = getWritableMaterial(material);
+    const updatedMaterial = getChangedMaterial(mesh, index, material);
     applyMaterialOverride(updatedMaterial, state);
     return updatedMaterial;
   });
 
-  if (!didUpdate) {
-    return;
-  }
-
-  if (Array.isArray(mesh.material)) {
-    mesh.material = updatedMaterials;
-  } else {
-    const updatedMaterial = updatedMaterials[0];
-    if (updatedMaterial !== undefined) {
-      mesh.material = updatedMaterial;
-    }
+  if (didUpdate) {
+    mesh.material = Array.isArray(mesh.material) ? updatedMaterials : updatedMaterials[0]!;
   }
 }
 
-function getWritableMaterial(material: Three.Material): CustomizableMaterial {
-  if (isRendererOwnedResource(material)) {
-    return material as CustomizableMaterial;
+/**
+ * Returns the material that a mesh is drawn with when one of its materials is changed, which is
+ * the material itself if it has already been changed in this frame.
+ */
+function getChangedMaterial(
+  mesh: Three.Mesh,
+  index: number,
+  material: Three.Material,
+): CustomizableMaterial {
+  let changedMaterials = changedMaterialsByMesh.get(mesh);
+  if (changedMaterials === undefined) {
+    changedMaterials = [];
+    changedMaterialsByMesh.set(mesh, changedMaterials);
   }
-
-  const updatedMaterial = material.clone() as CustomizableMaterial;
-  markRendererOwnedResource(updatedMaterial);
-  return updatedMaterial;
+  const changedMaterial = changedMaterials[index];
+  if (changedMaterial === material) {
+    return changedMaterial;
+  }
+  if (changedMaterial === undefined) {
+    const newMaterial = material.clone() as CustomizableMaterial;
+    changedMaterials[index] = newMaterial;
+    transparencyByMaterial.set(newMaterial, newMaterial.transparent);
+    return newMaterial;
+  }
+  return changedMaterial.copy(material);
 }
 
 function applyMaterialOverride(material: CustomizableMaterial, state: MaterialOverrideState): void {

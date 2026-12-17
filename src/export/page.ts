@@ -26,8 +26,13 @@ export async function renderPage({
   pagePath,
   task,
 }: Args): Promise<void> {
-  const send = async (type: string, body: BodyInit | null = null, name: string = "") => {
-    const url = `${pagePath}/${type}?name=${encodeURIComponent(name)}`;
+  const send = async (
+    type: string,
+    body: BodyInit | null = null,
+    name: string = "",
+    source: string = "",
+  ) => {
+    const url = `${pagePath}/${type}?name=${encodeURIComponent(name)}&source=${encodeURIComponent(source)}`;
     const response = await fetch(url, { method: "POST", body });
     if (!response.ok) {
       throw new Error("Could not save an image.");
@@ -52,7 +57,12 @@ export async function renderPage({
         presentation,
         objectRenderers,
         isAnimatedExport: true,
-        onRenderImage: ({ blob, filename }) => send("image", blob, filename),
+        // Frames are named by their numbers. One that looks the same as the last one is sent as a
+        // copy of it.
+        onRenderImage: ({ blob, imageIndex, repeatOf }) =>
+          repeatOf === null
+            ? send("image", blob, String(imageIndex))
+            : send("repeat", null, String(imageIndex), String(repeatOf)),
       }).render();
     }
     await send("finished");

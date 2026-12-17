@@ -6,7 +6,10 @@
     "moduleResolution": "bundler",
     "noEmit": true,
     "noUncheckedIndexedAccess": true,
-    "paths": { "presenter": ["../../src/index.ts"] },
+    "paths": {
+      "presenter": ["../../src/index.ts"],
+      "presenter/3d": ["../../src/3d/index.ts"]
+    },
     "skipLibCheck": true,
     "strict": true,
     "target": "es2022",

@@ -103,19 +103,30 @@ for (const type of ["pointerup", "pointercancel"]) {
  * Shows a menu where the pointer is, like the one that the system shows for a right-click. It
  * stays open until something in it is chosen, or until a click somewhere else or Escape.
  */
-export function showContextMenu(event: MouseEvent, items: ContextMenuItem[]): void {
+export function showContextMenu(
+  event: Pick<MouseEvent, "clientX" | "clientY">,
+  items: ContextMenuItem[],
+  /** Called when it closes, after anything chosen in it */
+  onClose?: () => void,
+): void {
   // On macOS, right-clicks open menus when the button goes down, and the browser closes a menu
   // when a click ends outside of it, which this one would right away
   if (isPointerDown) {
-    window.addEventListener("pointerup", () => setTimeout(() => openContextMenu(event, items)), {
-      once: true,
-    });
+    window.addEventListener(
+      "pointerup",
+      () => setTimeout(() => openContextMenu(event, items, onClose)),
+      { once: true },
+    );
   } else {
-    openContextMenu(event, items);
+    openContextMenu(event, items, onClose);
   }
 }
 
-function openContextMenu({ clientX, clientY }: MouseEvent, items: ContextMenuItem[]): void {
+function openContextMenu(
+  { clientX, clientY }: Pick<MouseEvent, "clientX" | "clientY">,
+  items: ContextMenuItem[],
+  onClose: (() => void) | undefined,
+): void {
   const menu = createElement(
     "div",
     { className: "menu context-menu", role: "menu" },
@@ -144,6 +155,7 @@ function openContextMenu({ clientX, clientY }: MouseEvent, items: ContextMenuIte
   menu.addEventListener("toggle", (event) => {
     if (event.newState === "closed") {
       menu.remove();
+      onClose?.();
     }
   });
   document.body.append(menu);

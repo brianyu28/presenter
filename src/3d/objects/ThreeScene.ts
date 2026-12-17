@@ -4,6 +4,7 @@ import { SlideObject } from "../../types/SlideObject";
 import { ThreeCameraType } from "./ThreeCameraType";
 import { ThreeMesh } from "./ThreeMesh";
 import { ThreeObjectType } from "./ThreeObjectType";
+import { ThreeToneMapping } from "./ThreeToneMapping";
 
 export interface ThreeScene extends SlideObject {
   readonly objectType: typeof ThreeObjectType.SCENE;
@@ -36,6 +37,30 @@ export interface ThreeScene extends SlideObject {
   readonly directionalLightX: number;
   readonly directionalLightY: number;
   readonly directionalLightZ: number;
+  /**
+   * Whether the directional light casts shadows from the meshes onto each other. Presenter groups,
+   * wireframes, and meshes that are mostly see-through don't cast them.
+   */
+  readonly shadows: boolean;
+  /**
+   * The height of an invisible floor that shows shadows, or null for none. With shadows, it makes
+   * objects look like they're standing on something, without drawing the floor itself.
+   */
+  readonly shadowFloorY: number | null;
+  /** How dark shadows on the floor are, from 0 to 1 */
+  readonly shadowFloorOpacity: number;
+  /**
+   * How strongly soft light from all around, like in a photo studio, lights the scene. It makes
+   * models from Blender look like they do there, with their metal and shine.
+   */
+  readonly environmentLightIntensity: number;
+  /**
+   * How the scene's lighting is mapped to colors on screen. A filmic one softens bright highlights,
+   * like in Blender, while none keeps flat colors exact.
+   */
+  readonly toneMapping: ThreeToneMapping;
+  /** How bright the scene is, before tone mapping */
+  readonly exposure: number;
 }
 
 export function ThreeScene(
@@ -73,6 +98,12 @@ export function ThreeScene(
     directionalLightX: 3,
     directionalLightY: 4,
     directionalLightZ: 5,
+    shadows: false,
+    shadowFloorY: null,
+    shadowFloorOpacity: 0.25,
+    environmentLightIntensity: 0,
+    toneMapping: ThreeToneMapping.NONE,
+    exposure: 1,
     ...props,
   });
 }

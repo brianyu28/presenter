@@ -14,18 +14,84 @@ import { ThreePresenterGroup } from "../objects/ThreePresenterGroup";
 import { ThreeScene } from "../objects/ThreeScene";
 import { ThreeSphere } from "../objects/ThreeSphere";
 import { ThreeModules } from "../types/ThreeModules";
-import { applyModelOverrides } from "./applyModelOverrides";
 import { colorToThreeHex } from "./colorToThreeHex";
 import { createMeshResourceCache } from "./createMeshResourceCache";
 import { degreesToRadians } from "./degreesToRadians";
-import { getLoadedModelScene } from "./modelCache";
-import { markRendererOwnedResource } from "./rendererOwnedResources";
+import { disposeWhenCollected } from "./disposeWhenCollected";
+import { getMaterials } from "./isMesh";
+import { disposeModelCopy, ModelCopy, updateModelCopy } from "./modelCopies";
 
 const getGeometry = createMeshResourceCache<Three.BufferGeometry>();
 const getTexture = createMeshResourceCache<Three.CanvasTexture<HTMLCanvasElement>>();
 
-const loggedMissingModels = new Set<string>();
+/**
+ * What's kept for a mesh from one frame to the next and changed to match it, since making it again
+ * for every frame is slow, especially for models.
+ */
+interface DrawnMesh {
+  /** The mesh for a box, sphere, or presenter group, whose material is its own */
+  shape: Three.Mesh | null;
+  /** The copy for a model */
+  model: ModelCopy | null;
+}
 
+const drawnByMesh = new WeakMap<ThreeMesh, DrawnMesh>();
+
+/** Returns the object for a mesh as it was last drawn, if it has been. */
+export function getDrawnObject3D(mesh: ThreeMesh): Three.Object3D | null {
+  const drawn = drawnByMesh.get(mesh);
+  return drawn?.model?.root ?? drawn?.shape ?? null;
+}
+
+function getDrawnMesh(originalMesh: ThreeMesh): DrawnMesh {
+  let drawn = drawnByMesh.get(originalMesh);
+  if (drawn === undefined) {
+    const newDrawn: DrawnMesh = { shape: null, model: null };
+    drawnByMesh.set(originalMesh, newDrawn);
+    disposeWhenCollected(originalMesh, {
+      dispose: () => {
+        if (newDrawn.shape !== null) {
+          disposeShapeMaterials(newDrawn.shape);
+        }
+        if (newDrawn.model !== null) {
+          disposeModelCopy(newDrawn.model);
+        }
+      },
+    });
+    drawn = newDrawn;
+  }
+  return drawn;
+}
+
+/**
+ * Returns the mesh for a box, sphere, or presenter group, which is made again if it had a
+ * different kind of material.
+ */
+function getShape<TMaterial extends Three.Material>(
+  THREE: typeof Three,
+  originalMesh: ThreeMesh,
+  geometry: Three.BufferGeometry,
+  Material: new () => TMaterial,
+): Three.Mesh<Three.BufferGeometry, TMaterial> {
+  const drawn = getDrawnMesh(originalMesh);
+  if (drawn.shape === null || !(drawn.shape.material instanceof Material)) {
+    if (drawn.shape !== null) {
+      disposeShapeMaterials(drawn.shape);
+    }
+    drawn.shape = new THREE.Mesh(geometry, new Material());
+  }
+  drawn.shape.geometry = geometry;
+  return drawn.shape as Three.Mesh<Three.BufferGeometry, TMaterial>;
+}
+
+/** Disposes of a shape's material. Its geometry and texture are cached, and disposed of there. */
+function disposeShapeMaterials(shape: Three.Mesh): void {
+  for (const material of getMaterials(shape)) {
+    material.dispose();
+  }
+}
+
+/** Returns the object for a mesh in a scene, changed to match how the mesh is now. */
 export function createObject3D(
   THREE: typeof Three,
   cloneModel: ThreeModules["cloneModel"],
@@ -40,6 +106,7 @@ export function createObject3D(
       return createSphere(THREE, mesh as ThreeSphere, originalMesh);
     case ThreeObjectType.MODEL:
       return createModel(
+        THREE,
         cloneModel,
         mesh as ThreeModel,
         originalMesh as ThreeModel,
@@ -59,7 +126,7 @@ function createBox(THREE: typeof Three, box: ThreeBox, originalMesh: ThreeMesh):
     [width, height, depth],
     () => new THREE.BoxGeometry(width, height, depth),
   );
-  return new THREE.Mesh(geometry, createMaterial(THREE, box));
+  return updateMesh(THREE, originalMesh, geometry, box);
 }
 
 function createSphere(
@@ -73,7 +140,32 @@ function createSphere(
     [radius, widthSegments, heightSegments],
     () => new THREE.SphereGeometry(radius, widthSegments, heightSegments),
   );
-  return new THREE.Mesh(geometry, createMaterial(THREE, sphere));
+  return updateMesh(THREE, originalMesh, geometry, sphere);
+}
+
+/** Returns the mesh for a box or sphere, with its geometry and material changed to match. */
+function updateMesh(
+  THREE: typeof Three,
+  originalMesh: ThreeMesh,
+  geometry: Three.BufferGeometry,
+  mesh: ThreeMesh,
+): Three.Mesh {
+  const object = getShape(THREE, originalMesh, geometry, THREE.MeshStandardMaterial);
+  const { material } = object;
+  const opacity = mesh.opacity * getAlphaForColor(mesh.color);
+  material.color.setHex(colorToThreeHex(mesh.color));
+  material.opacity = opacity;
+  material.wireframe = mesh.wireframe;
+  setTransparent(material, opacity < 1);
+  return object;
+}
+
+/** Changes whether a material is transparent, which needs its shader to be made again. */
+function setTransparent(material: Three.Material, isTransparent: boolean): void {
+  if (material.transparent !== isTransparent) {
+    material.transparent = isTransparent;
+    material.needsUpdate = true;
+  }
 }
 
 function createPresenterGroup(
@@ -122,52 +214,45 @@ function createPresenterGroup(
     () => new THREE.PlaneGeometry(group.width, group.height),
   );
 
-  const material = new THREE.MeshBasicMaterial({
-    color: colorToThreeHex(group.color),
-    map: texture,
-    opacity: group.opacity * getAlphaForColor(group.color),
-    side: group.doubleSided ? THREE.DoubleSide : THREE.FrontSide,
-    transparent: true,
-    wireframe: group.wireframe,
-  });
-  markRendererOwnedResource(material);
-
-  return new THREE.Mesh(geometry, material);
+  const object = getShape(THREE, originalMesh, geometry, THREE.MeshBasicMaterial);
+  // A flat picture of slide objects would cast a solid rectangle, whatever is see-through in it
+  object.userData.castsNoShadow = true;
+  const { material } = object;
+  material.color.setHex(colorToThreeHex(group.color));
+  material.opacity = group.opacity * getAlphaForColor(group.color);
+  material.wireframe = group.wireframe;
+  setTransparent(material, true);
+  // The shader depends on the texture and which sides are drawn, so it's made again when they change
+  const side = group.doubleSided ? THREE.DoubleSide : THREE.FrontSide;
+  if (material.map !== texture || material.side !== side) {
+    material.map = texture;
+    material.side = side;
+    material.needsUpdate = true;
+  }
+  return object;
 }
 
 function createModel(
+  THREE: typeof Three,
   cloneModel: ThreeModules["cloneModel"],
   model: ThreeModel,
   originalModel: ThreeModel,
   getCurrentObject: <TObject extends SlideObject>(object: TObject) => TObject | undefined,
 ): Three.Object3D | null {
-  if (model.src === "") {
-    return null;
+  const drawn = getDrawnMesh(originalModel);
+  const copy = updateModelCopy(
+    THREE,
+    cloneModel,
+    drawn.model,
+    model,
+    originalModel,
+    getCurrentObject,
+  );
+  if (drawn.model !== null && drawn.model !== copy) {
+    disposeModelCopy(drawn.model);
   }
-
-  const modelScene = getLoadedModelScene(model.src);
-  if (modelScene === null) {
-    if (!loggedMissingModels.has(model.src)) {
-      loggedMissingModels.add(model.src);
-      console.warn(`3D model was not preloaded: ${model.src}`);
-    }
-    return null;
-  }
-
-  const clonedScene = cloneModel(modelScene);
-  applyModelOverrides(clonedScene, model, originalModel, getCurrentObject);
-  return clonedScene;
-}
-
-function createMaterial(THREE: typeof Three, mesh: ThreeMesh): Three.MeshStandardMaterial {
-  const material = new THREE.MeshStandardMaterial({
-    color: colorToThreeHex(mesh.color),
-    opacity: mesh.opacity * getAlphaForColor(mesh.color),
-    transparent: mesh.opacity < 1 || getAlphaForColor(mesh.color) < 1,
-    wireframe: mesh.wireframe,
-  });
-  markRendererOwnedResource(material);
-  return material;
+  drawn.model = copy;
+  return copy?.root ?? null;
 }
 
 export function applyMeshTransform(object: Three.Object3D, mesh: ThreeMesh): void {

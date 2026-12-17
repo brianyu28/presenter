@@ -4,6 +4,8 @@ import type { Editor } from "../editor";
 import { createElement } from "../interface/dom";
 import { getHandles } from "./handles";
 import type { Bounds } from "./hitTesting";
+import { ThreeHandles } from "../three/ThreeHandles";
+import { measureScene, measureThree } from "../three/measuring";
 
 /** The smallest that an object can be on the screen and still have handles on every side. */
 const MINIMUM_SIZE_FOR_HANDLES = 28;
@@ -20,9 +22,12 @@ export class Overlay {
   private readonly extraOutlines: HTMLElement[] = [];
 
   private readonly handleElements = new Map<string, HTMLElement>();
+  /** Arrows and rings for moving and turning objects in 3D scenes */
+  private readonly threeHandles: ThreeHandles;
 
   constructor(private readonly editor: Editor) {
     const { ghost, pointerInput, pointing } = editor;
+    this.threeHandles = new ThreeHandles(editor);
     this.element = createElement("div", { className: "overlay" }, [
       pointing.areaBox,
       pointerInput.selectionBox,
@@ -30,6 +35,7 @@ export class Overlay {
       ghost.path,
       this.hoverOutline,
       this.outline,
+      this.threeHandles.element,
     ]);
   }
 
@@ -43,6 +49,7 @@ export class Overlay {
     this.outline.classList.toggle("animating", build.changedAnimation !== null);
     if (playback.isPlaying) {
       this.outline.hidden = true;
+      this.threeHandles.hide();
       return;
     }
     // What's selected is where it starts, if that's what changes to it go to
@@ -53,6 +60,7 @@ export class Overlay {
     );
     ghost.update();
     pointing.showArea();
+    this.threeHandles.update();
   }
 
   /** Puts outlines around boxes, for the main object and any others, like while they're dragged. */
@@ -72,6 +80,7 @@ export class Overlay {
   hideSelection(): void {
     this.outlineSelection(null, []);
     this.showHover(null);
+    this.threeHandles.hide();
   }
 
   /** Puts an element over part of the canvas, or hides it. */
@@ -79,6 +88,15 @@ export class Overlay {
     const overlayBounds = bounds && this.editor.stage.getOverlayBounds(bounds);
     element.hidden = overlayBounds === null;
     if (overlayBounds !== null) {
+      // An outline at the edge of the overlay would be cut off, so it goes inside instead
+      const { clientHeight, clientWidth } = this.element;
+      element.classList.toggle(
+        "inset",
+        overlayBounds.x < 2 ||
+          overlayBounds.y < 2 ||
+          overlayBounds.x + overlayBounds.width > clientWidth - 2 ||
+          overlayBounds.y + overlayBounds.height > clientHeight - 2,
+      );
       element.style.left = `${overlayBounds.x}px`;
       element.style.top = `${overlayBounds.y}px`;
       element.style.width = `${overlayBounds.width}px`;
@@ -87,7 +105,14 @@ export class Overlay {
   }
 
   private getBounds(object: SlideObject): Bounds | null {
-    return this.editor.session?.hitTester.getBounds(object) ?? null;
+    // Objects in 3D scenes aren't drawn on their own, so they're measured in the scene instead
+    return (
+      // A scene's edges matter even where nothing's drawn, since that's where its objects can go
+      measureScene(this.editor, object) ??
+      this.editor.session?.hitTester.getBounds(object) ??
+      measureThree(this.editor, object)?.bounds ??
+      null
+    );
   }
 
   private updateHandles(bounds: Bounds): void {

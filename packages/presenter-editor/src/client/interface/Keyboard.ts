@@ -1,3 +1,5 @@
+import { createChangeChoice } from "../animation/AnimationEdits";
+import { FRAME_TOLERANCE, getSlideStart } from "../animation/video";
 import type { Editor } from "../editor";
 import { isTyping } from "./dom";
 import { createShortcutsDialog } from "./shortcuts";
@@ -18,17 +20,28 @@ const NUDGE_DIRECTIONS: Partial<Record<string, readonly [number, number]>> = {
 /** Keys that work while all of the slides are showing. */
 const GRID_KEYS = new Set(["`", "Escape", "?", "ArrowLeft", "ArrowRight", " ", "[", "]"]);
 
+/** How far past a marker the playhead can be while playing for "previous" to skip it */
+const PLAYING_MARKER_GAP = 300;
+
 /** Keyboard shortcuts. The ones that people need to know about are listed in `shortcuts.ts` too. */
 export class Keyboard {
   readonly shortcutsDialog = createShortcutsDialog(() => ({
     sendKey: this.editor.settings.current.sendKey,
     hasAgent: this.editor.agents.current !== undefined,
+    isVideo: this.editor.audio.isVideo,
   }));
+
+  /** Whether the focus was last moved with Tab, rather than by clicking */
+  private isTabbing = false;
 
   constructor(private readonly editor: Editor) {}
 
   start(): void {
     window.addEventListener("keydown", (event) => this.onKeyDown(event));
+    window.addEventListener("pointerdown", () => (this.isTabbing = false), { capture: true });
+    window.addEventListener("keydown", (event) => event.key === "Tab" && (this.isTabbing = true), {
+      capture: true,
+    });
   }
 
   /** Keys that work while ⌘ or Control is held down. */
@@ -60,12 +73,30 @@ export class Keyboard {
   /** Keys that work on their own, or with Shift if that's part of typing them. */
   private readonly keys: Partial<Record<string, KeyAction>> = {
     " ": ({ target }) => {
-      // Other buttons are pressed by this key. Like in a presentation, it goes to the next build.
+      // Buttons that were chosen with the keyboard are pressed by this key, but ones that were
+      // clicked keep the focus, so the key does what it usually does instead. That includes a menu
+      // button that gets the focus back when its menu closes. Like in a presentation, it goes to
+      // the next build.
       const canStep =
         !(target instanceof HTMLButtonElement) ||
+        !this.isTabbing ||
+        !target.matches(":focus-visible") ||
         this.editor.animationControls.timeline.findList(target) !== null;
+      // In a video, it plays and pauses along with the audio, unless all of the slides are showing
+      if (canStep && this.editor.audio.isVideo && !this.editor.overview.gridView.isOpen) {
+        return this.editor.playback.togglePlaying();
+      }
       return canStep && this.editor.navigation.step(1);
     },
+    m: () => this.toggleMarker(),
+    // For keyframe, since this is the most common animation
+    k: () => this.addChange(),
+    ",": () => this.goToMarker(-1),
+    ".": () => this.goToMarker(1),
+    // Like in audio and video apps, these go back to the start
+    Home: () => this.goToSlideStart(),
+    // Unless a button is focused, since this key presses it
+    Enter: ({ target }) => !(target instanceof HTMLButtonElement) && this.goToSlideStart(),
     ArrowLeft: () => this.editor.navigation.step(-1),
     ArrowRight: () => this.editor.navigation.step(1),
     Backspace: ({ target }) => this.remove(target),
@@ -80,10 +111,78 @@ export class Keyboard {
     p: () => this.editor.agents.toggleComposer(),
     "/": () => this.editor.agents.toggleComposer(true),
     g: () => this.editor.navigation.typeGoCommand(""),
-    r: () => this.editor.playback.play(),
+    r: () => this.editor.playback.playSlide(),
     "`": () => this.editor.overview.toggleGrid(),
     "?": () => this.shortcutsDialog.open(),
   };
+
+  /** Where the playhead is in a video, or null if this isn't a video. */
+  private getVideoTime(): number | null {
+    const { audio, playback, position, session } = this.editor;
+    if (!audio.isVideo || session === null) {
+      return null;
+    }
+    return playback.videoTime ?? getSlideStart(session.presentation, position.slideIndex);
+  }
+
+  /**
+   * Marks where the playhead is in a video, to line animations up with what's heard there, or
+   * removes the marker that the playhead is on.
+   */
+  private toggleMarker(): boolean {
+    const { animationControls, audio } = this.editor;
+    const time = this.getVideoTime();
+    if (time === null) {
+      return false;
+    }
+    const existing = audio.markers.find((marker) => Math.abs(marker - time) <= FRAME_TOLERANCE);
+    if (existing === undefined) {
+      audio.addMarker(time);
+    } else {
+      audio.removeMarker(existing);
+    }
+    animationControls.updateTimeline();
+    return true;
+  }
+
+  /** Moves the playhead to the next or previous marker, which can be on another slide. */
+  private goToMarker(direction: 1 | -1): boolean {
+    const { audio, playback } = this.editor;
+    const time = this.getVideoTime();
+    if (time === null) {
+      return false;
+    }
+    // While playing, the playhead has moved on a little since it was at the last marker
+    const gap = playback.isPlaying ? PLAYING_MARKER_GAP : FRAME_TOLERANCE;
+    const markers = direction === 1 ? audio.markers : [...audio.markers].reverse();
+    const marker = markers.find((each) => (each - time) * direction > gap);
+    if (marker !== undefined) {
+      playback.seekVideo(marker);
+    }
+    return true;
+  }
+
+  /**
+   * Adds an animation that changes the selected object in the current build, or in a new one at
+   * the start of the slide, so that changes to it then go there.
+   */
+  private addChange(): void {
+    const { animations, messages, position, selection } = this.editor;
+    if (selection.main === null) {
+      messages.showNote("Select an object to animate it.");
+      return;
+    }
+    void animations.add(createChangeChoice([]), position.buildIndex === 0);
+  }
+
+  private goToSlideStart(): boolean {
+    const { audio, playback, position, session } = this.editor;
+    if (!audio.isVideo || session === null) {
+      return false;
+    }
+    playback.seekVideo(getSlideStart(session.presentation, position.slideIndex));
+    return true;
+  }
 
   private onKeyDown(event: KeyboardEvent): void {
     const isCommand = event.metaKey || event.ctrlKey;
@@ -177,7 +276,7 @@ export class Keyboard {
 
   /** Leaves whatever was started last, or selects less. */
   private cancel(): void {
-    const { dragging, nudging, overview, pointing, selection } = this.editor;
+    const { animationControls, dragging, nudging, overview, pointing, selection } = this.editor;
     if (overview.gridView.isOpen) {
       overview.toggleGrid(false);
     } else if (pointing.isActive) {
@@ -185,6 +284,9 @@ export class Keyboard {
     } else if (dragging.isActive) {
       nudging.cancel();
       dragging.cancel();
+    } else if (animationControls.timeline.range !== null) {
+      // Part of a video's slide that's chosen in the timeline
+      animationControls.timeline.clearRange();
     } else {
       selection.selectParent();
     }

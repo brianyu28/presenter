@@ -3,6 +3,8 @@ import type { SlideObject } from "presenter";
 import type { Editor } from "../editor";
 import { createElement } from "../interface/dom";
 import { getChildren } from "../session/objects";
+import { findCameraScene, startCameraDrag } from "../three/cameraDragging";
+import { selectThreePart } from "../three/picking";
 import type { PointerState } from "./Dragging";
 import type { Handle } from "./handles";
 import { Bounds, Point } from "./hitTesting";
@@ -63,11 +65,25 @@ export class PointerInput {
     if (event.button !== 0 || editor.textEditor.contains(target)) {
       return;
     }
+    // In a video, the slide stays as it is at the playhead, so objects are chosen as they look there
+    if (editor.audio.isVideo) {
+      editor.playback.pause();
+    }
     // Saves anything that's being typed first
     (document.activeElement as HTMLElement | null)?.blur();
+    const handle = (target.dataset["handle"] ?? null) as Handle | null;
+    // Dragging where nothing is in a selected 3D scene moves its camera
+    if (
+      handle === null &&
+      !editor.pointing.isActive &&
+      !this.isOnStart(editor.stage.getPoint(event)) &&
+      startCameraDrag(editor, event)
+    ) {
+      return;
+    }
     editor.overlay.element.setPointerCapture(event.pointerId);
     const gesture: Gesture = {
-      handle: (target.dataset["handle"] ?? null) as Handle | null,
+      handle,
       down: event,
       lastMove: null,
       hasStarted: false,
@@ -113,9 +129,11 @@ export class PointerInput {
     if (this.gesture !== null || pointing.isActive || edits.isBusy || dragging.isActive) {
       return;
     }
-    const picked = selection.pick(stage.getPoint(event));
+    const point = stage.getPoint(event);
+    const picked = selection.pick(point);
     const isSelected = picked?.object === selection.main?.object;
     overlay.showHover(picked === null || isSelected ? null : picked.object);
+    overlay.element.classList.toggle("three-camera", findCameraScene(this.editor, point) !== null);
   }
 
   private endGesture(state: PointerState, type: "finish" | "cancel"): void {
@@ -255,6 +273,10 @@ export class PointerInput {
   private async onDoubleClick(event: MouseEvent): Promise<void> {
     const { agents, selection, session, stage, textEditor } = this.editor;
     if (selection.main === null || session === null || agents.isRunning) {
+      return;
+    }
+    // Objects in 3D scenes aren't drawn on their own, so they're found in the scene instead
+    if (selectThreePart(this.editor, stage.getPoint(event))) {
       return;
     }
     const { object, parents } = selection.main;

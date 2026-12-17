@@ -10,7 +10,7 @@ import { editorPlugin } from "./editorPlugin";
 import { readPresenterVersion } from "./versions";
 
 /** The first version of Presenter.js that tells the editor enough about what it's drawing. */
-const MINIMUM_VERSION = "0.11";
+const MINIMUM_VERSION = "0.13";
 
 /** The newest version of Presenter.js that the editor was built with, filled in by the build */
 declare const __PRESENTER_VERSION__: string;

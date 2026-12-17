@@ -989,6 +989,7 @@ main.zoomed + .zoom-controls {
 
 .timeline {
   --labels: 200px;
+  --marker: #e0a100;
   background: var(--surface);
   border-top: 1px solid var(--border);
   display: flex;
@@ -1042,6 +1043,12 @@ main.zoomed + .zoom-controls {
   flex: none;
   gap: 4px;
   min-width: 0;
+}
+.playhead-clock {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  margin-right: 4px;
 }
 
 .play-build .icon {
@@ -1304,6 +1311,10 @@ main.zoomed + .zoom-controls {
 
 .outline.line {
   outline: none;
+}
+
+.outline.inset {
+  outline-offset: -2px;
 }
 
 .handle {

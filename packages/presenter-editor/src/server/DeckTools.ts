@@ -4,12 +4,12 @@ import { existsSync, readFileSync, realpathSync, statSync } from "fs";
 import path from "path";
 
 import {
-  DeckImage,
   EXPORT_PACKAGES,
   ExportKind,
   ExportPackage,
   HistoryState,
   MissingPackages,
+  PublicFile,
   ThemeGroup,
   ThemeValue,
 } from "../shared/protocol";
@@ -18,9 +18,9 @@ import { EditorError } from "./EditorError";
 import { SourceEditor } from "./SourceEditor";
 import { contains, findFiles, isCodeFile, readPackageJson } from "./fileSystem";
 import { PRESENTER } from "./presenterApi";
+import { IMAGE_FILES, MODEL_FILES, PublicFileKind } from "./PublicFiles";
 import { SourceFiles } from "./SourceFiles";
 
-const IMAGE_FILE = /\.(avif|gif|jpe?g|png|svg|webp)$/i;
 /** Exports can take a while for long presentations, in milliseconds */
 const EXPORT_TIMEOUT = 15 * 60 * 1000;
 /** Installing can take a while on a slow connection, in milliseconds */
@@ -54,7 +54,16 @@ export class DeckTools {
   ) {}
 
   /** Returns the images in the presentation's public folder, which objects can show. */
-  getImages(): DeckImage[] {
+  getImages(): PublicFile[] {
+    return this.getPublicFiles(IMAGE_FILES);
+  }
+
+  /** Returns the 3D models in the presentation's public folder, which scenes can show. */
+  getModels(): PublicFile[] {
+    return this.getPublicFiles(MODEL_FILES);
+  }
+
+  private getPublicFiles({ pattern }: PublicFileKind): PublicFile[] {
     const publicDirectory = path.join(this.files.root, "public");
     if (!existsSync(publicDirectory)) {
       return [];
@@ -63,14 +72,14 @@ export class DeckTools {
       .map((file) => readFileSync(file, "utf8"))
       .join("\n");
     return findFiles(publicDirectory)
-      .filter((file) => IMAGE_FILE.test(file))
+      .filter((file) => pattern.test(file))
       .map((file) => {
         const name = path.relative(publicDirectory, file).split(path.sep).join("/");
-        return {
-          name,
-          size: statSync(file).size,
-          isUsed: code.includes(`"${name}"`) || code.includes(`'${name}'`),
-        };
+        // Code can refer to a file from the root too, like "/models/house.glb"
+        const isUsed = [`"${name}"`, `'${name}'`, `"/${name}"`, `'/${name}'`].some((text) =>
+          code.includes(text),
+        );
+        return { name, size: statSync(file).size, isUsed };
       })
       .sort((a, b) => a.name.localeCompare(b.name));
   }

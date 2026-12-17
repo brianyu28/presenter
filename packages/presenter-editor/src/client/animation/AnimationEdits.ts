@@ -15,9 +15,10 @@ import type { PropertyValues } from "../edits/PropertyEdits";
 import { getHolder, getObjectAtPath } from "../session/objects";
 import { getValueCode } from "../edits/valueCode";
 import { areEqual, simplifyNumber, VISIBILITY_KEYS } from "../values";
-import { Animation, getParts } from "./animations";
+import { Animation, getBaseAfter, getParts } from "./animations";
 import type { FoundBuild } from "./CurrentBuild";
 import type { Timing } from "./Timeline";
+import { getBuildStart } from "./video";
 
 /** A kind of animation to choose from. */
 export interface AnimationChoice {
@@ -193,7 +194,7 @@ export class AnimationEdits {
       if (copyCount > 1) {
         messages.showNote(`Changed all ${copyCount} animations that use this code.`);
       }
-      playback.play();
+      playback.playBuild();
     });
   }
 
@@ -226,8 +227,16 @@ export class AnimationEdits {
     const animation = choice.create(
       main === null ? { calls: [], item: null } : source.getReference(main),
     );
+    const delay = this.getDelayAtPlayhead(animation, isNewBuild, buildIndex, partIndex);
     const didSucceed = await edits.send(
-      () => api.addAnimation({ slide: call.id, animation, place, changes: start?.changes ?? [] }),
+      () =>
+        api.addAnimation({
+          slide: call.id,
+          animation,
+          place,
+          changes: start?.changes ?? [],
+          ...(delay !== null && { delay }),
+        }),
       {
         isCorrect: ({ presentation }) => {
           const object = main && getObjectAtPath(presentation, main.path);
@@ -257,7 +266,34 @@ export class AnimationEdits {
         `Now move, resize, or change this object to how it should be after build ${buildIndex}.`,
       );
     }
-    playback.play();
+    playback.playBuild();
+  }
+
+  /**
+   * In a video, a new part of a build starts at the playhead, so returns how long it waits after the
+   * parts before it to start there. Returns null for it to start as usual, which pauses and
+   * components' own animations always do, since they don't have delays.
+   */
+  private getDelayAtPlayhead(
+    animation: NewAnimation,
+    isNewBuild: boolean,
+    buildIndex: number,
+    partIndex: number,
+  ): number | null {
+    const { audio, playback, slide } = this.editor;
+    const { cursor } = playback;
+    if (
+      !audio.isVideo ||
+      isNewBuild ||
+      cursor === null ||
+      slide === null ||
+      animation.type === "Pause" ||
+      animation.type === "method"
+    ) {
+      return null;
+    }
+    const base = getBaseAfter(slide.animations[buildIndex - 1], partIndex);
+    return Math.max(0, Math.round(cursor - getBuildStart(slide, buildIndex) - base));
   }
 
   /** Returns where a new animation goes, and where it'll be, or null if there isn't anywhere. */

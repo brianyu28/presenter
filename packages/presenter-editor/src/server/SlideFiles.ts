@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "fs";
+import { existsSync } from "fs";
 import path from "path";
 
 import { Located } from "./ast";
@@ -12,7 +12,7 @@ import { Draft, getMostCommon } from "./SlideCode";
 import { SourceFiles } from "./SourceFiles";
 import { SourceModule, SourceModules } from "./SourceModules";
 
-/** Finds and creates the files that slides and images are kept in. */
+/** Finds and creates the files that slides are kept in. */
 export class SlideFiles {
   constructor(
     private readonly modules: SourceModules,
@@ -96,21 +96,6 @@ export class SlideFiles {
     return (
       getMostCommon(sources) ?? this.catalog.findPackageWith(PRESENTER.slide) ?? PRESENTER.package
     );
-  }
-
-  /** Returns where to save an image, which is where it already is if the presentation has it. */
-  getImageFile(name: string, contents: Buffer): { file: string; isNew: boolean } {
-    const { ext, name: baseName } = path.parse(name.replace(/[^\w.-]+/g, "-"));
-    for (let number = 1; ; number++) {
-      const suffix = number === 1 ? "" : `-${number}`;
-      const file = path.join(this.files.root, "public", `${baseName}${suffix}${ext}`);
-      if (!existsSync(file)) {
-        return { file, isNew: true };
-      }
-      if (readFileSync(file).equals(contents)) {
-        return { file, isNew: false };
-      }
-    }
   }
 
   /** Returns a path for messages, relative to the presentation. */

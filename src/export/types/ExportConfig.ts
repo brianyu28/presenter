@@ -22,10 +22,16 @@ export interface ExportConfig {
   /** The format for images, frames, and the slides in notes. Defaults to `png`. */
   readonly imageFormat?: "png" | "jpeg" | "webp" | "svg";
 
-  /** The number of frames per second when exporting frames. Defaults to 30. */
+  /** The number of frames per second of frames and video, such as 30 or 29.97. Defaults to 30. */
   readonly framesPerSecond?: number;
 
-  /** The number of frames to hold after each animation when exporting frames. Defaults to 1. */
+  /** Width of images, frames, and video, in pixels, if it's different from the presentation's. */
+  readonly width?: number;
+
+  /**
+   * The number of frames to hold after each animation when exporting frames. Defaults to 1. Unused
+   * for presentations with a soundtrack or slide durations, whose slides last as long as they say.
+   */
   readonly animationHoldFrames?: number;
 
   /** Width of each slide in notes, as a proportion of the page's usable width. */

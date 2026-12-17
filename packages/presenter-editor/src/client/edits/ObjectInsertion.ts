@@ -1,10 +1,13 @@
-import type { Component, DeckImage, HistoryState, Placement, SiteId } from "../../shared/protocol";
+import type { Component, HistoryState, Placement, PublicFile, SiteId } from "../../shared/protocol";
 import { api } from "../api";
 import type { Bounds } from "../canvas/hitTesting";
 import type { Editor } from "../editor";
 import { createElement } from "../interface/dom";
 import { findItem } from "../session/lists";
+import { ModelInsertion } from "../three/ModelInsertion";
+import { isAudioFile, setAudioFile } from "./AudioInsertion";
 import { getAvailableArea, NEW_OBJECT_OFFSET } from "./placement";
+import { getPublicFileUrl, uploadFile } from "./publicFiles";
 
 interface Size {
   readonly width: number;
@@ -36,7 +39,11 @@ export class ObjectInsertion {
     },
   });
 
-  constructor(private readonly editor: Editor) {}
+  readonly models: ModelInsertion;
+
+  constructor(private readonly editor: Editor) {
+    this.models = new ModelInsertion(editor, this);
+  }
 
   async loadComponents(): Promise<void> {
     try {
@@ -77,44 +84,49 @@ export class ObjectInsertion {
     });
   }
 
-  /** Adds an image from a file, which is put in the presentation's public folder. */
-  addImageFile(file: File): Promise<void> {
-    return this.editor.edits.run(async () => {
-      const size = await createImageBitmap(file).catch(() => IMAGE_SIZE);
-      const data = await readAsBase64(file);
-      await this.insertImage(file.name, data, size);
-    });
+  /** Adds an image from a file, which is copied into the presentation's public folder. */
+  async addImageFile(file: File): Promise<void> {
+    const upload = await uploadFile(this.editor, file);
+    if (upload !== null) {
+      await this.editor.edits.run(async () => {
+        const size = await createImageBitmap(file).catch(() => IMAGE_SIZE);
+        await this.insertImage(file.name, upload, size);
+      });
+    }
   }
 
   /** Adds an image that's already in the presentation's public folder. */
-  addDeckImage(image: DeckImage): Promise<void> {
+  addDeckImage(image: PublicFile): Promise<void> {
     return this.editor.edits.run(async () => {
       const size = await new Promise<Size>((resolve) => {
         const element = new Image();
         element.onload = () =>
           resolve({ width: element.naturalWidth, height: element.naturalHeight });
         element.onerror = () => resolve(IMAGE_SIZE);
-        element.src = this.getImageUrl(image);
+        element.src = getPublicFileUrl(image);
       });
       await this.insertImage(image.name, null, size);
     });
   }
 
+  /** Adds an image or a 3D model that's dropped on the slide, or sets the presentation's audio. */
   onDrop(event: DragEvent): void {
     event.preventDefault();
     const file = event.dataTransfer?.files[0];
-    if (file?.type.startsWith("image/")) {
-      void this.addImageFile(file);
+    if (file === undefined) {
+      return;
     }
-  }
-
-  /** Returns where the presentation serves an image from, which is under Vite's base. */
-  getImageUrl({ name }: DeckImage): string {
-    const base = new URL(document.body.dataset["presentation"] ?? "/", location.href);
-    const directory = base.pathname.endsWith("/")
-      ? base.pathname
-      : base.pathname.replace(/[^/]*$/, "");
-    return directory + name.split("/").map(encodeURIComponent).join("/");
+    if (file.type.startsWith("image/")) {
+      void this.addImageFile(file);
+    } else if (/\.(glb|gltf)$/i.test(file.name)) {
+      void this.models.addModelFile(file, event);
+    } else if (isAudioFile(file)) {
+      void setAudioFile(this.editor, file);
+    } else {
+      this.editor.messages.showNote(
+        `${file.name} can’t be added. Drop an image, a .glb 3D model, or audio for the presentation.`,
+      );
+    }
   }
 
   // For the edit queue's actions
@@ -189,7 +201,7 @@ export class ObjectInsertion {
     return true;
   }
 
-  private async insertImage(name: string, data: string | null, size: Size): Promise<void> {
+  private async insertImage(name: string, upload: string | null, size: Size): Promise<void> {
     const area = this.getAvailableArea();
     const scale = Math.min(
       1,
@@ -200,7 +212,7 @@ export class ObjectInsertion {
       width: Math.round(size.width * scale),
       height: Math.round(size.height * scale),
     });
-    await this.insert((slide) => api.addImage({ slide, name, data, placement }));
+    await this.insert((slide) => api.addImage({ slide, name, upload, placement }));
   }
 
   /** Returns the part of the slide that isn't taken up by something like a sidebar. */
@@ -241,14 +253,4 @@ export class ObjectInsertion {
       }
     }
   }
-}
-
-async function readAsBase64(file: File): Promise<string> {
-  const url = await new Promise<string>((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result));
-    reader.onerror = () => reject(reader.error ?? new Error("The file couldn’t be read."));
-    reader.readAsDataURL(file);
-  });
-  return url.slice(url.indexOf(",") + 1);
 }

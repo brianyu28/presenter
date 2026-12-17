@@ -10,6 +10,7 @@ import { LayersList } from "./LayersList";
 import { ObjectProperties } from "./ObjectProperties";
 import { createIconButton, createLocationButton, createTitle, IconAction } from "./panelParts";
 import { replaceContents } from "./replaceContents";
+import { createThreeOutline } from "../three/threeOutline";
 
 /** Options that components use for all of their object's own properties at once. */
 const OBJECT_OPTIONS = new Set(["props", "groupProps", "gridProps"]);
@@ -236,6 +237,8 @@ export class PropertiesPanel {
       createTitle(source.getLabel(object), this.getObjectActions(selected, found)),
       ...(location === undefined ? [] : [createLocationButton(location)]),
       await this.createNameField(found),
+      // What's in a 3D scene or model comes first, to go straight to any of it
+      ...createThreeOutline(this.editor, selected),
       ...calls.flatMap((call) => {
         // Anything that's also a property of the object is listed with the rest of them
         const options = call.options.filter((option) => !isProperty(object, option));

@@ -20,6 +20,15 @@ describe("updateObjectStateWithAnimation", () => {
     expect(objectState.get(rectangle)).toMatchObject({ x: expected });
   });
 
+  test("applies changes in the order they start, whatever order they're written in", () => {
+    const rectangle = Rectangle({ x: 0 });
+    const objectState = new Map<SlideObject, SlideObject>([[rectangle, rectangle]]);
+    const later = Animate(rectangle, { x: 0 }, { delay: 2000, duration: 1000 });
+    const earlier = Animate(rectangle, { x: 100 }, { delay: 0, duration: 1000 });
+    updateObjectStateWithAnimation(objectState, [later, earlier], null);
+    expect(objectState.get(rectangle)).toMatchObject({ x: 0 });
+  });
+
   test("easings can overshoot positions, but not properties with a valid range", () => {
     const circle = Circle({ x: 0, radius: 0, opacity: 0 });
     const objectState = new Map<SlideObject, SlideObject>([[circle, circle]]);

@@ -77,7 +77,7 @@ export class SourceModules {
         output.appendRight(start, `${RUNTIME}.end(${site}, ${RUNTIME}.start(${site}), `);
         output.prependLeft(end, isHelperCall(node) ? `, ${getHelperArguments(node, code)})` : ")");
       }
-      if (shouldTraceLists && node.type === "ArrayExpression" && isTraceableList(node)) {
+      if (shouldTraceLists && node.type === "ArrayExpression" && isTraceableList(node, parent)) {
         const site = getListSite(key, lists.push(node as Located<ArrayExpression>) - 1);
         const parentSite = JSON.stringify(parentSites.get(node) ?? null);
         output.appendRight(start, `${RUNTIME}.list("${site}", `);
@@ -238,15 +238,26 @@ function isMetaCall(call: CallExpression): boolean {
   return isMeta;
 }
 
-/** Whether a list could have objects in it, based on how its elements are written. */
-function isTraceableList({ elements }: ArrayExpression): boolean {
+/**
+ * Whether a list could have objects in it, based on how its elements are written. A slide's
+ * `animations` can also have empty builds, like one that nothing has been added to yet, which only
+ * count there so that other lists of lists, like a table's data, are left alone.
+ */
+function isTraceableList({ elements }: ArrayExpression, parent: Node | null): boolean {
+  const isAnimations =
+    parent?.type === "ObjectProperty" &&
+    !parent.computed &&
+    parent.key.type === "Identifier" &&
+    parent.key.name === "animations";
   return (
     elements.length > 0 &&
     elements.every((element) => element !== null && element.type !== "SequenceExpression") &&
     elements.some(
       (element) =>
         // A slide's animations can have lists of them that happen together
-        (element!.type === "ArrayExpression" && isTraceableList(element as ArrayExpression)) ||
+        (element!.type === "ArrayExpression" &&
+          ((isAnimations && (element as ArrayExpression).elements.length === 0) ||
+            isTraceableList(element as ArrayExpression, null))) ||
         [
           "CallExpression",
           "ConditionalExpression",

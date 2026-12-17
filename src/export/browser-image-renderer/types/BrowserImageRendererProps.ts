@@ -1,7 +1,7 @@
 import { BrowserCanvasObjectRenderer } from "../../../renderer/browser-canvas/types/BrowserCanvasObjectRenderer";
 import { Presentation } from "../../../types/Presentation";
 import { SlideObject } from "../../../types/SlideObject";
-import { ImageExportFrame } from "../../utils/getImageExportFrames";
+import { ImageExportFrame, ImageExportSelection } from "../../utils/getImageExportFrames";
 
 export type BrowserImageFormat = "png" | "jpeg" | "webp";
 
@@ -38,6 +38,10 @@ export interface BrowserImageRendererProps {
   readonly objectRenderers: Record<string, BrowserCanvasObjectRenderer<SlideObject>>;
   readonly onRenderImage: (image: BrowserImageRendererImage) => void | Promise<void>;
   readonly renderScale: number;
+  /** Image pixels per slide pixel, e.g. 0.5 for images half the presentation's size */
+  readonly resolution: number;
   readonly resourcePathPrefix: string;
+  /** Which part of the presentation to export, or null for all of it */
+  readonly selection: ImageExportSelection | null;
   readonly waitForFonts: boolean;
 }

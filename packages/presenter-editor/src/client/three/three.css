@@ -1,0 +1,167 @@
+/* The menu of 3D models in the public folder */
+.three-model-list {
+  list-style: none;
+  margin: 0 0 8px;
+  max-height: 300px;
+  overflow-y: auto;
+  padding: 0;
+}
+
+.three-model-list button {
+  align-items: center;
+  background: none;
+  border-color: transparent;
+  display: flex;
+  gap: 8px;
+  text-align: left;
+  width: 100%;
+}
+
+.three-model-list button:hover {
+  background: var(--surface-2);
+}
+
+.three-model-list span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.three-model-list small {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.three-model-list .icon {
+  color: var(--muted);
+  height: 16px;
+  width: 16px;
+}
+
+/* What's in a 3D scene or model, which can be made taller or shorter */
+.three-outline-list {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  list-style: none;
+  margin: 4px 0 0;
+  min-height: 48px;
+  overflow-y: auto;
+  padding: 2px;
+  position: relative;
+  resize: vertical;
+}
+
+.three-part {
+  align-items: baseline;
+  background: none;
+  border-color: transparent;
+  color: var(--muted);
+  display: flex;
+  gap: 6px;
+  padding: 2px 6px 2px calc(6px + var(--depth) * 12px);
+  text-align: left;
+  width: 100%;
+}
+
+.three-part[aria-current] {
+  background: var(--accent-soft);
+}
+
+.three-part span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.three-part small {
+  font-size: 10px;
+  margin-left: auto;
+  opacity: 0.7;
+}
+
+/* Parts that the code changes, as nodes of the model */
+.three-part.used {
+  color: var(--text);
+  font-weight: 500;
+}
+
+/* Nodes in the code that aren't in the model's file */
+.three-part.missing {
+  color: var(--text);
+  text-decoration: line-through;
+}
+
+/* Arrows, rings, and a square for moving, turning, and scaling objects in 3D scenes */
+.three-handles {
+  color: var(--text);
+  height: 100%;
+  inset: 0;
+  overflow: visible;
+  pointer-events: none;
+  position: absolute;
+  width: 100%;
+  z-index: 2;
+}
+
+.three-ring,
+.three-arrow,
+.three-scale {
+  cursor: grab;
+  opacity: 0.75;
+}
+
+.three-stroke {
+  fill: none;
+  pointer-events: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-width: 3;
+}
+
+/* An invisible stroke that's wider than the one that's shown, to be easier to grab */
+.three-hit {
+  fill: transparent;
+  pointer-events: all;
+  stroke: transparent;
+  stroke-width: 14;
+}
+
+.three-ring .three-hit {
+  fill: none;
+  pointer-events: stroke;
+}
+
+.three-scale rect:not(.three-hit) {
+  fill: white;
+  stroke: currentColor;
+  stroke-width: 1.5;
+}
+
+:is(.three-ring, .three-arrow, .three-scale):is(:hover, .active) {
+  filter: brightness(1.15);
+  opacity: 1;
+}
+
+:is(.three-ring, .three-arrow):is(:hover, .active) .three-stroke {
+  stroke-width: 5;
+}
+
+.three-origin {
+  fill: white;
+  pointer-events: none;
+  stroke: var(--text);
+  stroke-width: 1.5;
+}
+
+/* Where dragging moves a selected scene's camera */
+.overlay.three-camera {
+  cursor: grab;
+}
+
+body.three-dragging,
+body.three-dragging * {
+  cursor: grabbing !important;
+  user-select: none;
+}

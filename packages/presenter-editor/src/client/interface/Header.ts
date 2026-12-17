@@ -26,9 +26,18 @@ export class Header {
     [createIcon("unlock"), this.sharedCodeLabel],
   );
   private readonly end: HTMLElement;
+  /** Adds the presentation's 3D models, which only shows for presentations that have 3D */
+  private readonly modelsButton: HTMLElement;
 
   constructor(private readonly editor: Editor) {
     const menus = new HeaderMenus(editor);
+    this.modelsButton = createMenuButton(
+      [createIcon("model")],
+      "3D models",
+      (close) => menus.createModelsMenu(close),
+      "icon-button",
+    );
+    this.modelsButton.hidden = true;
     const start = createElement("div", { className: "header-start" }, [createLogo(), this.title]);
     const tools = createElement("div", { className: "header-tools" }, [
       createMenuButton(
@@ -75,6 +84,7 @@ export class Header {
         (close) => menus.createImagesMenu(close),
         "icon-button",
       ),
+      this.modelsButton,
       createMenuButton(
         [createIcon("export")],
         "Export",
@@ -122,6 +132,14 @@ export class Header {
   setTitle(title: string): void {
     this.title.textContent = title;
     this.title.title = `${title}: change the presentation’s title and background`;
+  }
+
+  /** Shows the button for 3D models, if the presentation can show them. */
+  setModelsShown(isShown: boolean): void {
+    if (this.modelsButton.hidden === isShown) {
+      this.modelsButton.hidden = !isShown;
+      this.fit();
+    }
   }
 
   /** Shows the button that lets edits change libraries, if any are used. */

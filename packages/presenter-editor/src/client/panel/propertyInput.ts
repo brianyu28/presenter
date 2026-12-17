@@ -9,6 +9,11 @@ import {
 } from "../text/styledText";
 import { areEqual, ENUMS, getChoiceLabel, isColor } from "../values";
 
+const THREE_CHOICES: Record<string, readonly string[]> = {
+  toneMapping: ["None", "Neutral", "ACES", "AgX"],
+  cameraType: ["Perspective", "Orthographic"],
+};
+
 /** The ID of a list of fonts that the presentation uses, for suggestions */
 export const FONT_LIST_ID = "font-families";
 
@@ -39,6 +44,35 @@ export function createPropertyInput(
       onChange(newValue);
     }
   };
+
+  // Choices from Presenter.js 3D, which are written as text, since their constants aren't in
+  // Presenter.js itself
+  const choices = THREE_CHOICES[key];
+  if (choices !== undefined && typeof value === "string") {
+    const select = createElement(
+      "select",
+      { onchange: () => submit(select.value) },
+      choices.map((choice) =>
+        createElement("option", { value: choice, selected: choice === value }, [choice]),
+      ),
+    );
+    return select;
+  }
+
+  // A 3D scene's shadow floor is optional
+  if (key === "shadowFloorY" && (value === null || typeof value === "number")) {
+    const input = createElement("input", {
+      type: "number",
+      step: "any",
+      placeholder: "None",
+      value: value === null ? "" : String(Number(value.toFixed(3))),
+      onchange: () =>
+        submit(
+          input.value === "" || !Number.isFinite(input.valueAsNumber) ? null : input.valueAsNumber,
+        ),
+    });
+    return input;
+  }
 
   const options = ENUMS[key]?.values;
   if (options !== undefined && typeof value === "string") {

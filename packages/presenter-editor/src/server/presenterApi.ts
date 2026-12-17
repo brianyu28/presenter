@@ -19,8 +19,19 @@ export const PRESENTER = {
   image: "Image",
   anchor: "Anchor",
   animate: "Animate",
+  /** The presentation's audio, which is its `soundtrack` */
+  soundtrack: "Soundtrack",
   /** What draws a presentation in a browser, which the editor watches to see what's drawn */
   renderer: "BrowserCanvasRenderer",
+} as const;
+
+/** The parts of Presenter.js 3D that the editor writes code for. */
+export const PRESENTER_3D = {
+  package: "presenter/3d",
+  scene: "ThreeScene",
+  model: "ThreeModel",
+  modelNode: "ThreeModelNode",
+  toneMapping: "ThreeToneMapping",
 } as const;
 
 /** The options of a slide that list what's on it and how it's animated. */

@@ -6,7 +6,12 @@ import { isRawSvg } from "../../utils/image/isRawSvg";
 import { isUrl } from "../../utils/image/isUrl";
 import { getImageUrlById } from "../../utils/presentation/getImageUrlById";
 import { warnAboutPresentation } from "../../utils/presentation/warnAboutPresentation";
-import { getImageExportFrames, ImageExportFrame } from "../utils/getImageExportFrames";
+import {
+  getImageExportCount,
+  getImageExportFrames,
+  getImageFilename,
+  ImageExportFrame,
+} from "../utils/getImageExportFrames";
 import {
   BrowserImageFormat,
   BrowserImageRendererImage,
@@ -18,6 +23,8 @@ export class BrowserImageRenderer {
 
   constructor(props: Partial<BrowserImageRendererProps>) {
     const { imageFormat = "png", ...rest } = props;
+    // Counting the images takes a moment, so it's only done if they're named
+    let imageCount: number | undefined;
     this.props = {
       presentation: Presentation(),
       imageFormat,
@@ -26,12 +33,14 @@ export class BrowserImageRenderer {
       framesPerSecond: 30,
       isAnimatedExport: false,
       getFilenameForImage: (imageIndex: number) =>
-        `${imageIndex.toString().padStart(4, "0")}.${imageFormat}`,
+        getImageFilename(imageIndex, imageFormat, (imageCount ??= getImageExportCount(this.props))),
       logFrequency: 0,
       objectRenderers: {},
       onRenderImage: () => undefined,
       renderScale: 1,
+      resolution: 1,
       resourcePathPrefix: "",
+      selection: null,
       waitForFonts: true,
       ...rest,
     };
@@ -63,12 +72,19 @@ export class BrowserImageRenderer {
       imageById,
     };
 
+    // The most recent image, which a repeated frame uses again
+    let previousBlob: Blob | null = null;
     for (const frame of getImageExportFrames(this.props)) {
       if (frame.imageIndex < startImageIndex) {
         continue;
       }
 
-      await this.renderFrame(renderer, canvas, frame);
+      previousBlob = await this.renderFrame(
+        renderer,
+        canvas,
+        frame,
+        frame.repeatOf !== null && frame.repeatOf >= startImageIndex ? previousBlob : null,
+      );
     }
   }
 
@@ -76,22 +92,28 @@ export class BrowserImageRenderer {
     renderer: BrowserCanvasRenderer,
     canvas: HTMLCanvasElement,
     frame: ImageExportFrame,
-  ): Promise<void> {
+    repeatedBlob: Blob | null,
+  ): Promise<Blob> {
     const { getFilenameForImage, imageFormat, imageQuality, logFrequency, onRenderImage } =
       this.props;
 
-    renderer.renderCanvas(
-      canvas,
-      frame.slideIndex,
-      frame.buildIndex,
-      frame.buildTime,
-      this.props.renderScale,
-    );
+    let blob = repeatedBlob;
+    if (blob === null) {
+      renderer.renderCanvas(
+        canvas,
+        frame.slideIndex,
+        frame.buildIndex,
+        frame.buildTime,
+        this.props.renderScale,
+        this.props.resolution,
+      );
+      blob = await canvasToBlob(canvas, getImageMimeType(imageFormat), imageQuality);
+    }
 
-    const blob = await canvasToBlob(canvas, getImageMimeType(imageFormat), imageQuality);
     const filename = getFilenameForImage(frame.imageIndex);
     const image: BrowserImageRendererImage = {
       ...frame,
+      repeatOf: repeatedBlob === null ? null : frame.repeatOf,
       blob,
       filename,
     };
@@ -100,6 +122,7 @@ export class BrowserImageRenderer {
     if (logFrequency > 0 && frame.imageIndex % logFrequency === 0) {
       console.log(`Rendered image ${frame.imageIndex}: ${filename}`);
     }
+    return blob;
   }
 }
 

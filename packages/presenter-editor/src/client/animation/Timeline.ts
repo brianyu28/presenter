@@ -1,6 +1,20 @@
-import { getTimeText } from "./animations";
 import { Child, createElement } from "../interface/dom";
 import { createIcon } from "../interface/icons";
+import { getPartText, getTimeText } from "./animations";
+import type { Waveform } from "./AudioTrack";
+import {
+  followPointer,
+  getKeyTimes,
+  KeyTime,
+  SNAP_DISTANCE,
+  snapTime,
+  TIME_STEP,
+  TimelineDragging,
+} from "./timelineInput";
+import { MINIMUM_SPAN, TimelineView, TimeRange, ZOOM_STEP } from "./timelineView";
+import { VideoTrack } from "./VideoTrack";
+
+export type { TimeRange } from "./timelineView";
 
 /** A change to when part of a build happens. */
 export interface Timing {
@@ -40,6 +54,27 @@ interface TimelineProps {
   readonly onChangeLayout: (layout: Partial<TimelineLayout>) => void;
   /** Shows the slide partway through the build, or as usual again if the time is null. */
   readonly onSeek: (time: number | null) => void;
+  /** Changes how long the slide lasts in a video, and whether the slides after it move too. */
+  readonly onChangeSlideDuration: (duration: number, keepLaterSlides: boolean) => void;
+  /** Goes to a time in a video, which can be on another slide */
+  readonly onSeekVideo: (videoTime: number) => void;
+  readonly onRemoveMarker: (videoTime: number) => void;
+}
+
+/** What the timeline shows for a slide in a presentation that's a video. */
+export interface TimelineVideo {
+  /** When the slide starts in the video, in milliseconds */
+  readonly slideStart: number;
+  /** How long the slide lasts, in milliseconds */
+  readonly slideDuration: number;
+  /** When the current build starts, in milliseconds since the slide's first build started */
+  readonly buildOffset: number;
+  readonly waveform: Waveform | null;
+  /** Where the video starts in the audio, in milliseconds */
+  readonly audioStart: number;
+  /** Times in the video, in milliseconds */
+  readonly markers: readonly number[];
+  readonly slideIndex: number;
 }
 
 interface TimelineLayout {
@@ -53,44 +88,63 @@ const MINIMUM_HEIGHT = 110;
 /** The most of the window that it can take up, which leaves room for the slide. */
 const MAXIMUM_PROPORTION = 0.7;
 const HEIGHT_STEP = 20;
-/** The shortest time that the timeline shows, so that short animations aren't stretched out. */
-const MINIMUM_SPAN = 1500;
-/** Times are rounded to this when they're dragged, in milliseconds. */
-const TIME_STEP = 50;
-const DRAG_THRESHOLD = 3;
-const TICK_STEPS = [250, 500, 1000, 2000, 5000, 10_000, 30_000, 60_000];
-const MAX_TICK_COUNT = 8;
 
 /** Shows a slide's builds, and what happens in the current one. */
 export class Timeline {
   private readonly builds = createElement("ol", { className: "builds" });
-
-  /** Says which list in the timeline something is in, if it's in either: the builds or their parts. */
-  findList(target: EventTarget | null): "builds" | "parts" | null {
-    return !(target instanceof Node)
-      ? null
-      : this.builds.contains(target)
-        ? "builds"
-        : this.rows.contains(target)
-          ? "parts"
-          : null;
-  }
   private readonly playButton = createElement(
     "button",
-    {
-      className: "icon-button play-build",
-      title: "Play this build (R)",
-      ariaLabel: "Play this build",
-      onclick: () => this.props.onPlay(),
-    },
+    { className: "icon-button play-build", onclick: () => this.props.onPlay() },
     [createIcon("play")],
   );
+  private readonly zoomControls = createElement("span", { className: "timeline-zoom" }, [
+    createElement(
+      "button",
+      {
+        className: "icon-button",
+        title: "Zoom out (or pinch, or scroll with ⌘)",
+        ariaLabel: "Zoom out",
+        onclick: () => this.view.zoom(ZOOM_STEP, this.playheadTime),
+      },
+      [createIcon("zoomOut")],
+    ),
+    createElement(
+      "button",
+      {
+        className: "icon-button",
+        title: "Zoom in (or pinch, or scroll with ⌘)",
+        ariaLabel: "Zoom in",
+        onclick: () => this.view.zoom(1 / ZOOM_STEP, this.playheadTime),
+      },
+      [createIcon("zoomIn")],
+    ),
+    createElement(
+      "button",
+      { className: "zoom-fit", title: "Show the whole slide", onclick: () => this.view.set(null) },
+      ["Fit"],
+    ),
+  ]);
   private readonly ruler = createElement("div", { className: "ruler" });
   private readonly rows = createElement("ol", { className: "parts" });
   private readonly playhead = createElement("div", { className: "playhead", hidden: true });
+  private readonly view = new TimelineView(this.ruler, () => this.render());
+  private readonly videoTrack = new VideoTrack({
+    view: this.view,
+    getSnapTargets: () => this.getSnapTargets(),
+    onSeek: (time) => this.props.onSeek(time),
+    onSeekVideo: (videoTime) => this.props.onSeekVideo(videoTime),
+    onRemoveMarker: (videoTime) => this.props.onRemoveMarker(videoTime),
+    onChangeSlideDuration: (duration, keepLaterSlides) =>
+      this.props.onChangeSlideDuration(duration, keepLaterSlides),
+    onSelectPart: (index) => this.props.onSelectPart(index),
+    onChangeRange: () => this.render(),
+    releaseFocus: () => this.releaseFocus(),
+  });
   private readonly tracks = createElement("div", { className: "tracks" }, [
     this.ruler,
+    this.videoTrack.audioRow,
     this.rows,
+    this.videoTrack.marks,
     createElement("div", { className: "playhead-area" }, [this.playhead]),
   ]);
   private readonly toggle = createElement(
@@ -102,6 +156,8 @@ export class Timeline {
     [createIcon("chevronDown")],
   );
   private readonly summary = createElement("span", { className: "summary" });
+  /** Where the playhead is: its time in the video, or in the build */
+  private readonly clock = createElement("span", { className: "playhead-clock", hidden: true });
   private readonly resizer = createElement("div", {
     className: "resizer",
     role: "separator",
@@ -122,34 +178,55 @@ export class Timeline {
   private layout: TimelineLayout = { isVisible: true, height: 0 };
   private readonly empty = createElement("p", { className: "empty" });
   readonly element: HTMLElement;
+  private readonly dragging: TimelineDragging;
 
-  private span = MINIMUM_SPAN;
+  /** Where the playhead is, if it's showing */
+  private playheadTime: number | null = null;
+  private isPlaying = false;
+  /** What the timeline last showed, to show again when it's zoomed or a range is chosen */
+  private shown: Parameters<Timeline["update"]> | null = null;
+  /** Where animations start and end, and which of them do, by index */
+  private keyTimes = new Map<number, KeyTime[]>();
   private buildIndex = -1;
-  /** What's being dragged, which is either a build or part of the current one */
-  private dragged: { type: "build" | "part"; index: number } | null = null;
 
   constructor(private readonly props: TimelineProps) {
     this.element = createElement("section", { className: "timeline", ariaLabel: "Animations" }, [
       this.resizer,
       createElement("div", { className: "timeline-header" }, [
         this.playButton,
+        this.clock,
         this.builds,
         this.summary,
         props.addBuildButton,
+        this.videoTrack.rangeInfo,
         createElement("span", { className: "spacer" }),
+        this.zoomControls,
         props.addPartButton,
         this.toggle,
       ]),
       this.empty,
       this.tracks,
     ]);
+    this.dragging = new TimelineDragging(this.element);
     this.ruler.addEventListener("pointerdown", (event) => this.startSeeking(event));
+    this.tracks.addEventListener("wheel", (event) => this.view.onWheel(event), { passive: false });
     // Dropping part of a build here gives it a build of its own
-    this.addDropping(props.addBuildButton, ({ index, type }) =>
+    this.dragging.addDropping(props.addBuildButton, ({ index, type }) =>
       type === "part"
         ? { className: "drop-inside", onDrop: () => props.onMovePartToBuild(index, null) }
         : null,
     );
+  }
+
+  /** Says which list in the timeline something is in, if it's in either: the builds or their parts. */
+  findList(target: EventTarget | null): "builds" | "parts" | null {
+    return !(target instanceof Node)
+      ? null
+      : this.builds.contains(target)
+        ? "builds"
+        : this.rows.contains(target)
+          ? "parts"
+          : null;
   }
 
   setLayout(layout: TimelineLayout): void {
@@ -173,17 +250,14 @@ export class Timeline {
     event.preventDefault();
     const { height } = this.element.getBoundingClientRect();
     let newHeight = height;
-    const resize = (_: number, distance: number) => {
-      newHeight = height - distance;
-      this.element.style.height = `${this.limitHeight(newHeight)}px`;
-    };
-    this.follow(
-      event,
-      this.resizer,
-      resize,
-      (hasMoved) => hasMoved && this.finishResizing(newHeight),
-      () => this.setLayout(this.layout),
-    );
+    followPointer(event, this.resizer, {
+      onMove: (_, distance) => {
+        newHeight = height - distance;
+        this.element.style.height = `${this.limitHeight(newHeight)}px`;
+      },
+      onFinish: (hasMoved) => hasMoved && this.finishResizing(newHeight),
+      onCancel: () => this.setLayout(this.layout),
+    });
   }
 
   private finishResizing(height: number): void {
@@ -196,67 +270,176 @@ export class Timeline {
     this.setLayout(this.layout);
   }
 
+  /** Shows a slide of a video, or an ordinary slide if it's null. Call before `update`. */
+  setVideo(video: TimelineVideo | null): void {
+    this.videoTrack.video = video;
+    this.element.classList.toggle("video", video !== null);
+  }
+
   update(
     builds: TimelineBuild[],
     buildIndex: number,
     parts: TimelinePart[],
     activePartIndex: number | null,
   ): void {
+    this.shown = [builds, buildIndex, parts, activePartIndex];
     const { scrollTop } = this.tracks;
-    const hadFocus = this.element.contains(document.activeElement);
+    const focusedList = this.findList(document.activeElement);
     this.builds.replaceChildren(
       ...[{ label: "Start", canMove: false }, ...builds].map((build, index) =>
         this.createBuild(build, index, index === buildIndex),
       ),
     );
-    this.builds.hidden = builds.length === 0;
-    this.summary.hidden = builds.length > 0;
-    this.summary.textContent = "No animations";
+    const { video } = this.videoTrack;
+    // A slide in a video usually has one build, which plays as the audio goes on
+    const showsBuilds = video === null ? builds.length > 0 : builds.length > 1;
+    this.builds.hidden = !showsBuilds;
+    this.summary.hidden = showsBuilds;
+    this.summary.textContent =
+      video === null
+        ? "No animations"
+        : `Slide ${video.slideIndex + 1} · ${this.getTimeText(0)}–${this.getTimeText(video.slideDuration)}`;
+    this.props.addBuildButton.hidden = video !== null && builds.length > 0;
     if (buildIndex !== this.buildIndex) {
       this.buildIndex = buildIndex;
       this.builds.children[buildIndex]?.scrollIntoView({ block: "nearest", inline: "nearest" });
     }
 
-    this.playButton.disabled = parts.length === 0;
+    this.playButton.disabled = parts.length === 0 && video === null;
+    this.updatePlayButton();
     this.props.addPartButton.hidden = buildIndex === 0;
-    this.tracks.hidden = parts.length === 0;
-    this.empty.hidden = parts.length > 0;
+    this.tracks.hidden = parts.length === 0 && video === null;
+    this.empty.hidden = parts.length > 0 || video !== null;
     this.empty.textContent = builds.length === 0 ? "This slide has no animations." : "";
+    // In a video, times are since the slide started, rather than since the build did
+    const offset = video?.buildOffset ?? 0;
+    parts = parts.map((part) => ({
+      ...part,
+      base: part.base + offset,
+      start: part.start + offset,
+      end: part.end + offset,
+    }));
     const end = Math.max(...parts.map((part) => part.end), 0);
-    this.span = Math.max(MINIMUM_SPAN, end * 1.15);
-    this.ruler.replaceChildren(...this.createTicks());
-    this.rows.replaceChildren(
-      ...parts.map((part, index) => this.createPart(part, index, index === activePartIndex)),
+    this.view.setSpan(
+      video === null
+        ? Math.max(MINIMUM_SPAN, end * 1.15)
+        : Math.max(MINIMUM_SPAN, Math.max(end, video.slideDuration) * 1.08),
     );
+    this.ruler.replaceChildren(...this.view.createTicks(), ...this.videoTrack.createMarkerTicks());
+    this.keyTimes = getKeyTimes(parts);
+    this.videoTrack.update(parts, this.keyTimes);
+    this.updateRows(parts, activePartIndex);
     this.tracks.scrollTop = scrollTop;
-    if (hadFocus) {
-      // The Delete key depends on this still being what's in use
-      const active = this.rows.querySelector<HTMLElement>("[aria-current]");
-      (active ?? this.builds.querySelector<HTMLElement>("[aria-current]"))?.focus({
-        preventScroll: true,
-      });
+    if (focusedList !== null) {
+      // The Delete key depends on the same list still being what's in use
+      const list = focusedList === "parts" ? this.rows : this.builds;
+      list.querySelector<HTMLElement>("[aria-current]")?.focus({ preventScroll: true });
     }
+    this.showPlayhead();
+  }
+
+  /** Lists the parts of the build, or only what happens in the chosen part of the slide. */
+  private updateRows(parts: TimelinePart[], activePartIndex: number | null): void {
+    const range = this.videoTrack.listedRange;
+    const listed = parts
+      .map((part, index) => ({ part, index }))
+      .filter(({ part }) => range === null || (part.end >= range.start && part.start <= range.end));
+    this.rows.replaceChildren(
+      ...listed.map(({ index, part }) => this.createPart(part, index, index === activePartIndex)),
+      ...(range !== null && listed.length === 0 && parts.length > 0
+        ? [
+            createElement("li", { className: "range-empty" }, [
+              `Nothing happens between ${this.getTimeText(range.start)} and ${this.getTimeText(range.end)}.`,
+            ]),
+          ]
+        : []),
+    );
+  }
+
+  /** Writes a time in the header, which in a video is the time in the whole video, like 1:05.25. */
+  private getTimeText(time: number): string {
+    return this.videoTrack.video === null ? getTimeText(time) : this.videoTrack.getClockText(time);
   }
 
   /** Shows how far through the build the slide is, or hides it if the time is null. */
   showTime(time: number | null): void {
-    this.playhead.hidden = time === null;
-    this.playhead.style.left = this.getPosition(time ?? 0);
+    this.playheadTime = time;
+    // While zoomed in, the timeline follows the playhead
+    if (time !== null) {
+      this.view.follow(time);
+    }
+    this.showPlayhead();
   }
 
-  private getPosition(time: number): string {
-    return `${Math.min(100, (time / this.span) * 100)}%`;
+  private showPlayhead(): void {
+    const time = this.playheadTime;
+    const { end, start } = this.view.get();
+    this.playhead.hidden = time === null || time < start || time > end;
+    this.playhead.style.left = this.view.getPosition(time ?? 0);
+    this.clock.hidden = time === null;
+    if (time !== null) {
+      const isVideo = this.videoTrack.video !== null;
+      this.clock.textContent = this.getTimeText(time);
+      this.clock.title = isVideo
+        ? `The playhead’s time in the video, which is ${getTimeText(time)} into this slide`
+        : "The playhead’s time in this build";
+    }
   }
 
-  private createTicks(): HTMLElement[] {
-    const step =
-      TICK_STEPS.find((candidate) => this.span / candidate <= MAX_TICK_COUNT) ?? TICK_STEPS.at(-1)!;
-    const times = Array.from({ length: Math.floor(this.span / step) + 1 }, (_, i) => i * step);
-    return times.map((time) => {
-      const tick = createElement("span", {}, [getTimeText(time)]);
-      tick.style.left = this.getPosition(time);
-      return tick;
-    });
+  /** Shows whether a video is playing, which the play button pauses. */
+  setPlaying(isPlaying: boolean): void {
+    this.isPlaying = isPlaying;
+    this.updatePlayButton();
+  }
+
+  private updatePlayButton(): void {
+    const isVideo = this.videoTrack.video !== null;
+    const isPausing = isVideo && this.isPlaying;
+    const [title, label] = !isVideo
+      ? ["Play this build (R)", "Play this build"]
+      : isPausing
+        ? ["Pause (Space)", "Pause"]
+        : this.videoTrack.range !== null
+          ? ["Play the chosen part (Space)", "Play the chosen part"]
+          : ["Play from the playhead (Space), or from the slide’s start (R)", "Play"];
+    this.playButton.title = title;
+    this.playButton.ariaLabel = label;
+    this.playButton.replaceChildren(createIcon(isPausing ? "pause" : "play"));
+  }
+
+  /** The part of the slide that's chosen, to play just that part, if one is. */
+  get range(): TimeRange | null {
+    return this.videoTrack.range;
+  }
+
+  clearRange(): void {
+    this.videoTrack.clearRange();
+  }
+
+  /** Shows all of the timeline again and forgets the chosen range, like for another slide. */
+  reset(): void {
+    this.view.reset();
+    this.videoTrack.reset();
+  }
+
+  /** Draws the timeline again, as it was last shown. */
+  private render(): void {
+    if (this.shown !== null) {
+      this.update(...this.shown);
+    }
+  }
+
+  /**
+   * Returns times that dragging snaps to: the start, the playhead, where animations start and end,
+   * and in a video, markers and the slide's end.
+   */
+  private getSnapTargets(): number[] {
+    return [
+      0,
+      ...(this.playheadTime === null ? [] : [this.playheadTime]),
+      ...this.keyTimes.keys(),
+      ...this.videoTrack.snapTargets,
+    ];
   }
 
   private createBuild(
@@ -275,8 +458,8 @@ export class Timeline {
       [index === 0 ? "Start" : String(index)],
     );
     const element = createElement("li", {}, [button]);
-    this.addDragging(button, { type: "build", index }, label);
-    this.addDropping(element, (dragged) => {
+    this.dragging.addDragging(button, { type: "build", index }, label);
+    this.dragging.addDropping(element, (dragged) => {
       if (index === 0 || dragged.index === (dragged.type === "build" ? index : -1)) {
         return null;
       }
@@ -297,7 +480,7 @@ export class Timeline {
 
   private createPart(part: TimelinePart, index: number, isActive: boolean): HTMLElement {
     const { canMove, end, kind, label, name, start, timings } = part;
-    const text = label === "" ? name : `${name} – ${label}`;
+    const text = getPartText(part);
     const button = createElement(
       "button",
       {
@@ -319,23 +502,25 @@ export class Timeline {
     }
     bar.classList.toggle("movable", timings.includes("delay"));
     const showTimes = (newStart: number, newEnd: number) => {
-      bar.style.left = this.getPosition(newStart);
-      bar.style.width = this.getPosition(newEnd - newStart);
+      bar.style.left = this.view.getPosition(newStart);
+      bar.style.width = this.view.getWidth(newEnd - newStart);
       if (kind !== "change") {
         time.textContent = getTimeText(newEnd - newStart);
       }
     };
     showTimes(start, end);
-    bar.addEventListener("pointerdown", (event) =>
-      this.startTiming(event, part, index, bar, event.target === edge, showTimes),
-    );
+    bar.addEventListener("pointerdown", (event) => {
+      // Dragging doesn't focus anything, but the Delete key needs to know the part is in use
+      button.focus({ preventScroll: true });
+      this.startTiming(event, part, index, bar, event.target === edge, showTimes);
+    });
 
     const element = createElement("li", {}, [
       button,
       createElement("div", { className: "track" }, [bar]),
     ]);
-    this.addDragging(button, { type: "part", index }, text);
-    this.addDropping(element, (dragged) =>
+    this.dragging.addDragging(button, { type: "part", index }, text);
+    this.dragging.addDropping(element, (dragged) =>
       dragged.type === "build" || dragged.index === index
         ? null
         : {
@@ -344,6 +529,17 @@ export class Timeline {
           },
     );
     return element;
+  }
+
+  /**
+   * Takes the focus from outside the timeline, since the pointer doesn't move it here. Otherwise
+   * keys like Space go to whatever was clicked before, like a field in the panel.
+   */
+  private releaseFocus(): void {
+    const focused = document.activeElement;
+    if (focused instanceof HTMLElement && !this.element.contains(focused)) {
+      focused.blur();
+    }
   }
 
   /** Follows the pointer to change when something happens, and then saves it. */
@@ -361,23 +557,29 @@ export class Timeline {
     event.preventDefault();
     const key = isEdge ? "duration" : "delay";
     const initialValue = isEdge ? end - start : start - base;
-    const scale = this.span / bar.parentElement!.getBoundingClientRect().width;
+    const scale = this.view.getScale();
+    // Its own start and end move with it, so they aren't anything to snap to
+    const targets = this.getSnapTargets().filter((target) => target !== start && target !== end);
     let value = initialValue;
-    this.follow(
-      event,
-      bar,
-      (distance) => {
+    followPointer(event, bar, {
+      onMove: (distance) => {
         if (!timings.includes(key)) {
           return;
         }
         const time = initialValue + distance * scale;
-        value = Math.max(isEdge ? TIME_STEP : 0, Math.round(time / TIME_STEP) * TIME_STEP);
+        // The start or end snaps to what's near it, like markers where something was heard
+        const origin = isEdge ? start : base;
+        const snapped = snapTime(origin + time, targets, SNAP_DISTANCE * scale);
+        value =
+          snapped === null
+            ? Math.max(isEdge ? TIME_STEP : 0, Math.round(time / TIME_STEP) * TIME_STEP)
+            : Math.max(isEdge ? 1 : 0, Math.round(snapped - origin));
         showTimes(
           isEdge ? start : base + value,
           isEdge ? start + value : base + value + end - start,
         );
       },
-      (hasMoved) => {
+      onFinish: (hasMoved) => {
         if (hasMoved && value !== initialValue) {
           this.props.onChangeTiming(index, { key, value });
         } else {
@@ -385,8 +587,8 @@ export class Timeline {
           this.props.onSelectPart(index);
         }
       },
-      () => showTimes(start, end),
-    );
+      onCancel: () => showTimes(start, end),
+    });
   }
 
   private startSeeking(event: PointerEvent): void {
@@ -394,97 +596,11 @@ export class Timeline {
       return;
     }
     event.preventDefault();
-    const { left, width } = this.ruler.getBoundingClientRect();
-    const seek = (distance: number) => {
-      const proportion = (event.clientX + distance - left) / width;
-      this.props.onSeek(Math.min(Math.max(proportion, 0), 1) * this.span);
-    };
+    this.releaseFocus();
+    const seek = (distance: number) =>
+      this.props.onSeek(this.view.getTimeAt(event.clientX + distance));
     seek(0);
     const stop = () => this.props.onSeek(null);
-    this.follow(event, this.ruler, seek, stop, stop);
-  }
-
-  /** Follows how far the pointer has moved, until it's let go. */
-  private follow(
-    { clientX, clientY, pointerId }: PointerEvent,
-    element: HTMLElement,
-    onMove: (x: number, y: number) => void,
-    onFinish: (hasMoved: boolean) => void,
-    onCancel: () => void,
-  ): void {
-    const controller = new AbortController();
-    const { signal } = controller;
-    let hasMoved = false;
-    element.setPointerCapture(pointerId);
-    element.addEventListener(
-      "pointermove",
-      (event) => {
-        const x = event.clientX - clientX;
-        const y = event.clientY - clientY;
-        hasMoved ||= Math.max(Math.abs(x), Math.abs(y)) > DRAG_THRESHOLD;
-        if (hasMoved) {
-          onMove(x, y);
-        }
-      },
-      { signal },
-    );
-    const finish = (callback: () => void) => () => {
-      controller.abort();
-      callback();
-    };
-    element.addEventListener(
-      "pointerup",
-      finish(() => onFinish(hasMoved)),
-      { signal },
-    );
-    element.addEventListener("pointercancel", finish(onCancel), { signal });
-  }
-
-  private addDragging(
-    element: HTMLElement,
-    dragged: NonNullable<Timeline["dragged"]>,
-    text: string,
-  ): void {
-    element.addEventListener("dragstart", (event) => {
-      this.dragged = dragged;
-      this.element.classList.toggle("dragging-part", dragged.type === "part");
-      event.dataTransfer?.setData("text/plain", text);
-    });
-    element.addEventListener("dragend", () => {
-      this.dragged = null;
-      this.element.classList.remove("dragging-part");
-    });
-  }
-
-  /** Lets something be dropped on an element, if `getTarget` says what that would do. */
-  private addDropping(
-    element: HTMLElement,
-    getTarget: (
-      dragged: NonNullable<Timeline["dragged"]>,
-    ) => { className: string; onDrop: () => void } | null,
-  ): void {
-    let className: string | null = null;
-    const show = (newClassName: string | null) => {
-      element.classList.remove(...(className === null ? [] : [className]));
-      element.classList.add(...(newClassName === null ? [] : [newClassName]));
-      className = newClassName;
-    };
-    element.addEventListener("dragover", (event) => {
-      const target = this.dragged && getTarget(this.dragged);
-      if (target) {
-        event.preventDefault();
-        show(target.className);
-      }
-    });
-    element.addEventListener("dragleave", (event) => {
-      if (!element.contains(event.relatedTarget as Node | null)) {
-        show(null);
-      }
-    });
-    element.addEventListener("drop", (event) => {
-      event.preventDefault();
-      show(null);
-      (this.dragged && getTarget(this.dragged))?.onDrop();
-    });
+    followPointer(event, this.ruler, { onMove: seek, onFinish: stop, onCancel: stop });
   }
 }

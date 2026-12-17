@@ -1,5 +1,6 @@
 import { BrowserCanvasObjectRenderer } from "../../../renderer/browser-canvas/types/BrowserCanvasObjectRenderer";
 import { Presentation } from "../../../types/Presentation";
+import { ImageExportSelection } from "../../utils/getImageExportFrames";
 
 export interface ImageRendererProps {
   readonly presentation: Presentation;
@@ -29,5 +30,9 @@ export interface ImageRendererProps {
   /** How frequently to log progress frame. */
   readonly logFrequency: number;
   readonly objectRenderers: Record<string, BrowserCanvasObjectRenderer<any>>;
+  /** Image pixels per slide pixel, e.g. 0.5 for images half the presentation's size */
+  readonly resolution: number;
   readonly resourcePathPrefix: string;
+  /** Which part of the presentation to export, or null for all of it */
+  readonly selection: ImageExportSelection | null;
 }

@@ -1,4 +1,6 @@
 import "./editor.css";
+import "./animation/video.css";
+import "./three/three.css";
 
 import type { Slide } from "presenter";
 
@@ -6,6 +8,8 @@ import { AgentController } from "./agent/AgentController";
 import { AnimationControls } from "./animation/AnimationControls";
 import { AnimationEdits } from "./animation/AnimationEdits";
 import { CurrentBuild } from "./animation/CurrentBuild";
+import { AudioTrack } from "./animation/AudioTrack";
+import { getShownBuild } from "./animation/video";
 import { api } from "./api";
 import { DragGuides } from "./canvas/DragGuides";
 import { Dragging } from "./canvas/Dragging";
@@ -17,6 +21,7 @@ import { Playback } from "./canvas/Playback";
 import { Pointing } from "./canvas/Pointing";
 import { Preview } from "./canvas/Preview";
 import { Stage } from "./canvas/Stage";
+import { getThreeApi } from "./three/threeApi";
 import { TextEditor } from "./text/TextEditor";
 import { ObjectEdits } from "./edits/ObjectEdits";
 import { ObjectInsertion } from "./edits/ObjectInsertion";
@@ -65,6 +70,7 @@ export class Editor {
   readonly selection = new Selection(this);
   readonly source = new SourceInfo(this);
   readonly build = new CurrentBuild(this);
+  readonly audio = new AudioTrack(this);
 
   // The slide, where each of these goes on top of the ones before it
   readonly preview = new Preview(this);
@@ -128,6 +134,7 @@ export class Editor {
       messages.note,
       this.navigation.goBox,
       insertion.imageInput,
+      insertion.models.input,
       this.styles.fontList,
       settings.dialog.element,
       this.keyboard.shortcutsDialog.element,
@@ -167,7 +174,12 @@ export class Editor {
       this.overlay.element.hidden = false;
       document.title = `${title} – Presenter Editor`;
       this.header.setTitle(title);
+      this.header.setModelsShown(getThreeApi(this) !== null);
       this.styles.onReady(session.presentation);
+      this.audio.update(
+        session.presentation,
+        new URL(document.body.dataset["presentation"] ?? "/", window.location.href).href,
+      );
       this.messages.onReady();
       this.stage.layOut();
 
@@ -176,9 +188,18 @@ export class Editor {
       const slideIndex = Math.min(position.slideIndex, slides.length - 1);
       const buildCount = slides[slideIndex]?.animations.length ?? 0;
       overview.onReady(session, slideIndex);
-      navigation.showBuild(slideIndex, Math.min(position.buildIndex, buildCount));
+      navigation.showBuild(
+        slideIndex,
+        getShownBuild(
+          slides[slideIndex],
+          Math.min(position.buildIndex, buildCount),
+          this.audio.isVideo,
+        ),
+      );
       if (result.partIndex !== undefined) {
         build.activePartIndex = result.partIndex;
+      } else if (build.activePartIndex !== null && build.activePartIndex >= build.parts.length) {
+        build.activePartIndex = null;
       }
       if (result.selection !== undefined) {
         selection.selectPaths(result.selection);
@@ -239,6 +260,8 @@ export class Editor {
     this.sidePanel.element.hidden = !showPanel;
     this.sidePanel.setWidth(panelWidth);
     this.agents.updateComposer();
+    // Markers in a video are saved with the settings
+    this.animationControls.updateTimeline();
     if (this.sidePanel.isShowing("code")) {
       void this.propertiesPanel.update();
     }

@@ -2,15 +2,17 @@ import { ThreeModules } from "../types/ThreeModules";
 
 export async function loadThreeModules(): Promise<ThreeModules> {
   try {
-    const [THREE, loaderModule, skeletonModule] = await Promise.all([
+    const [THREE, loaderModule, skeletonModule, environmentModule] = await Promise.all([
       import("three"),
       import("three/examples/jsm/loaders/GLTFLoader.js"),
       import("three/examples/jsm/utils/SkeletonUtils.js"),
+      import("three/examples/jsm/environments/RoomEnvironment.js"),
     ]);
     return {
       THREE,
       GLTFLoader: loaderModule.GLTFLoader,
       cloneModel: skeletonModule.clone,
+      RoomEnvironment: environmentModule.RoomEnvironment,
     };
   } catch (error) {
     throw new Error(

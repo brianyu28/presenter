@@ -2,6 +2,7 @@ import type { InlineConfig, ViteDevServer } from "vite" with { "resolution-mode"
 
 import { Presentation } from "../../types/Presentation";
 import { ExportConfig } from "../types/ExportConfig";
+import { ImageExportSelection } from "../utils/getImageExportFrames";
 
 /** The project's own copy of Vite, which is loaded when an export starts. */
 export type Vite = typeof import("vite", { with: { "resolution-mode": "import" } });
@@ -28,4 +29,6 @@ export type BrowserTask =
       readonly animationHoldFrames: number;
       readonly framesPerSecond: number;
       readonly imageFormat: "png" | "jpeg" | "webp";
+      readonly resolution: number;
+      readonly selection: ImageExportSelection | null;
     };

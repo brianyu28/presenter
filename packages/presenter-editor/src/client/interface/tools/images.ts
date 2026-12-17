@@ -1,13 +1,13 @@
-import { DeckImage } from "../../../shared/protocol";
+import { PublicFile } from "../../../shared/protocol";
 import { createElement } from "../dom";
 import { createIcon } from "../icons";
 import { createLoadingContents } from "./loading";
 
 interface ImagesProps {
-  readonly getImages: () => Promise<DeckImage[]>;
+  readonly getImages: () => Promise<PublicFile[]>;
   /** Where the presentation serves an image from its public folder */
-  readonly getUrl: (image: DeckImage) => string;
-  readonly onInsert: (image: DeckImage) => void;
+  readonly getUrl: (image: PublicFile) => string;
+  readonly onInsert: (image: PublicFile) => void;
   readonly onUpload: () => void;
 }
 

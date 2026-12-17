@@ -20,6 +20,7 @@ import { EditorError } from "./EditorError";
 import { insertAfterItem } from "./listEdits";
 import { getListCode, getListValue, isListValue } from "./listOptions";
 import { isPresenterCall, PRESENTER } from "./presenterApi";
+import { AUDIO_FILES, PublicFiles } from "./PublicFiles";
 import { Draft, SlideCode } from "./SlideCode";
 import { getCalleeName, SourceModule } from "./SourceModules";
 import { getStaticValue } from "./traceProperties";
@@ -31,6 +32,7 @@ export class OptionEditor {
   constructor(
     private readonly slideCode: SlideCode,
     private readonly catalog: ComponentCatalog,
+    private readonly publicFiles: PublicFiles,
   ) {}
 
   getComponentCalls({ sites }: Request<"getComponentCalls">): ComponentCall[] {
@@ -54,9 +56,7 @@ export class OptionEditor {
     }
 
     const draft = this.slideCode.createDraft(module);
-    const [index, key] = option.path;
-    const args = call.arguments as Located[];
-    const argument = args[index];
+    const argument = call.arguments[option.path[0]] as Located | undefined;
     const existing = findOptionValue(call, option.path);
     const text = getOptionCode(
       draft,
@@ -65,34 +65,42 @@ export class OptionEditor {
       existing,
       existing?.node.start ?? argument?.start ?? call.start,
     );
-    if (existing !== null) {
-      const shorthand = existing.shorthand === null ? "" : `${existing.shorthand}: `;
-      draft.output.update(existing.node.start, existing.node.end, shorthand + text);
-    } else if (argument !== undefined && key === undefined) {
-      draft.output.update(argument.start, argument.end, text);
-    } else if (argument !== undefined && key !== undefined) {
-      const { end, start, type } = withoutTypes(argument);
-      const isEmpty =
-        type === "NullLiteral" || module.code.slice(argument.start, argument.end) === "undefined";
-      if (isEmpty) {
-        draft.output.update(argument.start, argument.end, `{ ${key}: ${text} }`);
-      } else {
-        addProperties(draft.output, module, {
-          type: "add-properties",
-          module: module.key,
-          target: type === "ObjectExpression" ? "object" : "expression",
-          start,
-          end,
-          path: [],
-          properties: [{ key, text }],
-        });
-      }
-    } else {
-      const skipped = Array<string>(index - args.length).fill("undefined");
-      const items = [...skipped, key === undefined ? text : `{ ${key}: ${text} }`];
-      insertIntoArguments(draft, call, items);
-    }
+    writeOption(draft, call, option.path, existing, text);
     return this.slideCode.apply(draft);
+  }
+
+  /**
+   * Sets the presentation's audio to a file, in place of any audio that it has. Audio that other
+   * code sets, like a variable, is left for that code to change.
+   */
+  setSoundtrack({ name, site, upload }: Request<"setSoundtrack">): Promise<HistoryState> {
+    const { call, module } = this.slideCode.getCall(site);
+    const option = this.catalog
+      .getCallOptions(module.file, call.start, call.end)
+      ?.find((other) => other.name === "soundtrack");
+    if (option === undefined) {
+      throw new EditorError(
+        "The presentation's audio can't be set here. Set its soundtrack option in the code.",
+      );
+    }
+    const existing = findOptionValue(call, option.path);
+    const value = existing && withoutTypes(existing.node);
+    if (
+      value &&
+      value.type !== "NullLiteral" &&
+      !isPresenterCall(module, value, PRESENTER.soundtrack)
+    ) {
+      throw new EditorError(
+        "The presentation's audio is set by other code, so it can only be changed there.",
+      );
+    }
+    return this.publicFiles.use(name, upload, AUDIO_FILES, ({ changes, path }) => {
+      const draft = this.slideCode.createDraft(module);
+      const soundtrack = draft.imports.add(PRESENTER.package, PRESENTER.soundtrack);
+      const text = `${soundtrack}({ src: ${JSON.stringify(path)} })`;
+      writeOption(draft, call, option.path, existing, text);
+      return this.slideCode.apply(draft, changes);
+    });
   }
 }
 
@@ -102,7 +110,7 @@ interface OptionValueNode {
 }
 
 /** Returns the code in a call that sets an option. */
-function findOptionValue(
+export function findOptionValue(
   call: Located<CallExpression>,
   [index, key]: OptionPath,
 ): OptionValueNode | null {
@@ -254,8 +262,47 @@ function getColor(module: SourceModule, node: Located): ColorValue | null {
     : null;
 }
 
-function insertIntoArguments(
+/** Writes code for an option's value, in place of any code that sets it already. */
+function writeOption(
   { module, output }: Draft,
+  call: Located<CallExpression>,
+  [index, key]: OptionPath,
+  existing: OptionValueNode | null,
+  text: string,
+): void {
+  const args = call.arguments as Located[];
+  const argument = args[index];
+  if (existing !== null) {
+    const shorthand = existing.shorthand === null ? "" : `${existing.shorthand}: `;
+    output.update(existing.node.start, existing.node.end, shorthand + text);
+  } else if (argument !== undefined && key === undefined) {
+    output.update(argument.start, argument.end, text);
+  } else if (argument !== undefined && key !== undefined) {
+    const { end, start, type } = withoutTypes(argument);
+    const isEmpty =
+      type === "NullLiteral" || module.code.slice(argument.start, argument.end) === "undefined";
+    if (isEmpty) {
+      output.update(argument.start, argument.end, `{ ${key}: ${text} }`);
+    } else {
+      addProperties(output, module, {
+        type: "add-properties",
+        module: module.key,
+        target: type === "ObjectExpression" ? "object" : "expression",
+        start,
+        end,
+        path: [],
+        properties: [{ key, text }],
+      });
+    }
+  } else {
+    const skipped = Array<string>(index - args.length).fill("undefined");
+    const items = [...skipped, key === undefined ? text : `{ ${key}: ${text} }`];
+    insertIntoArguments({ module, output }, call, items);
+  }
+}
+
+export function insertIntoArguments(
+  { module, output }: Pick<Draft, "module" | "output">,
   call: Located<CallExpression>,
   items: string[],
 ): void {

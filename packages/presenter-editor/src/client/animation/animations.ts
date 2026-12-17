@@ -24,13 +24,33 @@ export function getSchedule(build: Build | undefined): ScheduledPart[] {
   let base = 0;
   return getParts(build).map((animation) => {
     const partBase = base;
-    const start = base + (animation.type === "Animate" ? animation.delay : 0);
+    // Older versions of Presenter.js don't have delays for changes that happen at once
+    const delay = animation.type === "Pause" ? 0 : ((animation as { delay?: number }).delay ?? 0);
+    const start = base + delay;
     const end = start + (animation.type === "Update" ? 0 : animation.duration);
-    if (animation.type === "Pause" || (animation.type === "Animate" && animation.block)) {
+    if (isWaitedFor(animation)) {
       base = end;
     }
     return { animation, base: partBase, start, end };
   });
+}
+
+/** Whether the parts of a build after an animation wait for it to end before they start. */
+function isWaitedFor(animation: Animation): boolean {
+  return animation.type === "Pause" || (animation.type === "Animate" && animation.block);
+}
+
+/**
+ * Returns when a part added after some of a build's parts would start without a delay, in
+ * milliseconds into the build. That's when the last of them that's waited for ends.
+ */
+export function getBaseAfter(build: Build | undefined, partCount: number): number {
+  const previous = getSchedule(build)[partCount - 1];
+  return previous === undefined
+    ? 0
+    : isWaitedFor(previous.animation)
+      ? previous.end
+      : previous.base;
 }
 
 /** Returns how long a build takes, not including a pause at the end since nothing waits for it. */
@@ -129,4 +149,17 @@ export function getEasingMember(easing: (time: number) => number): string | null
 /** Writes a time like `1.2s`. */
 export function getTimeText(milliseconds: number): string {
   return `${Number((milliseconds / 1000).toFixed(2))}s`;
+}
+
+/** Writes a time in a video like a clock does, like `1:05.25`. */
+export function getClockText(milliseconds: number): string {
+  const hundredths = Math.max(Math.round(milliseconds / 10), 0);
+  const minutes = Math.floor(hundredths / 6000);
+  const seconds = (hundredths % 6000) / 100;
+  return `${minutes}:${seconds.toFixed(2).padStart(5, "0")}`;
+}
+
+/** Writes what an animation is and does, like “Fade in – Title”. */
+export function getPartText({ label, name }: { label: string; name: string }): string {
+  return label === "" ? name : `${name} – ${label}`;
 }

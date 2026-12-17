@@ -1,4 +1,4 @@
-import type { Object3D } from "three";
+import type { AnimationClip, Object3D } from "three";
 
 import { Presentation } from "../../types/Presentation";
 import { SlideObject } from "../../types/SlideObject";
@@ -11,6 +11,7 @@ import { inspectThreeModelScene, logThreeModelInspection } from "./modelInspecti
 interface LoadedModel {
   readonly status: "loaded";
   readonly scene: Object3D;
+  readonly animations: readonly AnimationClip[];
 }
 
 interface LoadingModel {
@@ -66,6 +67,12 @@ export function getLoadedModelScene(src: string): Object3D | null {
   return state?.status === "loaded" ? state.scene : null;
 }
 
+/** Returns the animations in a model that's loaded, like ones made in Blender. */
+export function getLoadedModelAnimations(src: string): readonly AnimationClip[] {
+  const state = modelStateBySrc.get(src);
+  return state?.status === "loaded" ? state.animations : [];
+}
+
 export function loadThreeModel(loader: GLTFLoaderLike, src: string): Promise<void> {
   return loadModel(loader, src);
 }
@@ -110,7 +117,11 @@ function loadModel(loader: GLTFLoaderLike, src: string): Promise<void> {
     loader.load(
       src,
       (gltf) => {
-        modelStateBySrc.set(src, { status: "loaded", scene: gltf.scene });
+        modelStateBySrc.set(src, {
+          status: "loaded",
+          scene: gltf.scene,
+          animations: gltf.animations ?? [],
+        });
         resolve();
       },
       undefined,

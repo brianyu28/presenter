@@ -46,6 +46,11 @@ export interface Settings {
   readonly agent: string;
   /** Settings for each agent, by its ID */
   readonly agents: Readonly<Record<string, Partial<AgentSettings>>>;
+  /**
+   * Times in a video where someone heard something, to line animations up with, by the `src` of
+   * its soundtrack. Each is in milliseconds since the video started.
+   */
+  readonly markers: Readonly<Record<string, readonly number[]>>;
 }
 
 /** Settings as they are in a file, which only has the ones that were chosen. */
@@ -53,7 +58,9 @@ export type SavedSettings = Partial<Settings>;
 
 /** Changes to a file's settings. Null goes back to not having chosen one. */
 export type SettingsChanges = {
-  readonly [K in keyof Omit<Settings, "agents">]?: Settings[K] | null;
+  readonly [K in keyof Omit<Settings, "agents" | "markers">]?: Settings[K] | null;
+} & {
+  readonly markers?: Readonly<Record<string, readonly number[] | null>>;
 } & {
   readonly agents?: Readonly<
     Record<string, { readonly [K in keyof AgentSettings]?: AgentSettings[K] | null }>
@@ -70,7 +77,7 @@ export type SettingsFiles = Readonly<
 /** What an agent uses for a model or an effort level that hasn't been chosen. */
 export const DEFAULT_CHOICE = "default";
 
-const DEFAULT_SETTINGS: Omit<Settings, "agents"> = {
+const DEFAULT_SETTINGS: Omit<Settings, "agents" | "markers"> = {
   appearance: "system",
   playBuilds: true,
   vimKeys: false,
@@ -93,7 +100,10 @@ const DEFAULT_AGENT_SETTINGS: AgentSettings = {
 };
 
 /** Combines settings, where a presentation's own ones are used over the ones for all of them. */
-export function combineSettings({ global, project }: SettingsFiles): Omit<Settings, "agents"> {
+export function combineSettings({
+  global,
+  project,
+}: SettingsFiles): Omit<Settings, "agents" | "markers"> {
   return { ...DEFAULT_SETTINGS, ...global.settings, ...project.settings };
 }
 
@@ -132,6 +142,12 @@ export function parseSettings(value: unknown): SavedSettings {
     ...(typeof agent === "string" && { agent: agent === "openai" ? "codex" : agent }),
     agents: Object.fromEntries(
       Object.entries(toRecord(agents)).map(([id, value]) => [id, parseAgentSettings(value)]),
+    ),
+    markers: Object.fromEntries(
+      Object.entries(toRecord(layout.markers)).map(([src, times]) => [
+        src,
+        Array.isArray(times) ? times.filter((time) => typeof time === "number") : [],
+      ]),
     ),
   };
 }

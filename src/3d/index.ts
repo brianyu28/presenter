@@ -18,6 +18,7 @@ export {
 } from "./objects/ThreePresenterGroup";
 export { ThreeScene, type ThreeScene as ThreeSceneObject } from "./objects/ThreeScene";
 export { ThreeSphere, type ThreeSphere as ThreeSphereObject } from "./objects/ThreeSphere";
+export { ThreeToneMapping } from "./objects/ThreeToneMapping";
 export {
   getRenderedThreeSceneCanvas,
   getThreeObjectRenderers,
@@ -35,8 +36,10 @@ export {
   type ThreeModelMaterialInfo,
   type ThreeModelNodeInfo,
 } from "./utils/inspectThreeModel";
+export { type PresenterThreeApi } from "./utils/installPresenterThreeApi";
 export {
   installThreeSceneCaptureApi,
   type InstallThreeSceneCaptureApiOptions,
   type ThreeSceneCaptureOptions,
 } from "./utils/installThreeSceneCaptureApi";
+export { type ThreeObjectMeasurement, type ThreeScenePick } from "./utils/sceneQueries";

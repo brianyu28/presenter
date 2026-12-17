@@ -11,6 +11,12 @@ export interface Slide {
    * slide starts out looking the same as the end of the previous one. Later builds aren't affected.
    */
   readonly autoPlayFirstBuild: boolean;
+  /**
+   * How long the slide is shown in a video, in milliseconds, from when its first build starts. Its
+   * builds play one after another, with no wait between them. Without a duration, a slide in a
+   * video lasts as long as its builds do.
+   */
+  readonly duration: number | null;
   /** A screen-reader description of the slide. */
   readonly description: string | null;
   readonly isAllKey: boolean;
@@ -27,6 +33,7 @@ export function Slide(props: Partial<Slide> | null = null): Slide {
     animations: [],
     extras: [],
     autoPlayFirstBuild: false,
+    duration: null,
     description: null,
     isAllKey: false,
     isEndKey: true,

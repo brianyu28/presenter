@@ -18,6 +18,16 @@ export interface ThreeModel extends ThreeMesh {
   /** Animatable controls for named materials inside the imported model. */
   readonly materials: ThreeModelMaterial[];
 
+  /** The name of an animation in the model, like one made in Blender, to pose it with. */
+  readonly clip: string | null;
+  /**
+   * How far into the clip the model is posed, in milliseconds. Animate it to play the clip, with
+   * linear easing to play it at its own speed.
+   */
+  readonly clipTime: number;
+  /** Whether the clip starts again after it ends, rather than stopping at its last pose. */
+  readonly clipLoop: boolean;
+
   /** Logs available node and material names to the console once the model is loaded. */
   readonly debugNames: boolean;
 }
@@ -30,6 +40,9 @@ export function ThreeModel(props: Partial<ThreeModel> | null = null): ThreeModel
     materialColor: null,
     nodes: [],
     materials: [],
+    clip: null,
+    clipTime: 0,
+    clipLoop: false,
     debugNames: false,
     ...props,
   });

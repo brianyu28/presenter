@@ -12,10 +12,18 @@ import { getHolder } from "../session/objects";
 import type { SelectedObject } from "../session/Selection";
 import { getParagraphTexts } from "../text/styledText";
 import { AnimationChoice, createChangeChoice } from "./AnimationEdits";
-import { Animation, EASING_CHOICES, getEasingMember, getParts, getSchedule } from "./animations";
+import {
+  Animation,
+  EASING_CHOICES,
+  getEasingMember,
+  getPartText,
+  getParts,
+  getSchedule,
+} from "./animations";
 import { ARRAY_METHOD } from "./CurrentBuild";
 import { createEasingPicker } from "./easingPicker";
-import { Timeline, TimelineBuild, TimelinePart, Timing } from "./Timeline";
+import { Timeline, TimelineBuild, TimelinePart, TimelineVideo, Timing } from "./Timeline";
+import { getBuildStart, getSlideSpans } from "./video";
 
 /** How long new pauses are, in milliseconds */
 const DEFAULT_PAUSE = 500;
@@ -47,13 +55,23 @@ export class AnimationControls {
       void this.editor.animations.movePartToBuild(this.getPartIndex(index), buildIndex),
     onChangeTiming: (index, timing) =>
       void this.editor.animations.changeTiming(this.getPartIndex(index), timing),
-    onPlay: () => this.editor.playback.play(),
+    onPlay: () =>
+      this.editor.audio.isVideo
+        ? this.editor.playback.togglePlaying()
+        : this.editor.playback.playBuild(),
     onChangeLayout: ({ height, isVisible }) =>
       void this.editor.settings.save({
         ...(height !== undefined && { timelineHeight: height }),
         ...(isVisible !== undefined && { showTimeline: isVisible }),
       }),
     onSeek: (time) => this.editor.playback.seek(time),
+    onChangeSlideDuration: (duration, keepLaterSlides) =>
+      void this.editor.slideEdits.changeDuration(duration, keepLaterSlides),
+    onSeekVideo: (videoTime) => this.editor.playback.seekVideo(videoTime),
+    onRemoveMarker: (videoTime) => {
+      this.editor.audio.removeMarker(videoTime);
+      this.updateTimeline();
+    },
   });
 
   constructor(private readonly editor: Editor) {}
@@ -76,7 +94,7 @@ export class AnimationControls {
       const { label, name } = this.editor.build.describeAnimations(parts.slice(0, count));
       const extra = parts.length > count ? ` +${parts.length - count}` : "";
       return {
-        label: (label === "" ? name : `${name} – ${label}`) + extra,
+        label: getPartText({ label, name }) + extra,
         canMove: this.editor.build.getBuild(index + 1)?.found.count === 1,
       };
     });
@@ -100,10 +118,13 @@ export class AnimationControls {
             ? ["duration", "delay"]
             : type === "Pause"
               ? ["duration"]
-              : [],
+              : type === "Update" && "delay" in animation
+                ? ["delay"]
+                : [],
         canMove: this.editor.build.getEditablePart(startIndex) !== null,
       };
     });
+    this.timeline.setVideo(this.getVideo());
     const activeIndex = this.editor.build.partGroups.findIndex(
       ({ count, startIndex }) =>
         this.editor.build.activePartIndex !== null &&
@@ -116,6 +137,26 @@ export class AnimationControls {
       parts,
       activeIndex === -1 ? null : activeIndex,
     );
+  }
+
+  /** What the timeline shows about the slide's place in the video, if it's a video. */
+  private getVideo(): TimelineVideo | null {
+    const { audio, position, session, slide } = this.editor;
+    const { soundtrack, waveform } = audio;
+    if (soundtrack === null || session === null || slide === null) {
+      return null;
+    }
+    const spans = getSlideSpans(session.presentation);
+    const span = spans[position.slideIndex] ?? { start: 0, end: 0 };
+    return {
+      slideStart: span.start,
+      slideDuration: span.end - span.start,
+      buildOffset: getBuildStart(slide, position.buildIndex),
+      waveform,
+      audioStart: soundtrack.start,
+      markers: audio.markers,
+      slideIndex: position.slideIndex,
+    };
   }
 
   private createMenu(isNewBuild: boolean, close: () => void): Child[] {

@@ -1,0 +1,132 @@
+import type * as Three from "three";
+
+import { SlideObject } from "../../types/SlideObject";
+import { ThreeModel } from "../objects/ThreeModel";
+import { ThreeModules } from "../types/ThreeModules";
+import { applyModelOverrides, disposeChangedMaterials } from "./applyModelOverrides";
+import { isMesh } from "./isMesh";
+import { getLoadedModelAnimations, getLoadedModelScene } from "./modelCache";
+import { warnOnce } from "./warnOnce";
+
+/** A copy of a model that's kept between frames, and how to put it back as it was loaded. */
+export interface ModelCopy {
+  /** The loaded model that it's a copy of */
+  readonly source: Three.Object3D;
+  readonly root: Three.Object3D;
+  readonly transforms: readonly {
+    readonly object: Three.Object3D;
+    readonly position: Three.Vector3;
+    readonly quaternion: Three.Quaternion;
+    readonly scale: Three.Vector3;
+  }[];
+  readonly materials: readonly {
+    readonly mesh: Three.Mesh;
+    readonly material: Three.Material | Three.Material[];
+  }[];
+  mixer: Three.AnimationMixer | null;
+  action: Three.AnimationAction | null;
+}
+
+/**
+ * Returns a copy of a model that's posed and changed to match how it is now, which is `copy` if it's
+ * still a copy of the right model, or null if the model isn't loaded.
+ */
+export function updateModelCopy(
+  THREE: typeof Three,
+  cloneModel: ThreeModules["cloneModel"],
+  copy: ModelCopy | null,
+  model: ThreeModel,
+  originalModel: ThreeModel,
+  getCurrentObject: <TObject extends SlideObject>(object: TObject) => TObject | undefined,
+): ModelCopy | null {
+  const modelScene = model.src === "" ? null : getLoadedModelScene(model.src);
+  if (modelScene === null) {
+    if (model.src !== "") {
+      warnOnce(`model:${model.src}`, `3D model was not preloaded: ${model.src}`);
+    }
+    return null;
+  }
+
+  if (copy?.source !== modelScene) {
+    copy = createModelCopy(cloneModel(modelScene), modelScene);
+  }
+  resetModelCopy(copy);
+  // The clip poses the model first, so that changes to its parts add to the pose
+  poseModelWithClip(THREE, copy, model);
+  applyModelOverrides(copy.root, model, originalModel, getCurrentObject);
+  return copy;
+}
+
+/** Frees what a copy of a model uses on the GPU, once it isn't needed. */
+export function disposeModelCopy(copy: ModelCopy): void {
+  resetModelCopy(copy);
+  disposeChangedMaterials(copy.root);
+  copy.root.traverse((object) => {
+    // Unlike materials and shapes, skeletons aren't shared with the loaded model
+    if ((object as Three.SkinnedMesh).isSkinnedMesh) {
+      (object as Three.SkinnedMesh).skeleton.dispose();
+    }
+  });
+  copy.mixer?.uncacheRoot(copy.root);
+}
+
+function createModelCopy(root: Three.Object3D, source: Three.Object3D): ModelCopy {
+  const transforms: ModelCopy["transforms"][number][] = [];
+  const materials: ModelCopy["materials"][number][] = [];
+  root.traverse((object) => {
+    transforms.push({
+      object,
+      position: object.position.clone(),
+      quaternion: object.quaternion.clone(),
+      scale: object.scale.clone(),
+    });
+    if (isMesh(object)) {
+      materials.push({ mesh: object, material: object.material });
+    }
+  });
+  return { source, root, transforms, materials, mixer: null, action: null };
+}
+
+/** Puts a copy of a model back as it was loaded, before it's changed for a frame. */
+function resetModelCopy({ materials, transforms }: ModelCopy): void {
+  for (const { object, position, quaternion, scale } of transforms) {
+    object.position.copy(position);
+    object.quaternion.copy(quaternion);
+    object.scale.copy(scale);
+  }
+  for (const { material, mesh } of materials) {
+    mesh.material = material;
+  }
+}
+
+/** Poses a copy of a model as it is partway through one of its animations. */
+function poseModelWithClip(THREE: typeof Three, copy: ModelCopy, model: ThreeModel): void {
+  if (model.clip === null) {
+    copy.action?.stop();
+    copy.action = null;
+    return;
+  }
+  const clips = getLoadedModelAnimations(model.src);
+  const clip = clips.find(({ name }) => name === model.clip);
+  if (clip === undefined) {
+    const names = clips.map(({ name }) => `"${name}"`).join(", ") || "none";
+    warnOnce(
+      `clip:${model.src}:${model.clip}`,
+      `ThreeModel ${model.src} has no clip "${model.clip}". Its clips: ${names}.`,
+    );
+    return;
+  }
+  copy.mixer ??= new THREE.AnimationMixer(copy.root);
+  if (copy.action?.getClip() !== clip) {
+    copy.action?.stop();
+    copy.action = copy.mixer.clipAction(clip);
+  }
+  const { action, mixer } = copy;
+  action.setLoop(model.clipLoop ? THREE.LoopRepeat : THREE.LoopOnce, Infinity);
+  action.clampWhenFinished = !model.clipLoop;
+  // Starting it again each frame means that it's posed the same way whichever frame came before
+  action.reset().play();
+  // Just before the end, a clip that doesn't loop is still at its last pose, rather than its first
+  const time = Math.max(0, model.clipTime / 1000);
+  mixer.setTime(model.clipLoop ? time : Math.min(time, Math.max(0, clip.duration - 1e-6)));
+}

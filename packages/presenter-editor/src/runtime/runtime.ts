@@ -200,9 +200,9 @@ function isCreatedObject(value: unknown): value is object {
 function isListItem(value: unknown): value is object {
   return (
     isCreatedObject(value) ||
-    (Array.isArray(value) &&
-      value.length > 0 &&
-      value.every((item) => isCreatedObject(item) && "isKey" in item))
+    // A build of animations that happen together, which can be empty before any are added. Lists
+    // with empty lists in them are only traced in a slide's `animations`.
+    (Array.isArray(value) && value.every((item) => isCreatedObject(item) && "isKey" in item))
   );
 }
 

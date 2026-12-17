@@ -1,4 +1,4 @@
-import type { CallExpression } from "@babel/types";
+import type { CallExpression, Node } from "@babel/types";
 
 import {
   AnimationMethod,
@@ -64,12 +64,19 @@ export class AnimationEditor {
   addAnimation({
     animation,
     changes,
+    delay,
     place,
     slide,
   }: Request<"addAnimation">): Promise<HistoryState> {
     const { call, module } = this.slideCode.getCall(slide);
     const draft = this.slideCode.createDraft(module);
-    const texts = this.createAnimations(draft, call, animation, place);
+    const texts = this.createAnimations(
+      draft,
+      call,
+      animation,
+      place,
+      delay === undefined ? undefined : Math.max(0, Math.round(delay)),
+    );
     this.insert(draft, call, place, texts, true);
     return this.slideCode.apply(draft, [], changes);
   }
@@ -200,13 +207,16 @@ export class AnimationEditor {
 
   /**
    * Returns code for an animation, after adding anything that it needs, followed by code for any
-   * others like it that go in later builds.
+   * others like it that go in later builds. A delay, if there is one, is only for the first, and
+   * replaces any that the animation it's like has. Pauses and components' own animations don't
+   * have delays, so they leave it out.
    */
   private createAnimations(
     draft: Draft,
     call: Located<CallExpression>,
     animation: NewAnimation,
     place: AnimationPlace,
+    delay: number | undefined,
   ): string[] {
     const { module } = draft;
     if (animation.type === "Pause") {
@@ -230,7 +240,8 @@ export class AnimationEditor {
 
     const objectText = object?.text ?? this.extractObject(draft, call, animation.object);
     if (animation.type !== PRESENTER.animate) {
-      return [`${this.importAnimation(draft, animation.type)}(${objectText})`];
+      const options = getOptionsCode({ text: "", properties: [] }, delay);
+      return [`${this.importAnimation(draft, animation.type)}(${objectText}${options})`];
     }
     const { imports, isInstant = false, laterBuilds = [], properties } = animation;
     if (laterBuilds.length > 0 && place.type !== "build") {
@@ -238,20 +249,33 @@ export class AnimationEditor {
     }
     const { callee, options } = this.findLikeCall(module, animation.like) ?? {
       callee: this.importAnimation(draft, isInstant ? "Update" : PRESENTER.animate),
-      // Changes that happen at once don't need a duration or an easing
-      options: isInstant
-        ? ""
-        : `, ${
-            this.findUsualOptions(module, call) ??
-            `{ duration: 1000, easing: ${draft.imports.add(PRESENTER.package, "Easing")}.CUBIC }`
-          }`,
+      options: this.getNewOptions(draft, call, isInstant),
     };
-    return [properties, ...laterBuilds].map((buildProperties) => {
+    const firstOptions = getOptionsCode(options, delay);
+    const laterOptions = getOptionsCode(options, undefined);
+    return [properties, ...laterBuilds].map((buildProperties, index) => {
       const code = buildProperties
         .map(({ key, text }) => `${key}: ${draft.imports.addCode(imports, text)}`)
         .join(", ");
-      return `${callee}(${objectText}, ${code === "" ? "{}" : `{ ${code} }`}${options})`;
+      return `${callee}(${objectText}, ${code === "" ? "{}" : `{ ${code} }`}${index === 0 ? firstOptions : laterOptions})`;
     });
+  }
+
+  /** Returns options for an animation that isn't like another one, in the file's usual way. */
+  private getNewOptions(draft: Draft, call: Located, isInstant: boolean): OptionsCode {
+    // Changes that happen at once don't need a duration or an easing
+    if (isInstant) {
+      return { text: "", properties: [] };
+    }
+    const usual = this.findUsualOptions(draft.module, call);
+    if (usual !== null) {
+      return { text: usual, properties: null };
+    }
+    const properties = [
+      "duration: 1000",
+      `easing: ${draft.imports.add(PRESENTER.package, "Easing")}.CUBIC`,
+    ];
+    return { text: `{ ${properties.join(", ")} }`, properties };
   }
 
   /**
@@ -261,7 +285,7 @@ export class AnimationEditor {
   private findLikeCall(
     module: SourceModule,
     site: string | undefined,
-  ): { callee: string; options: string } | null {
+  ): { callee: string; options: OptionsCode } | null {
     const found = site === undefined ? null : this.modules.getCall(site);
     const name = found && getCalleeName(found.call.callee);
     if (found?.module !== module || (name !== PRESENTER.animate && name !== "Update")) {
@@ -271,9 +295,20 @@ export class AnimationEditor {
     const { code } = module;
     const callee = call.callee as Located;
     const options = call.arguments[OPTIONS_INDEXES[name] ?? Infinity] as Located | undefined;
+    const getText = ({ end, start }: Located) => code.slice(start, end);
     return {
-      callee: code.slice(callee.start, callee.end),
-      options: options === undefined ? "" : `, ${code.slice(options.start, options.end)}`,
+      callee: getText(callee),
+      options: {
+        text: options === undefined ? "" : getText(options),
+        properties:
+          options === undefined
+            ? []
+            : options.type === "ObjectExpression"
+              ? (options.properties as Located<(typeof options.properties)[number]>[])
+                  .filter((property) => !isDelay(property))
+                  .map(getText)
+              : null,
+      },
     };
   }
 
@@ -558,4 +593,38 @@ function getLines(code: string, position: number, items: string[]): string {
   const lineStart = code.lastIndexOf("\n", position) + 1;
   const indent = /^[ \t]*/.exec(code.slice(lineStart))![0];
   return `${items.map((item) => `\n${indent}  ${item},`).join("")}\n${indent}`;
+}
+
+/** Code for an animation's options, which is empty if there aren't any. */
+interface OptionsCode {
+  readonly text: string;
+  /** Code for each property besides a delay, or null if the options aren't written as an object */
+  readonly properties: string[] | null;
+}
+
+/**
+ * Returns code for an animation's options, which starts with a comma if there are any. A delay, if
+ * there is one, replaces any that they have, and a delay of zero removes it.
+ */
+function getOptionsCode({ properties, text }: OptionsCode, delay: number | undefined): string {
+  if (delay === undefined || (properties === null && delay === 0)) {
+    return text === "" ? "" : `, ${text}`;
+  }
+  const delayCode = delay === 0 ? [] : [`delay: ${delay}`];
+  // A constant, like `ease`, or a duration on its own
+  const others = properties ?? [/^[\d.]+$/.test(text) ? `duration: ${text}` : `...${text}`];
+  const all = [...others, ...delayCode];
+  return all.length === 0 ? "" : `, { ${all.join(", ")} }`;
+}
+
+/** Whether part of an object is its `delay` property. */
+function isDelay(property: Node): boolean {
+  if (property.type !== "ObjectProperty" || property.computed) {
+    return false;
+  }
+  const { key } = property;
+  return (
+    (key.type === "Identifier" && key.name === "delay") ||
+    (key.type === "StringLiteral" && key.value === "delay")
+  );
 }

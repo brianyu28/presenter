@@ -1,5 +1,6 @@
 import { isUnitFraction } from "../values";
 import { Child, createElement } from "../interface/dom";
+import { isInThreeScene } from "../three/threeApi";
 
 /** A section of the inspector, with the properties that it shows in order. */
 interface PropertyGroup {
@@ -62,6 +63,49 @@ const GROUPS: readonly PropertyGroup[] = [
   },
 ];
 
+/** Sections for objects in 3D scenes, which are placed in 3D. */
+const THREE_GROUPS: readonly PropertyGroup[] = [
+  { name: "Position", keys: ["x", "y", "z"] },
+  { name: "Rotation", keys: ["rotationX", "rotationY", "rotationZ"] },
+  { name: "Scale", keys: ["scale"], minorKeys: ["scaleX", "scaleY", "scaleZ"] },
+  { name: "Clip", keys: ["clip", "clipTime", "clipLoop"] },
+  {
+    name: "Appearance",
+    keys: ["color", "materialColor", "opacity"],
+    minorKeys: ["wireframe", "doubleSided"],
+  },
+];
+
+const THREE_SCENE_GROUPS: readonly PropertyGroup[] = [
+  { name: "Layout", keys: ["x", "y", "width", "height", "anchor"] },
+  {
+    name: "Camera",
+    keys: ["cameraX", "cameraY", "cameraZ", "targetX", "targetY", "targetZ", "cameraFov"],
+    minorKeys: ["cameraType", "cameraOrthographicHeight", "cameraNear", "cameraFar"],
+  },
+  {
+    name: "Lighting",
+    keys: [
+      "directionalLightIntensity",
+      "ambientLightIntensity",
+      "environmentLightIntensity",
+      "shadows",
+      "shadowFloorY",
+      "toneMapping",
+    ],
+    minorKeys: [
+      "directionalLightX",
+      "directionalLightY",
+      "directionalLightZ",
+      "directionalLightColor",
+      "ambientLightColor",
+      "shadowFloorOpacity",
+      "exposure",
+    ],
+  },
+  { name: "Appearance", keys: ["backgroundColor", "opacity"] },
+];
+
 /** Names for properties, to show above their fields. The property's own name is its tooltip. */
 const LABELS: Record<string, string> = {
   x: "X",
@@ -101,10 +145,32 @@ const LABELS: Record<string, string> = {
   isDrawnFromCenter: "From center",
   pathLength: "Length",
   alignment: "Align",
+  z: "Z",
+  rotationX: "X",
+  rotationY: "Y",
+  rotationZ: "Z",
+  scaleZ: "Scale Z",
+  materialColor: "Material color",
+  clipTime: "Time (ms)",
+  clipLoop: "Loop",
+  cameraX: "Camera X",
+  cameraY: "Camera Y",
+  cameraZ: "Camera Z",
+  targetX: "Look at X",
+  targetY: "Look at Y",
+  targetZ: "Look at Z",
+  cameraFov: "Field of view",
+  directionalLightIntensity: "Sunlight",
+  ambientLightIntensity: "Ambient light",
+  environmentLightIntensity: "Studio light",
+  shadowFloorY: "Shadow floor",
+  shadowFloorOpacity: "Shadow darkness",
+  toneMapping: "Tone mapping",
 };
 
 /** Properties whose values are usually between 0 and 1, so change in smaller steps. */
-const FRACTION_KEYS = /^(opacity|scale|drawn|lineSpacing|length)/;
+const FRACTION_KEYS =
+  /^(opacity|scale|drawn|lineSpacing|length|exposure|shadowFloorOpacity|\w+LightIntensity)/;
 
 interface GroupedProperties {
   readonly name: string;
@@ -129,8 +195,15 @@ export function groupProperties(
       remaining.delete(key);
       return [[key, value]];
     });
-  const groups = GROUPS.filter(({ isTextOnly }) => !isTextOnly || objectType === "Text").map(
-    ({ isMinor = false, keys, minorKeys = [], name }) => {
+  const definitions =
+    objectType === "ThreeScene"
+      ? THREE_SCENE_GROUPS
+      : isInThreeScene({ objectType })
+        ? THREE_GROUPS
+        : GROUPS;
+  const groups = definitions
+    .filter(({ isTextOnly }) => !isTextOnly || objectType === "Text")
+    .map(({ isMinor = false, keys, minorKeys = [], name }) => {
       const main = take(keys);
       const minor = take(minorKeys);
       // Anything that the code sets is worth seeing
@@ -141,8 +214,7 @@ export function groupProperties(
         minor: minor.filter((entry) => !shown.includes(entry)),
         isMinor: isMinor && !main.some(([key]) => isSetInCode(key)),
       };
-    },
-  );
+    });
   const other = [...remaining];
   return [
     ...groups,

@@ -2,6 +2,10 @@ import type { Component, HistoryState } from "../../shared/protocol";
 import { api } from "../api";
 import type { Editor } from "../editor";
 import { findItem, FoundItem } from "../session/lists";
+import { getOwnDuration, getSlideDuration } from "../animation/video";
+
+/** How long a new slide in a video lasts, in milliseconds */
+const NEW_SLIDE_DURATION = 5000;
 
 /** Changes which slides there are, and their order. */
 export class SlideEdits {
@@ -16,11 +20,74 @@ export class SlideEdits {
       const found = this.findEditable(this.editor.position.slideIndex);
       if (found !== null) {
         await this.change(
-          () => api.addSlide({ after: found.item, component: component?.id ?? null, title }),
+          () =>
+            api.addSlide({
+              after: found.item,
+              component: component?.id ?? null,
+              title,
+              // A slide in a video plays as the audio goes on, rather than one build at a time
+              duration: this.editor.audio.isVideo ? NEW_SLIDE_DURATION : null,
+            }),
           1,
           found.startIndex + found.count,
         );
       }
+    });
+  }
+
+  /**
+   * Changes how long the current slide lasts in a video, which moves the slides after it. To keep
+   * them where they are, the next slide changes by the opposite amount. Slides without a duration
+   * in their code, which last as long as their builds, get one.
+   */
+  changeDuration(duration: number, keepLaterSlides: boolean): Promise<void> {
+    return this.editor.edits.run(async () => {
+      const { messages, position, session } = this.editor;
+      const slides = session?.presentation.slides ?? [];
+      const slide = slides[position.slideIndex];
+      if (slide === undefined) {
+        return;
+      }
+      const previous = getSlideDuration(slide);
+      if (!(await this.setDuration(position.slideIndex, duration))) {
+        return;
+      }
+      const next = slides[position.slideIndex + 1];
+      if (keepLaterSlides && next !== undefined) {
+        const nextDuration = getSlideDuration(next);
+        const newDuration = nextDuration - (duration - previous);
+        if (newDuration <= 0) {
+          messages.showNote(
+            "The next slide would be too short to keep the slides after it in place.",
+          );
+        } else {
+          await this.setDuration(position.slideIndex + 1, newDuration);
+        }
+      }
+    });
+  }
+
+  /** Sets a slide's duration in its code, and returns whether it could. */
+  private async setDuration(slideIndex: number, duration: number): Promise<boolean> {
+    const { edits, messages, session, source } = this.editor;
+    const slide = session?.presentation.slides[slideIndex];
+    if (slide === undefined) {
+      return false;
+    }
+    const calls = await source.loadComponentCalls(await source.loadSlideCalls(slide));
+    // The call that sets it already, or else the first that can
+    const options = calls.flatMap((call) =>
+      call.options.filter(({ name }) => name === "duration").map((option) => ({ call, option })),
+    );
+    const { call, option } = options.find(({ option }) => option.text !== null) ?? options[0] ?? {};
+    if (call === undefined || option === undefined) {
+      messages.showNote("This slide’s duration is set by other code, so change it there.");
+      return false;
+    }
+    const value = Math.round(duration);
+    return edits.send(() => api.setOption({ site: call.site, path: option.path, value }), {
+      isCorrect: ({ presentation }) => getOwnDuration(presentation.slides[slideIndex]!) === value,
+      position: { slideIndex, buildIndex: this.editor.position.buildIndex },
     });
   }
 

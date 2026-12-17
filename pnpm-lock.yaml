@@ -100,10 +100,6 @@ importers:
         version: 6.4.6(@types/node@25.9.13)(jiti@2.7.0)(yaml@2.9.1)
 
   packages/presenter-editor:
-    dependencies:
-      presenter:
-        specifier: '>=0.11.0'
-        version: 0.11.0(pptxgenjs@4.0.1)(skia-canvas@4.0.2)(three@0.187.0)
     devDependencies:
       '@babel/parser':
         specifier: ^7.28.0
@@ -117,6 +113,9 @@ importers:
       marked:
         specifier: ^18.4.1
         version: 18.4.1
+      presenter:
+        specifier: link:../..
+        version: link:../..
       typescript:
         specifier: ^6.0.2
         version: 6.0.3
@@ -2110,21 +2109,6 @@ packages:
   prelude-ls@1.2.1:
     resolution: {integrity: sha512-vkcDPrRZo1QZLbn5RLGPpg/WmIQ65qoWWhcGKf/b5eplkkarX0m9z8ppCat4mlOqUsWpyNuYgO3VRyrYHSzX5g==}
     engines: {node: '>= 0.8.0'}
-
-  presenter@0.11.0:
-    resolution: {integrity: sha512-sOl7I7ZLfGwJiCHAyrvjuVb7BzGrniM0U8cAixN530t+H8tgEoCtBy/n3h9b2keGTLV2WmHknV4CgSVaWfopdQ==}
-    hasBin: true
-    peerDependencies:
-      pptxgenjs: ^4.0.1
-      skia-canvas: ^4.0.2
-      three: '>=0.185.1'
-    peerDependenciesMeta:
-      pptxgenjs:
-        optional: true
-      skia-canvas:
-        optional: true
-      three:
-        optional: true
 
   prettier@3.10.2:
     resolution: {integrity: sha512-VQGIFOC0JNYLvfT57+Tre9wvgpc1Njx0JcnTDwRD6IFQGPTfPMghvi2A7gSwa/I0emKTK4KpBIN4mWYHyCDNDQ==}
@@ -4869,12 +4853,6 @@ snapshots:
       jszip: 3.10.1
 
   prelude-ls@1.2.1: {}
-
-  presenter@0.11.0(pptxgenjs@4.0.1)(skia-canvas@4.0.2)(three@0.187.0):
-    optionalDependencies:
-      pptxgenjs: 4.0.1
-      skia-canvas: 4.0.2
-      three: 0.187.0
 
   prettier@3.10.2: {}
 

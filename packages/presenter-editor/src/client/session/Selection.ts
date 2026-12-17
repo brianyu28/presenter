@@ -1,6 +1,7 @@
 import type { SlideObject } from "presenter";
 
 import type { Point } from "../canvas/hitTesting";
+import { pickThreeChild } from "../three/picking";
 import type { Editor } from "../editor";
 import { findItem, FoundItem } from "./lists";
 import {
@@ -64,7 +65,10 @@ export class Selection {
     const { activeAnimation, activePartIndex } = build;
     const shouldKeepPart =
       activeAnimation?.type === "Pause" ||
-      (activePartIndex !== null && build.getPartGroup(activePartIndex).count > 1);
+      // An undo can leave fewer parts than there were
+      (activePartIndex !== null &&
+        activePartIndex < build.parts.length &&
+        build.getPartGroup(activePartIndex).count > 1);
     this.select(
       object ?? null,
       object ? this.getParents(path!) : [],
@@ -234,7 +238,9 @@ export class Selection {
         parent === undefined
           ? this.editor.slide.objects.filter((object) => !this.isBackground(object))
           : getChildren(parent);
-      const object = hitTester.pick(siblings, point);
+      // Objects in 3D scenes aren't drawn on their own, so they're found in the scene instead
+      const threeChild = pickThreeChild(this.editor, parents.slice(0, depth), point);
+      const object = threeChild === undefined ? hitTester.pick(siblings, point) : threeChild;
       if (object !== null) {
         return { object, parents: parents.slice(0, depth) };
       }

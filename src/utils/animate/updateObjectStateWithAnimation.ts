@@ -29,8 +29,9 @@ export function updateObjectStateWithAnimation(
     return;
   }
 
-  for (const { animation, startTime } of getAnimationSchedule(slideAnimation)) {
-    if (buildTime !== null && startTime > buildTime) {
+  // Changes are applied in the order that they begin, which the schedule is sorted by
+  for (const { animation, changeTime } of getAnimationSchedule(slideAnimation)) {
+    if (buildTime !== null && changeTime > buildTime) {
       // We've reached the current build time, so no more state to update.
       break;
     }
@@ -46,9 +47,7 @@ export function updateObjectStateWithAnimation(
     }
 
     const proportion =
-      buildTime !== null
-        ? getAnimationProportion(buildTime - startTime - animation.delay, animation.duration)
-        : 1;
+      buildTime !== null ? getAnimationProportion(buildTime - changeTime, animation.duration) : 1;
     objectState.set(
       animation.object,
       animateObject(currentObject, animation, animation.easing(proportion)),

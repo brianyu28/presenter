@@ -60,13 +60,16 @@ export class SettingsStore {
   }
 }
 
-/** Merges objects inside each other, and removes anything that's null or that ends up empty. */
+/**
+ * Merges objects inside each other, and removes anything that's null or that ends up empty. Lists
+ * replace what was there.
+ */
 function mergeChanges(value: Record<string, unknown>, changes: object): Record<string, unknown> {
   const result = { ...value };
   for (const [key, change] of Object.entries(changes)) {
     if (change === null) {
       delete result[key];
-    } else if (typeof change === "object") {
+    } else if (typeof change === "object" && !Array.isArray(change)) {
       const merged = mergeChanges(toRecord(result[key]), change);
       if (Object.keys(merged).length > 0) {
         result[key] = merged;

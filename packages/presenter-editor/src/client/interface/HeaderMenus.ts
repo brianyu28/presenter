@@ -1,9 +1,11 @@
 import type { Component, ExportKind, MissingPackages } from "../../shared/protocol";
 import { api } from "../api";
 import type { Editor } from "../editor";
+import { getPublicFileUrl } from "../edits/publicFiles";
 import type { PanelTab } from "../panel/SidePanel";
 import { createExportContents } from "./tools/exports";
 import { createImagesContents } from "./tools/images";
+import { createModelsContents } from "./tools/models";
 import { createThemeContents } from "./tools/theme";
 import { Child, createElement } from "./dom";
 import { createIcon, IconName } from "./icons";
@@ -166,9 +168,23 @@ export class HeaderMenus {
       createImagesContents(
         {
           getImages: () => api.getImages(),
-          getUrl: (image) => insertion.getImageUrl(image),
+          getUrl: getPublicFileUrl,
           onInsert: (image) => void insertion.addDeckImage(image),
           onUpload: () => insertion.imageInput.click(),
+        },
+        close,
+      ),
+    ];
+  }
+
+  createModelsMenu(close: () => void): Child[] {
+    const { insertion } = this.editor;
+    return [
+      createModelsContents(
+        {
+          getModels: () => api.getModels(),
+          onInsert: (model) => void insertion.models.addDeckModel(model),
+          onUpload: () => insertion.models.input.click(),
         },
         close,
       ),

@@ -1,4 +1,3 @@
-import { existsSync } from "fs";
 import path from "path";
 
 import MagicString from "magic-string";
@@ -10,22 +9,21 @@ import { copyItem, pasteItem } from "./clipboard";
 import { ComponentCatalog } from "./ComponentCatalog";
 import { Duplicator } from "./Duplicator";
 import { EditorError } from "./EditorError";
-import { contains } from "./fileSystem";
 import { getImportPath, importComponent } from "./ImportEditor";
 import { insertAfterItem, insertIntoList } from "./listEdits";
 import { findItems } from "./ListEditor";
 import { getPascalCase, getUnusedName, getVariableName } from "./names";
 import { PRESENTER } from "./presenterApi";
+import { IMAGE_FILES, PublicFiles } from "./PublicFiles";
 import { findScope, getParent, getVariablesNamed } from "./scopes";
 import { Draft, getStatementStart, SlideCode } from "./SlideCode";
 import { getNewFile, SlideFiles } from "./SlideFiles";
 import { FileChange } from "./SourceEditor";
-import { SourceFiles } from "./SourceFiles";
 import { SourceModule } from "./SourceModules";
 
 type Request<K extends keyof Api> = Parameters<Api[K]>[0];
 
-interface NewObject {
+export interface NewObject {
   /** The function that makes it, to name its variable after */
   readonly componentName: string;
   /** Where the object is in what the function returns, or null if it's the object itself */
@@ -37,16 +35,14 @@ interface NewObject {
   ) => string;
 }
 
-const IMAGE_FILE = /\.(avif|gif|jpe?g|png|svg|webp)$/i;
-
 /** Adds slides and objects, and makes copies of them, by changing the code that creates them. */
 export class SlideEditor {
   constructor(
-    private readonly files: SourceFiles,
     private readonly slideCode: SlideCode,
     private readonly catalog: ComponentCatalog,
     private readonly slideFiles: SlideFiles,
     private readonly duplicator: Duplicator,
+    private readonly publicFiles: PublicFiles,
   ) {}
 
   // Objects
@@ -64,39 +60,21 @@ export class SlideEditor {
     return this.insertObjects(slide, [{ componentName, resultKey: source.resultKey, createCode }]);
   }
 
-  addImage({ data, name, placement, slide }: Request<"addImage">): Promise<HistoryState> {
-    if (!IMAGE_FILE.test(name)) {
-      throw new EditorError("This kind of image can't be added.");
-    }
-    let file: string;
-    let isNew = false;
-    let contents: Buffer | null = null;
-    if (data === null) {
-      const publicDirectory = path.join(this.files.root, "public");
-      file = path.resolve(publicDirectory, name);
-      if (!contains(publicDirectory, file) || !existsSync(file)) {
-        throw new EditorError(`There isn't an image called ${name}.`);
-      }
-    } else {
-      contents = Buffer.from(data, "base64");
-      ({ file, isNew } = this.slideFiles.getImageFile(path.basename(name), contents));
-    }
-    const imagePath = path
-      .relative(path.join(this.files.root, "public"), file)
-      .split(path.sep)
-      .join("/");
-    const { height, width, x, y } = placement;
-    const createCode = ({ imports }: Draft) =>
-      `${imports.add(PRESENTER.package, PRESENTER.image)}({
-        imagePath: ${JSON.stringify(imagePath)},
-        anchor: ${imports.add(PRESENTER.package, PRESENTER.anchor)}.CENTER,
-        x: ${x}, y: ${y}, width: ${width}, height: ${height},
-      })`;
-    return this.insertObjects(
-      slide,
-      [{ componentName: PRESENTER.image, resultKey: null, createCode }],
-      isNew && contents !== null ? [{ file, before: null, after: contents }] : [],
-    );
+  addImage({ name, placement, slide, upload }: Request<"addImage">): Promise<HistoryState> {
+    return this.publicFiles.use(name, upload, IMAGE_FILES, ({ changes, path: imagePath }) => {
+      const { height, width, x, y } = placement;
+      const createCode = ({ imports }: Draft) =>
+        `${imports.add(PRESENTER.package, PRESENTER.image)}({
+          imagePath: ${JSON.stringify(imagePath)},
+          anchor: ${imports.add(PRESENTER.package, PRESENTER.anchor)}.CENTER,
+          x: ${x}, y: ${y}, width: ${width}, height: ${height},
+        })`;
+      return this.insertObjects(
+        slide,
+        [{ componentName: PRESENTER.image, resultKey: null, createCode }],
+        changes,
+      );
+    });
   }
 
   duplicateObjects({ objects }: Request<"duplicateObjects">): Promise<HistoryState> {
@@ -155,7 +133,12 @@ export class SlideEditor {
     );
   }
 
-  addSlide({ after, component, title }: Request<"addSlide">): Promise<HistoryState> {
+  addSlide({
+    after,
+    component,
+    duration = null,
+    title,
+  }: Request<"addSlide">): Promise<HistoryState> {
     const { element, module } = this.slideCode.getItem(after);
     const draft = this.slideCode.createDraft(module);
     const source = component === null ? null : this.catalog.getComponent(component);
@@ -175,10 +158,16 @@ export class SlideEditor {
     let definition: string;
     let importCode: string;
     if (source === null) {
+      // A slide in a video plays its only build straight away, for as long as the slide lasts
+      const timing =
+        duration === null
+          ? ""
+          : `\n  duration: ${Math.round(duration)},\n  autoPlayFirstBuild: true,`;
+      const animations = duration === null ? "" : "\n  animations: [[]],";
       definition = `Slide({
-      title: ${JSON.stringify(title || "New Slide")},
-      objects: [],
-    })`;
+  title: ${JSON.stringify(title || "New Slide")},${timing}
+  objects: [],${animations}
+})`;
       importCode = `import { Slide } from ${JSON.stringify(this.slideFiles.getSlideSource(module))};\n`;
     } else {
       // A slide from a template gets a file of its own too, so that it has room to grow
@@ -252,7 +241,7 @@ export class SlideEditor {
   // Code
 
   /** Adds objects to the end of a slide's objects, so that they're in front of the others. */
-  private insertObjects(
+  insertObjects(
     slide: SiteId,
     objects: NewObject[],
     otherFiles: FileChange[] = [],

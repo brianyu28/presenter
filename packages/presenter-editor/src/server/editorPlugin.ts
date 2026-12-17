@@ -5,7 +5,14 @@ import path from "path";
 import { fileURLToPath } from "url";
 import type { Plugin } from "vite";
 
-import { AGENT_PATH, AgentRequest, Api, EDITOR_PATH, TOKEN_HEADER } from "../shared/protocol";
+import {
+  AGENT_PATH,
+  AgentRequest,
+  Api,
+  EDITOR_PATH,
+  TOKEN_HEADER,
+  UPLOAD_PATH,
+} from "../shared/protocol";
 import { AgentRunner, getFileChange } from "./agents/AgentRunner";
 import { answerMcpMessage } from "./agents/pictureTool";
 import { AnimationEditor } from "./AnimationEditor";
@@ -23,9 +30,11 @@ import { Duplicator } from "./Duplicator";
 import { isCodeFile } from "./fileSystem";
 import { ListEditor } from "./ListEditor";
 import { OptionEditor } from "./OptionEditor";
+import { PublicFiles } from "./PublicFiles";
 import { SlideFiles } from "./SlideFiles";
 import { SourceFiles } from "./SourceFiles";
 import { SourceModules } from "./SourceModules";
+import { ThreeEditor } from "./ThreeEditor";
 import { traceProperties } from "./traceProperties";
 import { EDITOR_VERSION, readPresenterVersion } from "./versions";
 
@@ -36,7 +45,7 @@ const ASSETS: Record<string, string> = {
   "client.js": "text/javascript",
   "runtime.js": "text/javascript",
 };
-/** Large enough for images */
+/** Large enough for pictures of slides, and images attached to messages for agents */
 const MAX_REQUEST_LENGTH = 50_000_000;
 
 /** A Vite plugin that traces a presentation's code as it's loaded, and serves its editor. */
@@ -51,15 +60,17 @@ export function editorPlugin(root: string): Plugin {
   const catalog = new ComponentCatalog(files);
   const slideCode = new SlideCode(modules, files, editor, catalog);
   const slideFiles = new SlideFiles(modules, files, catalog);
+  const publicFiles = new PublicFiles(files.root);
   const slideEditor = new SlideEditor(
-    files,
     slideCode,
     catalog,
     slideFiles,
     new Duplicator(modules),
+    publicFiles,
   );
   const listEditor = new ListEditor(modules, slideCode, slideFiles);
-  const optionEditor = new OptionEditor(slideCode, catalog);
+  const optionEditor = new OptionEditor(slideCode, catalog, publicFiles);
+  const threeEditor = new ThreeEditor(slideCode, slideEditor, publicFiles);
   const animationEditor = new AnimationEditor(modules, slideCode, catalog);
   const settings = new SettingsStore(files.root);
   const agentRunner = new AgentRunner(files, editor, settings);
@@ -89,8 +100,12 @@ export function editorPlugin(root: string): Plugin {
     getComponentCalls: (request) => optionEditor.getComponentCalls(request),
     findSlideCall: ({ calls }) => ({ site: slideCode.findSlideCall(calls) }),
     setOption: (request) => optionEditor.setOption(request),
+    setSoundtrack: (request) => optionEditor.setSoundtrack(request),
+    addModelNode: (request) => threeEditor.addModelNode(request),
     addObject: (request) => slideEditor.addObject(request),
     addImage: (request) => slideEditor.addImage(request),
+    addSceneWithModel: (request) => threeEditor.addSceneWithModel(request),
+    addModelToScene: (request) => threeEditor.addModelToScene(request),
     duplicateObjects: (request) => slideEditor.duplicateObjects(request),
     copyObjects: (request) => slideEditor.copyObjects(request),
     pasteObjects: (request) => slideEditor.pasteObjects(request),
@@ -145,6 +160,7 @@ export function editorPlugin(root: string): Plugin {
       return { history: editor.saveTypedCode(file, before, code), error: null };
     },
     getImages: () => deckTools.getImages(),
+    getModels: () => deckTools.getModels(),
     getTheme: () => deckTools.getTheme(),
     setThemeValue: ({ file, text, value }) => deckTools.setThemeValue(file, value, text),
     exportDeck: ({ kind }) => deckTools.export(kind),
@@ -275,6 +291,8 @@ export function editorPlugin(root: string): Plugin {
           }
           if (name === AGENT_PATH) {
             void handleAgentRequest(agentRunner, request, response);
+          } else if (name === UPLOAD_PATH) {
+            void handleUpload(publicFiles, request, response);
           } else {
             void handleApiRequest(api, name.slice("api/".length), request, response);
           }
@@ -306,6 +324,24 @@ async function handleApiRequest(
     const message = error instanceof Error ? error.message : String(error);
     const isStale = error instanceof StaleCodeError;
     send(response, 400, "application/json", JSON.stringify({ error: message, isStale }));
+  }
+}
+
+/** Saves a file's contents, which can be too large to send as JSON, for an edit to use. */
+async function handleUpload(
+  publicFiles: PublicFiles,
+  request: IncomingMessage,
+  response: ServerResponse,
+): Promise<void> {
+  try {
+    const upload = await publicFiles.receive(request);
+    send(response, 200, "application/json", JSON.stringify({ upload }));
+  } catch (error) {
+    if (!(error instanceof EditorError)) {
+      console.error(error);
+    }
+    const message = error instanceof Error ? error.message : String(error);
+    send(response, 400, "application/json", JSON.stringify({ error: message }));
   }
 }
 

@@ -1,6 +1,7 @@
 import type { SlideObject } from "presenter";
 
 import { planParagraphBuilds } from "../animation/paragraphBuilds";
+import { FRAME_TOLERANCE, getBuildStart } from "../animation/video";
 import { api } from "../api";
 import { Edge, getAlignment, getDistribution } from "../canvas/alignment";
 import { getMovement } from "../canvas/handles";
@@ -380,11 +381,19 @@ export class PropertyEdits {
     messages.describeNote(users.join("\n"));
   }
 
-  /** Whether a change to the slide itself could have been meant for the current build instead. */
+  /**
+   * Whether a change to the slide itself could have been meant for the current build instead. In a
+   * video, a change with the playhead at the build's start is for how the slide starts.
+   */
   private canAnimate({ selected, values }: ObjectChange): boolean {
-    const { build, position, source } = this.editor;
+    const { audio, build, playback, position, slide, source } = this.editor;
+    const isAtStart =
+      audio.isVideo &&
+      slide !== null &&
+      (playback.cursor ?? 0) <= getBuildStart(slide, position.buildIndex) + FRAME_TOLERANCE;
     return (
       position.buildIndex > 0 &&
+      !isAtStart &&
       !build.isChangingOriginal &&
       Object.entries(values).every(
         ([key, value]) =>

@@ -4,6 +4,7 @@ import { ObjectType } from "../../types/ObjectType";
 import { Presentation } from "../../types/Presentation";
 import { Slide } from "../../types/Slide";
 import { warnOnce } from "../core/warnOnce";
+import { getSlideBuildsDuration } from "../timeline/slideTiming";
 import { getImageUrlById } from "./getImageUrlById";
 import { getInitialObjectState } from "./getObjectState";
 import { getPresentationObjects } from "./getPresentationObjects";
@@ -13,6 +14,32 @@ export function warnAboutPresentation(presentation: Presentation): void {
   warnAboutMissingImages(presentation);
   warnAboutMissingObjects(presentation);
   warnAboutDuplicateShortcuts(presentation);
+  warnAboutLongBuilds(presentation);
+  warnAboutSoundtrack(presentation);
+}
+
+/** A soundtrack can't start before the audio does, so it would be out of time with the slides. */
+function warnAboutSoundtrack({ soundtrack }: Presentation): void {
+  if (soundtrack !== null && soundtrack.start < 0) {
+    warnOnce(
+      `The soundtrack starts at ${soundtrack.start} ms, but it must start at 0 or more, so ` +
+        "it's played from the beginning instead, out of time with the slides.",
+    );
+  }
+}
+
+/** A slide's builds that run past its duration are cut off in videos. */
+function warnAboutLongBuilds(presentation: Presentation): void {
+  presentation.slides.forEach((slide, slideIndex) => {
+    const buildsDuration = getSlideBuildsDuration(slide);
+    if (slide.duration !== null && buildsDuration > slide.duration) {
+      const seconds = (milliseconds: number) => `${(milliseconds / 1000).toFixed(2)} s`;
+      warnOnce(
+        `${getBuildLabel(slide, slideIndex, 0)} lasts ${seconds(slide.duration)}, but its builds ` +
+          `take ${seconds(buildsDuration)}, so they're cut off in videos.`,
+      );
+    }
+  });
 }
 
 function warnAboutMissingImages(presentation: Presentation): void {

@@ -2,6 +2,7 @@ import { Color } from "./Color";
 import { Resources } from "./Resources";
 import { Size } from "./Size";
 import { Slide } from "./Slide";
+import { Soundtrack } from "./Soundtrack";
 
 export interface Presentation {
   /** The background color of the presentation. */
@@ -18,6 +19,9 @@ export interface Presentation {
 
   /** The dimensions of the presentation's viewport. */
   readonly size: Size;
+
+  /** Audio that plays alongside the presentation, like narration or music, which makes it a video. */
+  readonly soundtrack: Soundtrack | null;
 }
 
 export function Presentation(props: Partial<Presentation> | null = null): Presentation {
@@ -26,6 +30,7 @@ export function Presentation(props: Partial<Presentation> | null = null): Presen
     slides: [],
     title: "Presentation",
     size: Size({ width: 3840, height: 2160 }),
+    soundtrack: null,
     resources: {
       images: {},
     },

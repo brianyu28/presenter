@@ -1,5 +1,6 @@
 import type { Slide } from "presenter";
 
+import { getShownBuild } from "../animation/video";
 import type { Editor } from "../editor";
 import { createElement } from "../interface/dom";
 
@@ -45,7 +46,9 @@ export class Navigation {
       const { buildIndex, slideIndex } = this.position;
       const nextBuildIndex = buildIndex + direction;
       const shouldPlay = direction === 1 && this.editor.settings.current.playBuilds;
-      if (nextBuildIndex >= 0 && nextBuildIndex <= slide.animations.length) {
+      // A slide in a video doesn't show its start, so going back from its first build leaves it
+      const firstBuildIndex = getShownBuild(slide, 0, this.editor.audio.isVideo);
+      if (nextBuildIndex >= firstBuildIndex && nextBuildIndex <= slide.animations.length) {
         this.show({ slideIndex, buildIndex: nextBuildIndex }, shouldPlay);
         return;
       }
@@ -76,7 +79,14 @@ export class Navigation {
 
   /** Goes somewhere straight away, keeping what's selected if it's on the same slide. */
   show({ buildIndex, slideIndex }: Position, shouldPlay = false): void {
-    const { build, messages, playback, selection } = this.editor;
+    const { audio, build, messages, playback, selection, session } = this.editor;
+    const shownBuildIndex = getShownBuild(
+      session?.presentation.slides[slideIndex],
+      buildIndex,
+      audio.isVideo,
+    );
+    shouldPlay &&= shownBuildIndex === buildIndex;
+    buildIndex = shownBuildIndex;
     messages.hideNote();
     const isSameSlide = slideIndex === this.position.slideIndex;
     const { main } = selection;
@@ -89,13 +99,30 @@ export class Navigation {
       selection.select(null);
     }
     if (shouldPlay) {
-      playback.play();
+      playback.playBuild();
     }
+  }
+
+  /** Goes to the slide that a video has played into, without stopping it. */
+  followPlayback(slideIndex: number, buildIndex: number): void {
+    const { animationControls, build, overview, selection, session } = this.editor;
+    // What's chosen and zoomed in on the timeline is for the slide before
+    animationControls.timeline.reset();
+    this.position = { slideIndex, buildIndex };
+    sessionStorage.setItem(POSITION_KEY, JSON.stringify(this.position));
+    build.activePartIndex = null;
+    build.isChangingOriginal = false;
+    session?.hitTester.reset();
+    overview.slideList.setCurrent(slideIndex);
+    selection.select(null);
   }
 
   /** Draws a build, without changing what's selected. */
   showBuild(slideIndex: number, buildIndex: number): void {
     const { overlay, overview, playback, session } = this.editor;
+    if (slideIndex !== this.position.slideIndex) {
+      playback.forget();
+    }
     playback.cancel();
     this.position = { slideIndex, buildIndex };
     sessionStorage.setItem(POSITION_KEY, JSON.stringify(this.position));
@@ -106,6 +133,10 @@ export class Navigation {
   }
 
   redraw(): void {
+    // In a video, the slide stays as it is at the playhead until something else is done
+    if (this.editor.playback.redraw()) {
+      return;
+    }
     const { buildIndex, slideIndex } = this.position;
     this.editor.session?.renderer.renderSlide(slideIndex, buildIndex);
   }

@@ -112,8 +112,7 @@ function getEdgeResize(
     values: { readonly anchor: Anchor; readonly x: number; readonly y: number },
     getGrowth: (...args: Parameters<GetValue>) => { width: number; height: number },
   ): Record<string, GetValue> => {
-    const anchorX = getAnchorFraction(values.anchor, "Left", "Right");
-    const anchorY = getAnchorFraction(values.anchor, "Top", "Bottom");
+    const { x: anchorX, y: anchorY } = getAnchorFractions(values.anchor);
     return {
       x: (...args) => {
         const { width } = getGrowth(...args);
@@ -228,13 +227,15 @@ export function getGrowthInPlace(
   handle: Handle,
   axis: "x" | "y",
 ): number {
-  const [start, end] = axis === "x" ? (["Left", "Right"] as const) : (["Top", "Bottom"] as const);
-  const fraction = getAnchorFraction(anchor, start, end);
+  const fraction = getAnchorFractions(anchor)[axis];
   const growing = handle.includes(axis === "x" ? "w" : "n") ? fraction : 1 - fraction;
   return growing === 0 ? 1 : 1 / growing;
 }
 
-/** Returns how far across an object its anchor is, from 0 to 1. */
-function getAnchorFraction(anchor: Anchor, start: string, end: string): number {
-  return anchor.includes(start) ? 0 : anchor.includes(end) ? 1 : 0.5;
+/** Returns where an anchor is in an object, from 0 at the top left to 1 at the bottom right. */
+export function getAnchorFractions(anchor: string): { readonly x: number; readonly y: number } {
+  return {
+    x: anchor.endsWith("Left") ? 0 : anchor.endsWith("Right") ? 1 : 0.5,
+    y: anchor.startsWith("Top") ? 0 : anchor.startsWith("Bottom") ? 1 : 0.5,
+  };
 }

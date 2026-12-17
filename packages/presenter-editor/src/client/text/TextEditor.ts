@@ -1,5 +1,6 @@
 import type { SlideObject } from "presenter";
 
+import { getAnchorFractions } from "../canvas/handles";
 import type { Editor } from "../editor";
 import type { PropertyValues } from "../edits/PropertyEdits";
 import { createElement } from "../interface/dom";
@@ -222,12 +223,4 @@ export class TextEditor {
       this.close(true);
     }
   }
-}
-
-/** Returns where an anchor is, from 0 at the top left to 1 at the bottom right. */
-function getAnchorFractions(anchor: string): { x: number; y: number } {
-  return {
-    x: anchor.endsWith("Left") ? 0 : anchor.endsWith("Right") ? 1 : 0.5,
-    y: anchor.startsWith("Top") ? 0 : anchor.startsWith("Bottom") ? 1 : 0.5,
-  };
 }

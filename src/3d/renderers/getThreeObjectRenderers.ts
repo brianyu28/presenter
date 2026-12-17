@@ -1,6 +1,9 @@
 import type * as Three from "three";
 
-import { BrowserCanvasObjectRenderer } from "../../renderer/browser-canvas/types/BrowserCanvasObjectRenderer";
+import {
+  BrowserCanvasObjectRenderer,
+  BrowserCanvasObjectRendererArgs,
+} from "../../renderer/browser-canvas/types/BrowserCanvasObjectRenderer";
 import { CanvasContextType } from "../../renderer/browser-canvas/types/UnifiedCanvasContext";
 import { Position } from "../../types/Position";
 import { Presentation } from "../../types/Presentation";
@@ -11,38 +14,43 @@ import { getBoundingBox } from "../../utils/layout/getBoundingBox";
 import { ThreeMesh } from "../objects/ThreeMesh";
 import { ThreeObjectType } from "../objects/ThreeObjectType";
 import { ThreeScene } from "../objects/ThreeScene";
-import { GLTFLoaderLike, ThreeModules } from "../types/ThreeModules";
+import { ThreeModules } from "../types/ThreeModules";
 import { colorToThreeHex } from "../utils/colorToThreeHex";
 import { createCamera } from "../utils/createCamera";
 import { applyMeshTransform, createObject3D } from "../utils/createObject3D";
+import { installPresenterThreeApi } from "../utils/installPresenterThreeApi";
 import { loadThreeModules } from "../utils/loadThreeModules";
 import { preloadThreeModels } from "../utils/modelCache";
-import { disposeRendererOwnedResources } from "../utils/rendererOwnedResources";
+import {
+  getMainView,
+  getSceneState,
+  getSharedRenderer,
+  getThreeModules,
+  RenderableScene,
+  SceneState,
+  setThreeModules,
+} from "./renderedScenes";
+import { getToneMapping, lightScene } from "./sceneLighting";
 
-/** A scene that's ready to draw with WebGL. */
-interface RenderableScene {
-  readonly scene: Three.Scene;
-  readonly camera: Three.Camera;
-  readonly clearColor: number;
-  readonly clearAlpha: number;
+/** The largest size to draw a scene at, which WebGL supports everywhere. */
+const MAXIMUM_PIXELS = 8192;
+
+/** Where a scene was drawn in the shared renderer's canvas, in pixels. */
+interface DrawnScene {
+  readonly canvas: HTMLCanvasElement;
+  readonly x: number;
+  readonly y: number;
   readonly width: number;
   readonly height: number;
 }
-
-/**
- * Draws every scene, since browsers only allow a limited number of WebGL contexts. Each scene is
- * copied to the slide's canvas right after it's drawn.
- */
-let sharedRenderer: Three.WebGLRenderer | null = null;
-
-/** The most recent state of each scene, so that it can be drawn again when captured. */
-const latestSceneByObject = new WeakMap<SlideObject, RenderableScene>();
 
 export async function getThreeObjectRenderers(
   presentation: Presentation,
 ): Promise<Record<string, BrowserCanvasObjectRenderer<SlideObject>>> {
   const modules = await loadThreeModules();
-  const loader: GLTFLoaderLike = new modules.GLTFLoader();
+  setThreeModules(modules);
+  const loader = new modules.GLTFLoader();
+  installPresenterThreeApi(modules, loader);
   await preloadThreeModels(loader, presentation);
 
   return {
@@ -52,28 +60,31 @@ export async function getThreeObjectRenderers(
   };
 }
 
-/** Returns a canvas with the most recently rendered state of a scene, at the scene's own size. */
+/**
+ * Returns a canvas with a scene as it was last drawn on its slide, at the scene's own size, or null
+ * if it hasn't been drawn.
+ */
 export function getRenderedThreeSceneCanvas(scene: ThreeScene): HTMLCanvasElement | null {
-  const renderableScene = latestSceneByObject.get(scene);
-  if (sharedRenderer === null || renderableScene === undefined) {
+  const view = getMainView(scene);
+  const modules = getThreeModules();
+  if (view === null || modules === null) {
     return null;
   }
 
+  const { width, height } = view.sceneObject;
+  const drawn = drawScene(modules, view);
   const canvas = document.createElement("canvas");
-  canvas.width = renderableScene.width;
-  canvas.height = renderableScene.height;
-  canvas.getContext("2d")?.drawImage(drawScene(sharedRenderer, renderableScene), 0, 0);
-  disposeRendererOwnedResources(renderableScene.scene);
+  canvas.width = width;
+  canvas.height = height;
+  canvas
+    .getContext("2d")
+    ?.drawImage(drawn.canvas, drawn.x, drawn.y, drawn.width, drawn.height, 0, 0, width, height);
   return canvas;
 }
 
-function createRenderThreeScene({
-  THREE,
-  cloneModel,
-}: ThreeModules): BrowserCanvasObjectRenderer<ThreeScene> {
+function createRenderThreeScene(modules: ThreeModules): BrowserCanvasObjectRenderer<ThreeScene> {
   return (args) => {
-    const { ctx, object: sceneObject, opacity, originalObject, getCurrentObject } = args;
-
+    const { ctx, object: sceneObject, opacity, originalObject, renderScale } = args;
     if (ctx.type !== CanvasContextType.Browser) {
       return;
     }
@@ -83,38 +94,18 @@ function createRenderThreeScene({
       return;
     }
 
-    const scene = new THREE.Scene();
-    addLights(THREE, scene, sceneObject);
-
     const originalScene =
       originalObject.objectType === ThreeObjectType.SCENE
         ? (originalObject as ThreeScene)
         : sceneObject;
-
-    for (const originalMesh of originalScene.meshes) {
-      const currentMesh = getCurrentObject(originalMesh) as ThreeMesh | undefined;
-      if (currentMesh === undefined || currentMesh.opacity === 0) {
-        continue;
-      }
-      const object3d = createObject3D(THREE, cloneModel, currentMesh, originalMesh, args);
-      if (object3d !== null) {
-        applyMeshTransform(object3d, currentMesh);
-        scene.add(object3d);
-      }
+    const state = getSceneState(modules.THREE, originalScene);
+    const setUp = () => setUpScene(modules, state, originalScene, args);
+    const view = setUp();
+    // Thumbnails draw scenes smaller than their slides do, so they aren't what's picked or captured
+    if (renderScale >= (state.mainView?.renderScale ?? 0)) {
+      state.mainView = { renderScale, view, setUp };
     }
-
-    const { backgroundColor } = sceneObject;
-    const renderableScene: RenderableScene = {
-      scene,
-      camera: createCamera(THREE, sceneObject),
-      clearColor: backgroundColor === null ? 0x000000 : colorToThreeHex(backgroundColor),
-      clearAlpha: backgroundColor === null ? 0 : getAlphaForColor(backgroundColor),
-      width: sceneObject.width,
-      height: sceneObject.height,
-    };
-
-    sharedRenderer ??= new THREE.WebGLRenderer({ alpha: true, antialias: true });
-    const sceneCanvas = drawScene(sharedRenderer, renderableScene);
+    const drawn = drawScene(modules, view);
 
     const boundingBox = getBoundingBox(
       Position({ x: sceneObject.x, y: sceneObject.y }),
@@ -125,53 +116,98 @@ function createRenderThreeScene({
     ctx.context.save();
     ctx.context.globalAlpha = targetOpacity;
     ctx.context.drawImage(
-      sceneCanvas,
+      drawn.canvas,
+      drawn.x,
+      drawn.y,
+      drawn.width,
+      drawn.height,
       boundingBox.origin.x,
       boundingBox.origin.y,
       boundingBox.size.width,
       boundingBox.size.height,
     );
     ctx.context.restore();
-
-    // Dispose of the previous frame only once this one is drawn, so that shaders they have in
-    // common don't need to be compiled again
-    const previousScene = latestSceneByObject.get(originalScene);
-    latestSceneByObject.set(originalScene, renderableScene);
-    if (previousScene !== undefined) {
-      disposeRendererOwnedResources(previousScene.scene);
-    }
   };
 }
 
-function drawScene(
-  renderer: Three.WebGLRenderer,
-  { scene, camera, clearColor, clearAlpha, width, height }: RenderableScene,
-): HTMLCanvasElement {
-  // Resizing reallocates the renderer's buffers, so only do it when needed
-  const canvas = renderer.domElement;
-  if (canvas.width !== Math.floor(width) || canvas.height !== Math.floor(height)) {
-    renderer.setSize(width, height, false);
+/** Puts a scene's objects in it, changed to match how they are in this draw. */
+function setUpScene(
+  { THREE, cloneModel }: ThreeModules,
+  state: SceneState,
+  originalScene: ThreeScene,
+  args: BrowserCanvasObjectRendererArgs<ThreeScene>,
+): RenderableScene {
+  const { object: sceneObject, getCurrentObject, renderScale } = args;
+  const { scene, meshByObject3D } = state;
+  scene.clear();
+  meshByObject3D.clear();
+  for (const originalMesh of originalScene.meshes) {
+    const currentMesh = getCurrentObject(originalMesh) as ThreeMesh | undefined;
+    if (currentMesh === undefined || currentMesh.opacity === 0) {
+      continue;
+    }
+    const object3d = createObject3D(THREE, cloneModel, currentMesh, originalMesh, args);
+    if (object3d !== null) {
+      applyMeshTransform(object3d, currentMesh);
+      meshByObject3D.set(object3d, originalMesh);
+      scene.add(object3d);
+    }
   }
-  renderer.setClearColor(clearColor, clearAlpha);
-  renderer.render(scene, camera);
-  return canvas;
+
+  // Drawn at the size that it'll be on screen, or in an export, so that it's sharp
+  const pixelScale = Math.min(
+    Math.max(renderScale, 0.01),
+    MAXIMUM_PIXELS / Math.max(sceneObject.width, sceneObject.height),
+  );
+  const view: RenderableScene = {
+    state,
+    sceneObject,
+    camera: createCamera(THREE, sceneObject),
+    pixelWidth: Math.max(1, Math.round(sceneObject.width * pixelScale)),
+    pixelHeight: Math.max(1, Math.round(sceneObject.height * pixelScale)),
+  };
+  state.latest = view;
+  return view;
 }
 
-function addLights(THREE: typeof Three, scene: Three.Scene, sceneObject: ThreeScene): void {
-  const ambient = new THREE.AmbientLight(
-    colorToThreeHex(sceneObject.ambientLightColor),
-    sceneObject.ambientLightIntensity,
-  );
-  scene.add(ambient);
+/**
+ * Draws a scene with the shared renderer. Its canvas only grows, since resizing it is slow, so
+ * smaller scenes are drawn in its bottom left corner.
+ */
+function drawScene(modules: ThreeModules, view: RenderableScene): DrawnScene {
+  const { pixelWidth, pixelHeight, sceneObject } = view;
+  const draw = (renderer: Three.WebGLRenderer): DrawnScene => {
+    lightScene(modules, renderer, view);
+    const canvas = renderer.domElement;
+    if (canvas.width < pixelWidth || canvas.height < pixelHeight) {
+      renderer.setSize(
+        Math.max(canvas.width, pixelWidth),
+        Math.max(canvas.height, pixelHeight),
+        false,
+      );
+    }
+    renderer.setViewport(0, 0, pixelWidth, pixelHeight);
+    renderer.setScissor(0, 0, pixelWidth, pixelHeight);
+    renderer.setScissorTest(true);
+    renderer.toneMapping = getToneMapping(modules.THREE, sceneObject.toneMapping);
+    renderer.toneMappingExposure = sceneObject.exposure;
+    const { backgroundColor } = sceneObject;
+    renderer.setClearColor(
+      backgroundColor === null ? 0x000000 : colorToThreeHex(backgroundColor),
+      backgroundColor === null ? 0 : getAlphaForColor(backgroundColor),
+    );
+    renderer.render(view.state.scene, view.camera);
+    return {
+      canvas,
+      x: 0,
+      y: canvas.height - pixelHeight,
+      width: pixelWidth,
+      height: pixelHeight,
+    };
+  };
 
-  const directional = new THREE.DirectionalLight(
-    colorToThreeHex(sceneObject.directionalLightColor),
-    sceneObject.directionalLightIntensity,
-  );
-  directional.position.set(
-    sceneObject.directionalLightX,
-    sceneObject.directionalLightY,
-    sceneObject.directionalLightZ,
-  );
-  scene.add(directional);
+  const renderer = getSharedRenderer(modules.THREE);
+  const drawn = draw(renderer);
+  // Nothing is drawn if the WebGL context is lost while drawing, so it's drawn again with a new one
+  return renderer.getContext().isContextLost() ? draw(getSharedRenderer(modules.THREE)) : drawn;
 }
