@@ -143,9 +143,12 @@ export function importComponent(
   return [imports.add(specifier, exportName), ...members].join(".");
 }
 
-/** Returns how a module would import a file, in the same form as its other imports. */
-export function getImportPath(module: SourceModule, file: string): string {
-  const relativePath = path.relative(path.dirname(module.file), file).split(path.sep).join("/");
+/**
+ * Returns how a module would import a file, in the same form as its other imports, or how a new
+ * file next to `from` would.
+ */
+export function getImportPath(module: SourceModule, file: string, from = module.file): string {
+  const relativePath = path.relative(path.dirname(from), file).split(path.sep).join("/");
   const hasExtensions = [...module.imports.keys()].some((source) => /^\..*\.[jt]sx?$/.test(source));
   const importPath = hasExtensions ? relativePath : relativePath.replace(/\.[jt]sx?$/, "");
   return importPath.startsWith(".") ? importPath : `./${importPath}`;

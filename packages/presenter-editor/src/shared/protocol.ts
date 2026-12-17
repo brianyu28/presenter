@@ -587,6 +587,11 @@ export interface Api {
   getComponents(request: Record<string, never>): Component[];
   /** Returns how to configure the components that some calls create. */
   getComponentCalls(request: { sites: SiteId[] }): ComponentCall[];
+  /**
+   * Chooses the call that a slide's own objects and animations go in, from the calls that return
+   * it, innermost first, along with how many times each one ran.
+   */
+  findSlideCall(request: { calls: { site: SiteId; count: number }[] }): { site: SiteId | null };
   setOption(request: {
     site: SiteId;
     path: OptionPath;

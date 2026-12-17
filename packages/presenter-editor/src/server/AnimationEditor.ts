@@ -16,14 +16,13 @@ import { addProperties } from "./codeEdits";
 import { getStartWithComments } from "./comments";
 import { insertAfterItem, insertBeforeItem, insertIntoList, removeFromList } from "./listEdits";
 import { getUnusedName, getVariableName } from "./names";
-import { ANIMATION_OPTIONS_INDEXES, PRESENTER } from "./presenterApi";
+import { ANIMATION_OPTIONS_INDEXES, isPresenterCall, PRESENTER } from "./presenterApi";
 import { findScope, getAncestors } from "./scopes";
 import { ComponentCatalog, MethodSource } from "./ComponentCatalog";
 import { Declaration, findDeclaration, getRootIdentifier } from "./declarations";
 import { EditorError } from "./EditorError";
 import { removeUnused } from "./removeUnused";
 import {
-  addSlideProperty,
   Draft,
   FoundListItem,
   getMostCommon,
@@ -399,8 +398,16 @@ export class AnimationEditor {
         ((scope as { body?: unknown }).body as Located[] | undefined)?.includes?.(statement!),
       )
     ) {
+      const isFromTemplate =
+        !isPresenterCall(module, slideCall, PRESENTER.slide) &&
+        (found === null ||
+          found.module !== module ||
+          found.element.end <= slideCall.start ||
+          found.element.start >= slideCall.end);
       throw new EditorError(
-        "This is created as part of something else. Give it a name in the code to animate it.",
+        isFromTemplate
+          ? `This comes from ${getCalleeName((slideCall as Located<CallExpression>).callee) ?? "a template"}, so it can only be animated in that code.`
+          : "This is created as part of something else. Give it a name in the code to animate it.",
       );
     }
     const { element } = found;
@@ -516,13 +523,13 @@ export class AnimationEditor {
           insertIntoList(output, code, [], builds, list.start + 1);
         }
       } else {
-        const props = call.arguments[0] && withoutTypes(call.arguments[0] as Located);
-        const lastProperty = (props as { properties?: Located[] } | undefined)?.properties?.at(-1);
+        const props = this.slideCode.getSlideProps(module, call);
+        const lastProperty = props?.properties.at(-1) as Located | undefined;
         const list =
           builds.length > 1 && lastProperty !== undefined
             ? `[${getLines(code, lastProperty.start, builds)}]`
             : `[${builds.join(", ")}]`;
-        addSlideProperty(draft, call, `animations: ${list}`);
+        this.slideCode.addSlideProperty(draft, call, `animations: ${list}`);
       }
       return;
     }

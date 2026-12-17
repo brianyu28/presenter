@@ -253,7 +253,7 @@ export class AnimationControls {
     element: HTMLElement,
     createList: (title: string, choices: AnimationChoice[]) => HTMLElement,
   ): Promise<void> {
-    const [call] = await this.editor.source.loadSlideCalls(this.editor.slide!);
+    const call = await this.editor.source.loadSlideTarget(this.editor.slide!);
     if (call === undefined) {
       return;
     }

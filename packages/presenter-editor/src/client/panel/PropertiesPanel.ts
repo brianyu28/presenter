@@ -71,7 +71,7 @@ export class PropertiesPanel {
     // Which animations can be changed is only known once there's information about them
     build.activePartIndex ??= build.getPartIndex(main?.object ?? null);
     animationControls.updateTimeline();
-    const slideCalls = await source.loadSlideCalls(slide);
+    const slideCall = await source.loadSlideTarget(slide);
     if (main !== null) {
       await source.loadSources([main.object]);
       if (isCurrent() && !dragging.isActive) {
@@ -83,7 +83,7 @@ export class PropertiesPanel {
     }
     const hasLibrary = [...source.infos.values()].some(({ library }) => library !== null);
     header.setSharedCodeShown(hasLibrary || source.isEditingSharedCode);
-    sidePanel.showCode(main === null ? slideCalls[0] : source.getLocation(main.object));
+    sidePanel.showCode(main === null ? slideCall : source.getLocation(main.object));
 
     const contents = selection.hasExtras
       ? this.createMultipleContents()
@@ -160,7 +160,11 @@ export class PropertiesPanel {
     const { animationControls, position, slideEdits, source } = this.editor;
     const slide = this.editor.slide!;
     const { presentation } = this.editor.session!;
-    const slideCalls = await source.loadSlideCalls(slide);
+    const slideCall = await source.loadSlideTarget(slide);
+    // A template's own call to `extendSlide` only passes along what's given to the template
+    const slideCalls = (await source.loadSlideCalls(slide)).filter(
+      ({ callee, id }) => callee !== "extendSlide" || id === slideCall?.id,
+    );
     const calls = await source.loadComponentCalls(slideCalls);
     const presentationCalls = await source.loadComponentCalls(
       (await source.loadSlideCalls(presentation)).slice(0, 1),
@@ -196,7 +200,7 @@ export class PropertiesPanel {
           isEnabled: canChange,
         },
       ]),
-      ...slideCalls.slice(0, 1).map(createLocationButton),
+      ...(slideCall === undefined ? [] : [createLocationButton(slideCall)]),
       ...calls.toReversed().flatMap((call) =>
         this.options.createSections({
           call,

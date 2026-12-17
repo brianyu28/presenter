@@ -116,6 +116,23 @@ export class SourceInfo {
       .filter(({ library }) => library === null);
   }
 
+  /**
+   * Returns the call that a slide's own objects and animations go in. That's where a template is
+   * used, rather than in the template, if the template makes other slides too.
+   */
+  async loadSlideTarget(slide: Slide): Promise<SiteInfo | undefined> {
+    const calls = await this.loadSlideCalls(slide);
+    if (calls.length < 2) {
+      return calls[0];
+    }
+    const { callCounts } = this.editor.session!.runtime;
+    const sites = calls.map(({ id }) => ({ site: id, count: callCounts.get(id) ?? 1 }));
+    const { site } = await this.ask(`target ${calls.map(({ id }) => id).join(" ")}`, () =>
+      api.findSlideCall({ calls: sites }),
+    );
+    return calls.find(({ id }) => id === site) ?? calls[0];
+  }
+
   getReference(selection: SelectedObject): ObjectReference {
     const { object, parents } = selection;
     const { callCounts, framesByObject } = this.editor.session!.runtime;

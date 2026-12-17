@@ -128,16 +128,20 @@ export class ObjectInsertion {
     if (session === null || slide === null) {
       return false;
     }
-    const [call] = await source.loadSlideCalls(slide);
+    const call = await source.loadSlideTarget(slide);
     if (call === undefined) {
       messages.showNote("This slide is part of a library, so objects can’t be added to it.");
       return false;
     }
     const { slideIndex } = position;
     const { objects } = slide;
-    // New objects go after the rest of the slide's own objects, but before any from a library
+    // New objects go after the rest of the slide's own objects, but before any from a library.
+    // A slide from a template gets them at the end, after the template's objects.
     const newIndex =
-      objects.findLastIndex((_, index) => findItem(session.runtime, objects, index) !== null) + 1;
+      call.callee === "Slide"
+        ? objects.findLastIndex((_, index) => findItem(session.runtime, objects, index) !== null) +
+          1
+        : objects.length;
     const copyCount = session.runtime.callCounts.get(call.id) ?? 1;
     const objectCounts = this.getObjectCounts();
     const didSucceed = await edits.send(() => request(call.id), {

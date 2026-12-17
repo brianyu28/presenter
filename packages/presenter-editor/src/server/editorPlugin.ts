@@ -49,7 +49,7 @@ export function editorPlugin(root: string): Plugin {
   const modules = new SourceModules();
   const editor = new SourceEditor(modules, files);
   const catalog = new ComponentCatalog(files);
-  const slideCode = new SlideCode(modules, files, editor);
+  const slideCode = new SlideCode(modules, files, editor, catalog);
   const slideFiles = new SlideFiles(modules, files, catalog);
   const slideEditor = new SlideEditor(
     files,
@@ -87,6 +87,7 @@ export function editorPlugin(root: string): Plugin {
         name,
       })),
     getComponentCalls: (request) => optionEditor.getComponentCalls(request),
+    findSlideCall: ({ calls }) => ({ site: slideCode.findSlideCall(calls) }),
     setOption: (request) => optionEditor.setOption(request),
     addObject: (request) => slideEditor.addObject(request),
     addImage: (request) => slideEditor.addImage(request),

@@ -205,7 +205,7 @@ export class AnimationEdits {
     if (slide === null) {
       return;
     }
-    const [call] = await source.loadSlideCalls(slide);
+    const call = await source.loadSlideTarget(slide);
     if (main !== null) {
       await source.loadSources([main.object]);
     }
@@ -375,7 +375,7 @@ export class AnimationEdits {
     buildIndex: number,
     partIndex: number,
   ): Promise<void> {
-    const [call] = await this.editor.source.loadSlideCalls(this.editor.slide!);
+    const call = await this.editor.source.loadSlideTarget(this.editor.slide!);
     if (call !== undefined) {
       await this.rearrange(
         () => api.moveAnimation({ slide: call.id, build: { item, isList }, part, place }),

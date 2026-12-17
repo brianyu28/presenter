@@ -51,6 +51,7 @@ export const api = {
 
   getComponents: () => request("getComponents", {}),
   getComponentCalls: (sites: SiteId[]) => request("getComponentCalls", { sites }),
+  findSlideCall: (body: Body<"findSlideCall">) => request("findSlideCall", body),
   setOption: (body: Body<"setOption">) => request("setOption", body),
   addObject: (body: Body<"addObject">) => request("addObject", body),
   addImage: (body: Body<"addImage">) => request("addImage", body),

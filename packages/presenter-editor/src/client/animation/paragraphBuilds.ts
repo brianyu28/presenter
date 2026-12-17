@@ -126,7 +126,7 @@ export async function planParagraphBuilds(
   const next = steps.find(({ shownParagraph }) => shownParagraph === index);
   const like = previous ?? next;
   const call = like && editor.build.getAnimationCall(like.animation);
-  const [slideCall] = await editor.source.loadSlideCalls(slide);
+  const slideCall = await editor.source.loadSlideTarget(slide);
   if (!call || slideCall === undefined) {
     return editOnly;
   }

@@ -12,6 +12,8 @@ export const PRESENTER = {
   /** The package that everything is imported from */
   package: "presenter",
   slide: "Slide",
+  /** Adds objects and animations to a slide that a template creates */
+  extendSlide: "extendSlide",
   group: "Group",
   color: "Color",
   image: "Image",

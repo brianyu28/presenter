@@ -11,13 +11,13 @@ import { ComponentCatalog } from "./ComponentCatalog";
 import { Duplicator } from "./Duplicator";
 import { EditorError } from "./EditorError";
 import { contains } from "./fileSystem";
-import { importComponent } from "./ImportEditor";
+import { getImportPath, importComponent } from "./ImportEditor";
 import { insertAfterItem, insertIntoList } from "./listEdits";
 import { findItems } from "./ListEditor";
 import { getPascalCase, getUnusedName, getVariableName } from "./names";
 import { PRESENTER } from "./presenterApi";
 import { findScope, getParent, getVariablesNamed } from "./scopes";
-import { addSlideProperty, Draft, getStatementStart, SlideCode } from "./SlideCode";
+import { Draft, getStatementStart, SlideCode } from "./SlideCode";
 import { getNewFile, SlideFiles } from "./SlideFiles";
 import { FileChange } from "./SourceEditor";
 import { SourceFiles } from "./SourceFiles";
@@ -158,18 +158,7 @@ export class SlideEditor {
   addSlide({ after, component, title }: Request<"addSlide">): Promise<HistoryState> {
     const { element, module } = this.slideCode.getItem(after);
     const draft = this.slideCode.createDraft(module);
-    if (component !== null) {
-      const source = this.catalog.getComponent(component);
-      const callee = importComponent(draft.imports, draft.module, source);
-      const args = this.catalog.createArguments(
-        source,
-        { placement: null, title: title || "Title" },
-        (name) => draft.imports.add(PRESENTER.package, name),
-      );
-      insertAfterItem(draft.output, module.code, element, [`${callee}(${args})`]);
-      return this.slideCode.apply(draft);
-    }
-
+    const source = component === null ? null : this.catalog.getComponent(component);
     const { directory, extension, isDefault } = this.slideFiles.getSlideStyle(module);
     // A slide called “Slide” needs a name that's different from the function
     const pascalTitle = getPascalCase(title);
@@ -177,16 +166,53 @@ export class SlideEditor {
       pascalTitle === "Slide"
         ? "NewSlide"
         : `${pascalTitle || "New"}Slide`.replace(/SlideSlide$/, "Slide");
-    const { file, name } = getNewFile(module, directory, baseName, extension, [PRESENTER.slide]);
-    const definition = `Slide({
+    const calleeName = source?.exportPath[0] === "default" ? null : source?.exportPath[0];
+    const { file, name } = getNewFile(module, directory, baseName, extension, [
+      PRESENTER.slide,
+      ...(calleeName ? [calleeName] : []),
+    ]);
+
+    let definition: string;
+    let importCode: string;
+    if (source === null) {
+      definition = `Slide({
       title: ${JSON.stringify(title || "New Slide")},
       objects: [],
-    });`;
+    })`;
+      importCode = `import { Slide } from ${JSON.stringify(this.slideFiles.getSlideSource(module))};\n`;
+    } else {
+      // A slide from a template gets a file of its own too, so that it has room to grow
+      const names = new Map<string, Set<string>>([[PRESENTER.package, new Set()]]);
+      const args = this.catalog.createArguments(
+        source,
+        { placement: null, title: title || "Title" },
+        (importedName) => (names.get(PRESENTER.package)!.add(importedName), importedName),
+      );
+      const [exportName = "", ...members] = source.exportPath;
+      const isDefaultExport = exportName === "default";
+      const local = isDefaultExport ? getPascalCase(path.parse(source.source).name) : exportName;
+      const specifier = source.isPackage
+        ? source.source
+        : getImportPath(module, source.source, file);
+      if (!isDefaultExport) {
+        names.set(specifier, (names.get(specifier) ?? new Set()).add(local));
+      }
+      importCode = [
+        ...(isDefaultExport ? [`import ${local} from ${JSON.stringify(specifier)};`] : []),
+        ...[...names].flatMap(([from, list]) =>
+          list.size === 0
+            ? []
+            : [`import { ${[...list].sort().join(", ")} } from ${JSON.stringify(from)};`],
+        ),
+        "",
+      ].join("\n");
+      definition = `${[local, ...members].join(".")}(${args})`;
+    }
     const code = [
-      `import { Slide } from ${JSON.stringify(this.slideFiles.getSlideSource(module))};\n\n`,
+      `${importCode}\n`,
       isDefault
-        ? `const slide = ${definition}\n\nexport default slide;\n`
-        : `export const ${name} = ${definition}\n`,
+        ? `const slide = ${definition};\n\nexport default slide;\n`
+        : `export const ${name} = ${definition};\n`,
     ].join("");
     this.slideFiles.addSlideFile(draft, element, file, isDefault ? "default" : name);
     return this.slideCode.apply(draft, [{ file, before: null, after: code }]);
@@ -252,7 +278,7 @@ export class SlideEditor {
     if (list !== null) {
       insertIntoList(draft.output, code, list.elements as Located[], items, list.start + 1);
     } else {
-      addSlideProperty(draft, call, `objects: [${items.join(", ")}]`);
+      this.slideCode.addSlideProperty(draft, call, `objects: [${items.join(", ")}]`);
     }
     return this.slideCode.apply(draft, otherFiles);
   }

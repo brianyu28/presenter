@@ -22,6 +22,23 @@ import { TypeScriptProject } from "./TypeScriptProject";
 
 export type { ComponentSource, MethodSource, Option };
 
+/** How a call that creates a slide could have more added to it. */
+export interface SlideCall {
+  /** The argument that adds to the slide, like `Partial<Slide>`, if the function has one */
+  readonly extension: number | null;
+  /** Code for each parameter that's left out, which is its default if that's a plain value */
+  readonly fillers: string[];
+  /** Whether it's given a slide, so that it changes a slide rather than creating one */
+  readonly takesSlide: boolean;
+  /** The function, if it's in the presentation's own code and could be given an extension */
+  readonly template: {
+    readonly file: string;
+    /** Where it starts, including anything before it like `export` */
+    readonly start: number;
+    readonly end: number;
+  } | null;
+}
+
 /** Finds the components that a presentation could use, based on their types. */
 export class ComponentCatalog {
   private readonly project: TypeScriptProject;
@@ -126,6 +143,92 @@ export class ComponentCatalog {
     return options.length === 0 ? null : options;
   }
 
+  /**
+   * Returns how a call that creates a slide could have more objects and animations added to it,
+   * or null if it doesn't return a slide.
+   */
+  getSlideCall(file: string, start: number, end: number): SlideCall | null {
+    const project = this.getProject();
+    const { checker, program, slideType } = project;
+    const sourceFile = program.getSourceFile(file);
+    const call = sourceFile && this.findNode(sourceFile, start, end, this.ts.isCallExpression);
+    const signature = call && checker.getResolvedSignature(call);
+    if (!signature || !this.isAssignable(project, signature.getReturnType(), slideType)) {
+      return null;
+    }
+    const types = signature.parameters.map((parameter) =>
+      checker.getNonNullableType(this.getTypeOf(project, parameter)),
+    );
+    const extension = types.findIndex((type) => this.isSlideExtension(project, type));
+    const { Any, Unknown } = this.ts.TypeFlags;
+    const takesSlide = types.some(
+      (type, index) =>
+        index !== extension &&
+        !(type.flags & (Any | Unknown)) &&
+        checker.isTypeAssignableTo(slideType, type),
+    );
+    const declaration = signature.declaration;
+    const declarationFile = declaration?.getSourceFile().fileName;
+    const isChangeable =
+      declaration !== undefined &&
+      declarationFile !== undefined &&
+      (this.ts.isFunctionDeclaration(declaration) ||
+        this.ts.isFunctionExpression(declaration) ||
+        this.ts.isArrowFunction(declaration)) &&
+      declaration.body !== undefined &&
+      !declaration.parameters.some(({ dotDotDotToken }) => dotDotDotToken !== undefined) &&
+      this.files.getLibraryName(declarationFile) === null &&
+      this.files.isEditable(declarationFile);
+    const fillers = signature.parameters.map(({ valueDeclaration }) => {
+      const initializer =
+        valueDeclaration && this.ts.isParameter(valueDeclaration)
+          ? valueDeclaration.initializer
+          : undefined;
+      return initializer && this.isPlainValue(initializer) ? initializer.getText() : "undefined";
+    });
+    return {
+      extension: extension === -1 ? null : extension,
+      fillers,
+      takesSlide,
+      template: isChangeable
+        ? {
+            file: declarationFile,
+            start: declaration.getStart(),
+            end: declaration.end,
+          }
+        : null,
+    };
+  }
+
+  /** Whether the version of Presenter.js that the presentation uses exports something. */
+  hasPresenterExport(name: string): boolean {
+    const { checker, mainFile } = this.getProject();
+    const statement = mainFile.statements[0] as ts.ImportDeclaration;
+    const symbol = checker.getSymbolAtLocation(statement.moduleSpecifier);
+    return symbol !== undefined && checker.getExportsOfModule(symbol).some((s) => s.name === name);
+  }
+
+  private isPlainValue(node: ts.Expression): boolean {
+    const { SyntaxKind } = this.ts;
+    return (
+      this.ts.isStringLiteral(node) ||
+      this.ts.isNumericLiteral(node) ||
+      [SyntaxKind.NullKeyword, SyntaxKind.TrueKeyword, SyntaxKind.FalseKeyword].includes(node.kind)
+    );
+  }
+
+  /** Whether a parameter's type is more for a slide, like `Partial<Slide>`, with optional objects. */
+  private isSlideExtension(project: Project, type: ts.Type): boolean {
+    const { checker, objectType } = project;
+    const objects = checker.getPropertyOfType(type, "objects");
+    if (objects === undefined || !(objects.flags & this.ts.SymbolFlags.Optional)) {
+      return false;
+    }
+    const list = checker.getNonNullableType(this.getTypeOf(project, objects));
+    const item = checker.getIndexTypeOfType(list, this.ts.IndexKind.Number);
+    return item !== undefined && this.isAssignable(project, objectType, item);
+  }
+
   /** Returns the functions of a variable that return animations, and that can be called as is. */
   getAnimationMethods(file: string, start: number, end: number): MethodSource[] {
     const project = this.getProject();
@@ -200,7 +303,11 @@ export class ComponentCatalog {
       if (index === placedIndex) {
         return defaults.createPlacedObject(type, component.source === PRESENTER.package);
       }
-      if (index === 0 && title !== null && this.getOptionType(project, type).kind === "text") {
+      if (
+        index === 0 &&
+        title !== null &&
+        ["text", "string"].includes(this.getOptionType(project, type).kind)
+      ) {
         return JSON.stringify(title);
       }
       // Text that's optional is empty by default, which would be hard to find on a slide

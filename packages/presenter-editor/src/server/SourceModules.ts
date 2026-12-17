@@ -106,6 +106,11 @@ export class SourceModules {
     return this.modules.get(key) ?? null;
   }
 
+  /** Returns the latest version of a file, if it's been loaded. */
+  getModuleInFile(file: string): SourceModule | null {
+    return this.byFile.get(file) ?? null;
+  }
+
   /** Returns a module that another one imports, if it's been loaded. */
   getImport({ imports }: SourceModule, source: string): SourceModule | null {
     const file = imports.get(source);
