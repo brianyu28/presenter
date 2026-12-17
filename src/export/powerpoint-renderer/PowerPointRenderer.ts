@@ -11,7 +11,7 @@ import { Size } from "../../types/Size";
 import { SlideObject } from "../../types/SlideObject";
 import { getImageUrlById } from "../../utils/presentation/getImageUrlById";
 import { getObjectState } from "../../utils/presentation/getObjectState";
-import { prepareEquations } from "../../utils/presentation/prepareEquations";
+import { prepareObjects } from "../../utils/presentation/prepareObjects";
 import { warnAboutPresentation } from "../../utils/presentation/warnAboutPresentation";
 import { getKeySlideBuildIndices } from "../../utils/slide/getKeySlideBuildIndices";
 import { getSpeakerNotesForBuildRange } from "../../utils/slide/getSpeakerNotes";
@@ -67,7 +67,7 @@ export class PowerPointRenderer {
     const powerpoint = await loadPowerPoint();
     const { presentation, pixelsPerInch, resourcePathPrefix } = this.props;
     warnAboutPresentation(presentation);
-    await prepareEquations(presentation);
+    await prepareObjects(presentation);
 
     this.state = {
       imageById: await loadPresentationImages(presentation, resourcePathPrefix),

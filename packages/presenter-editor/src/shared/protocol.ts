@@ -475,11 +475,22 @@ export type ExportKind = "pdf" | "powerpoint" | "images" | "notes";
 export const EXPORT_PACKAGES = ["skia-canvas", "pptxgenjs"] as const;
 export type ExportPackage = (typeof EXPORT_PACKAGES)[number];
 
-/** Packages that equations need, which presentations only install if they have equations */
-export const EQUATION_PACKAGES = ["@mathjax/src", "@mathjax/mathjax-newcm-font"] as const;
+/** Packages that features need, which presentations only install if they use them */
+export const FEATURE_PACKAGES = {
+  equations: ["@mathjax/src", "@mathjax/mathjax-newcm-font"],
+  models: ["three"],
+} as const;
+export type Feature = keyof typeof FEATURE_PACKAGES;
 
 /** Packages that the editor can install for features that presentations only sometimes use */
-export type OptionalPackage = ExportPackage | (typeof EQUATION_PACKAGES)[number];
+export type OptionalPackage = ExportPackage | (typeof FEATURE_PACKAGES)[Feature][number];
+
+/**
+ * A module that loads the presentation's own copy of Presenter.js 3D, for adding the first 3D
+ * model to a presentation that doesn't use it yet, and the URL that the presentation imports it at.
+ */
+export const THREE_MODULE = "virtual:presenter-editor-three";
+export const THREE_MODULE_URL = `/@id/__x00__${THREE_MODULE}`;
 
 /** Packages that a feature needs and the presentation doesn't have, and how to install them. */
 export interface MissingPackages {
@@ -771,7 +782,8 @@ export interface Api {
   /** Installs packages that exports or equations need in the presentation */
   installPackages(request: { packages: OptionalPackage[] }): Result<null>;
   /** Returns the packages that equations need which the presentation doesn't have, if any */
-  getMissingEquationPackages(request: Record<string, never>): MissingPackages | null;
+  /** Returns the packages that a feature needs which the presentation doesn't have, if any */
+  getMissingPackages(request: { feature: Feature }): MissingPackages | null;
   /** Shows a file in the system's file browser */
   revealFile(request: { file: string }): null;
 

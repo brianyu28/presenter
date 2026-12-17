@@ -1,11 +1,4 @@
-import type {
-  Component,
-  HistoryState,
-  MissingPackages,
-  Placement,
-  PublicFile,
-  SiteId,
-} from "../../shared/protocol";
+import type { Component, HistoryState, Placement, PublicFile, SiteId } from "../../shared/protocol";
 import { api } from "../api";
 import type { Bounds } from "../canvas/hitTesting";
 import type { Editor } from "../editor";
@@ -13,6 +6,7 @@ import { createElement } from "../interface/dom";
 import { findItem } from "../session/lists";
 import { ModelInsertion } from "../three/ModelInsertion";
 import { isAudioFile, setAudioFile } from "./AudioInsertion";
+import { withFeaturePackages } from "./featurePackages";
 import { getAvailableArea, NEW_OBJECT_OFFSET } from "./placement";
 import { getPublicFileUrl, uploadFile } from "./publicFiles";
 
@@ -28,9 +22,6 @@ const COMPONENT_SIZE: Size = { width: 600, height: 600 };
 const IMAGE_SIZE: Size = { width: 800, height: 800 };
 /** The most of the space on a slide that a new image takes up. */
 const MAX_IMAGE_SCALE = 0.6;
-/** The longest that the server can take to start again, in milliseconds */
-const RESTART_TIMEOUT = 30_000;
-const RESTART_POLL_DELAY = 100;
 
 /** Adds objects to the slide. */
 export class ObjectInsertion {
@@ -89,63 +80,17 @@ export class ObjectInsertion {
   }
 
   /** Adds an equation, offering first to install what equations need if it isn't there. */
-  async addEquation(): Promise<void> {
-    const { messages } = this.editor;
-    let missing: MissingPackages | null;
-    try {
-      missing = await api.getMissingEquationPackages();
-    } catch (error) {
-      messages.showError(error);
-      return;
-    }
-    if (missing === null) {
-      return this.addToolbarObject("Equation");
-    }
-    const { command, packages } = missing;
-    const install = async () => {
-      messages.showMessage("Installing MathJax…", false, true);
-      try {
-        await api.installPackages({ packages });
-      } catch (error) {
-        messages.showError(error);
-        return;
-      }
-      // The server starts again to use MathJax, which reloads the presentation
-      if (!(await this.waitForRestart())) {
-        messages.showMessage(
-          "MathJax was installed, but the presentation didn’t load again. Restart the editor to use it.",
-          true,
-        );
-        return;
-      }
-      messages.hideMessage();
-      await this.addToolbarObject("Equation");
-    };
-    messages.showMessage(
-      createElement("div", {}, [
-        "Equations are drawn with MathJax, which needs to be installed: ",
-        createElement("code", { className: "command" }, [command]),
-      ]),
-      true,
-      true,
-      createElement("button", { className: "primary", onclick: () => void install() }, [
-        "Install and Add Equation",
-      ]),
+  addEquation(): Promise<void> {
+    return withFeaturePackages(
+      this.editor,
+      {
+        feature: "equations",
+        name: "MathJax",
+        reason: "Equations are drawn with MathJax",
+        action: "Install and Add Equation",
+      },
+      () => this.addToolbarObject("Equation"),
     );
-  }
-
-  /** Waits for the presentation to load again after the server restarts, and returns whether it does. */
-  private async waitForRestart(): Promise<boolean> {
-    const { frame } = this.editor;
-    const before = frame.session;
-    const start = performance.now();
-    while (frame.session === before) {
-      if (performance.now() - start > RESTART_TIMEOUT) {
-        return false;
-      }
-      await new Promise((resolve) => window.setTimeout(resolve, RESTART_POLL_DELAY));
-    }
-    return frame.waitUntilReady();
   }
 
   addObject(component: Component, size = COMPONENT_SIZE, isBox = false): Promise<void> {

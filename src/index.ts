@@ -38,6 +38,7 @@ export type { EasingFunction } from "./types/EasingFunction";
 export { FontStyle } from "./types/FontStyle";
 export { FontWeight } from "./types/FontWeight";
 export type { Interpolator } from "./types/Interpolator";
+export type { LoadingStatus, ObjectLoader } from "./types/ObjectLoader";
 export { ObjectType } from "./types/ObjectType";
 export { Pause, type PauseParams } from "./types/Pause";
 export { Position } from "./types/Position";

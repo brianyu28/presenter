@@ -1,3 +1,4 @@
+import { ThreeObjectType } from "../../../3d/objects/ThreeObjectType";
 import { ObjectType } from "../../../types/ObjectType";
 import { renderArrow } from "../objects/renderArrow";
 import { renderCircle } from "../objects/renderCircle";
@@ -12,9 +13,13 @@ import { renderRectangle } from "../objects/renderRectangle";
 import { renderSpotlight } from "../objects/renderSpotlight";
 import { renderSvg } from "../objects/renderSvg";
 import { renderText } from "../objects/renderText";
+import { renderThreeScene } from "../objects/renderThreeScene";
 import { BrowserCanvasObjectRenderer } from "../types/BrowserCanvasObjectRenderer";
 
-type ObjectRendererMap = Record<ObjectType, BrowserCanvasObjectRenderer<any>>;
+type ObjectRendererMap = Record<
+  ObjectType | typeof ThreeObjectType.SCENE,
+  BrowserCanvasObjectRenderer<any>
+>;
 
 export const DEFAULT_OBJECT_RENDERERS: ObjectRendererMap = {
   [ObjectType.ARROW]: renderArrow,
@@ -31,4 +36,5 @@ export const DEFAULT_OBJECT_RENDERERS: ObjectRendererMap = {
   [ObjectType.SPOTLIGHT]: renderSpotlight,
   [ObjectType.SVG]: renderSvg,
   [ObjectType.TEXT]: renderText,
+  [ThreeObjectType.SCENE]: renderThreeScene,
 };

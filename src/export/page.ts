@@ -1,14 +1,12 @@
 import { ThreeObjectType } from "../3d/objects/ThreeObjectType";
 import { ThreeScene } from "../3d/objects/ThreeScene";
-import {
-  getRenderedThreeSceneCanvas,
-  getThreeObjectRenderers,
-} from "../3d/renderers/getThreeObjectRenderers";
+import { getRenderedThreeSceneCanvas } from "../3d/renderers/threeSceneRenderer";
 import { BrowserCanvasObjectRenderer } from "../renderer/browser-canvas/types/BrowserCanvasObjectRenderer";
+import { DEFAULT_OBJECT_RENDERERS } from "../renderer/browser-canvas/utils/defaultObjectRenderers";
 import { Presentation } from "../types/Presentation";
 import { Slide } from "../types/Slide";
 import { BrowserImageRenderer } from "./browser-image-renderer/BrowserImageRenderer";
-import { getSceneKey, getThreeScenes, hasThreeScenes } from "./cli/threeScenes";
+import { getSceneKey, getThreeScenes } from "./cli/threeScenes";
 import type { BrowserTask } from "./cli/types";
 import { ExportConfig } from "./types/ExportConfig";
 
@@ -42,10 +40,7 @@ export async function renderPage({
   try {
     await send("loaded");
     const presentation = await loadPresentation();
-    const objectRenderers = {
-      ...config.objectRenderers,
-      ...(hasThreeScenes(presentation) ? await getThreeObjectRenderers(presentation) : {}),
-    };
+    const objectRenderers = { ...DEFAULT_OBJECT_RENDERERS, ...config.objectRenderers };
 
     if (task.type === "scenes") {
       await renderScenes(presentation, objectRenderers, (name, image) =>

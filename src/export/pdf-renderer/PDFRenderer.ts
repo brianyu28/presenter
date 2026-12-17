@@ -5,7 +5,7 @@ import type { Canvas } from "skia-canvas";
 import { DEFAULT_OBJECT_RENDERERS } from "../../renderer/browser-canvas/utils/defaultObjectRenderers";
 import { drawSlide } from "../../renderer/browser-canvas/utils/drawSlide";
 import { Presentation } from "../../types/Presentation";
-import { prepareEquations } from "../../utils/presentation/prepareEquations";
+import { prepareObjects } from "../../utils/presentation/prepareObjects";
 import { warnAboutPresentation } from "../../utils/presentation/warnAboutPresentation";
 import { getKeySlideBuildIndices } from "../../utils/slide/getKeySlideBuildIndices";
 import { createCanvasElement } from "../utils/createCanvasElement";
@@ -40,7 +40,7 @@ export class PDFRenderer {
     await loadSkiaCanvas();
     const { presentation, resourcePathPrefix } = this.props;
     warnAboutPresentation(presentation);
-    await prepareEquations(presentation);
+    await prepareObjects(presentation);
 
     this.state = {
       ...PDF_RENDERER_DEFAULT_STATE,

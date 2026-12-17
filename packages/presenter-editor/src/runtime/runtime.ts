@@ -1,6 +1,6 @@
 import type { BrowserCanvasRenderer, SlideObject } from "presenter";
 
-import { ListSite, SiteId } from "../shared/protocol";
+import { ListSite, SiteId, THREE_MODULE_URL } from "../shared/protocol";
 
 /**
  * Runs in the presentation's page before its code does. Records which calls create each object, and
@@ -112,6 +112,14 @@ export class Runtime {
       this.lists.push({ site, parentSite, elements: elements as object[][] });
     }
     return items;
+  }
+
+  /**
+   * Loads the presentation's own copy of Presenter.js 3D, which lets the editor measure and pick
+   * models even before the presentation uses it.
+   */
+  async loadThree(): Promise<void> {
+    await import(/* @vite-ignore */ THREE_MODULE_URL);
   }
 
   addRenderer(renderer: BrowserCanvasRenderer): BrowserCanvasRenderer {

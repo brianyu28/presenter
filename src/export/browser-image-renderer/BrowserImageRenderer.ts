@@ -5,7 +5,7 @@ import { Presentation } from "../../types/Presentation";
 import { isRawSvg } from "../../utils/image/isRawSvg";
 import { isUrl } from "../../utils/image/isUrl";
 import { getImageUrlById } from "../../utils/presentation/getImageUrlById";
-import { prepareEquations } from "../../utils/presentation/prepareEquations";
+import { prepareObjects } from "../../utils/presentation/prepareObjects";
 import { warnAboutPresentation } from "../../utils/presentation/warnAboutPresentation";
 import {
   getImageExportCount,
@@ -52,7 +52,7 @@ export class BrowserImageRenderer {
 
     const { presentation } = this.props;
     warnAboutPresentation(presentation);
-    await prepareEquations(presentation);
+    await prepareObjects(presentation);
 
     const imageById = await loadPresentationImages(
       prefixImagePaths(getImageUrlById(presentation), this.props.resourcePathPrefix),

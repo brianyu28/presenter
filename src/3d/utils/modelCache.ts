@@ -1,10 +1,9 @@
 import type { AnimationClip, Object3D } from "three";
 
-import { Presentation } from "../../types/Presentation";
 import { SlideObject } from "../../types/SlideObject";
-import { getPresentationObjects } from "../../utils/presentation/getPresentationObjects";
 import { ThreeModel } from "../objects/ThreeModel";
 import { ThreeObjectType } from "../objects/ThreeObjectType";
+import type { ThreeScene } from "../objects/ThreeScene";
 import { GLTFLoaderLike } from "../types/ThreeModules";
 import { inspectThreeModelScene, logThreeModelInspection } from "./modelInspection";
 
@@ -27,24 +26,17 @@ interface ModelPreloadRequest {
 }
 
 /**
- * Cache GLB/GLTF load state by source URL for the lifetime of the browser session.
- *
- * `getThreeObjectRenderers(presentation)` preloads every model before presentation rendering
- * starts. This cache deduplicates repeated model references across slides, lets multiple preload
- * calls share in-flight work during hot module replacement, and keeps already-parsed Three.js
- * scenes available when the renderer is recreated in the same JS session.
+ * Each model's load state, by its source URL, for as long as the page is open. Models used in more
+ * than one scene are loaded once, and stay loaded when the presentation is reloaded while editing.
  */
 const modelStateBySrc = new Map<string, ModelState>();
 const loggedInspectionBySrc = new Set<string>();
 
-export async function preloadThreeModels(
-  loader: GLTFLoaderLike,
-  presentation: Presentation,
-): Promise<void> {
+/** Loads the models in a scene, leaving out any that can't be loaded. */
+export async function loadSceneModels(loader: GLTFLoaderLike, scene: ThreeScene): Promise<void> {
   const modelRequests = new Map<string, ModelPreloadRequest>();
-
-  for (const object of getPresentationObjects(presentation)) {
-    collectModelSource(object, modelRequests);
+  for (const mesh of scene.meshes) {
+    collectModelSource(mesh, modelRequests);
   }
 
   await Promise.all(

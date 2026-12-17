@@ -4,11 +4,18 @@ import type { ModelPlacement, PublicFile } from "../../shared/protocol";
 import { api } from "../api";
 import type { Editor } from "../editor";
 import type { ObjectInsertion } from "../edits/ObjectInsertion";
+import { withFeaturePackages } from "../edits/featurePackages";
 import { loadPublicFile, uploadFile } from "../edits/publicFiles";
 import { createElement } from "../interface/dom";
 import { showContextMenu } from "../interface/menu";
 import { getChildren, getObjectAtPath, ObjectPath } from "../session/objects";
-import { findThreeScenes, getThreeApi, isThreeScene, ThreeSceneObject } from "./threeApi";
+import {
+  findThreeScenes,
+  isThreeScene,
+  loadThreeApi,
+  ThreeApi,
+  ThreeSceneObject,
+} from "./threeApi";
 
 /** A point on the screen, like where something was dropped */
 type Point = Pick<MouseEvent, "clientX" | "clientY">;
@@ -80,16 +87,18 @@ export class ModelInsertion {
       );
       return;
     }
-    const box = await this.measure(file.name, await file.arrayBuffer());
-    if (box === null) {
-      return;
-    }
-    const scene = await this.chooseScene(point);
-    // Large files take a while to copy, so that only starts once it's clear where the model goes
-    const upload = scene === undefined ? null : await uploadFile(this.editor, file);
-    if (scene !== undefined && upload !== null) {
-      await this.editor.edits.run(() => this.insertModel(file.name, upload, box, scene));
-    }
+    await this.withThree(async (three) => {
+      const box = await this.measure(three, file.name, await file.arrayBuffer());
+      if (box === null) {
+        return;
+      }
+      const scene = await this.chooseScene(point);
+      // Large files take a while to copy, so that only starts once it's clear where the model goes
+      const upload = scene === undefined ? null : await uploadFile(this.editor, file);
+      if (scene !== undefined && upload !== null) {
+        await this.editor.edits.run(() => this.insertModel(file.name, upload, box, scene));
+      }
+    });
   }
 
   /**
@@ -97,28 +106,52 @@ export class ModelInsertion {
    * share its file, which is only loaded once.
    */
   async addDeckModel(model: PublicFile): Promise<void> {
-    if (getThreeApi(this.editor) === null) {
-      this.showThreeNote();
-      return;
-    }
-    const contents = await loadPublicFile(this.editor, model);
-    const box = contents === null ? null : await this.measure(model.name, contents);
-    if (box === null) {
-      return;
-    }
-    const scene = await this.chooseScene();
-    if (scene !== undefined) {
-      await this.editor.edits.run(() => this.insertModel(model.name, null, box, scene));
-    }
+    await this.withThree(async (three) => {
+      const contents = await loadPublicFile(this.editor, model);
+      const box = contents === null ? null : await this.measure(three, model.name, contents);
+      if (box === null) {
+        return;
+      }
+      const scene = await this.chooseScene();
+      if (scene !== undefined) {
+        await this.editor.edits.run(() => this.insertModel(model.name, null, box, scene));
+      }
+    });
+  }
+
+  /**
+   * Runs something with the presentation's own copy of Presenter.js 3D, offering first to install
+   * three if it isn't there.
+   */
+  private withThree(run: (three: ThreeApi) => Promise<void>): Promise<void> {
+    return withFeaturePackages(
+      this.editor,
+      {
+        feature: "models",
+        name: "three",
+        reason: "3D models are drawn with three",
+        action: "Install and Add Model",
+      },
+      async () => {
+        const three = await loadThreeApi(this.editor);
+        if (three === null) {
+          // Before 0.14, Presenter.js only drew 3D with renderers that the presentation added itself
+          this.editor.messages.showNote(
+            "To show 3D models, update Presenter.js, or add getThreeObjectRenderers from presenter/3d to the presentation’s renderer.",
+          );
+          return;
+        }
+        await run(three);
+      },
+    );
   }
 
   /** Returns the box around a model in a file, or null if it can't be read, after saying why. */
-  private async measure(name: string, contents: ArrayBuffer): Promise<ModelBox | null> {
-    const three = getThreeApi(this.editor);
-    if (three === null) {
-      this.showThreeNote();
-      return null;
-    }
+  private async measure(
+    three: ThreeApi,
+    name: string,
+    contents: ArrayBuffer,
+  ): Promise<ModelBox | null> {
     try {
       return await three.measureModelFile(contents);
     } catch (error) {
@@ -126,12 +159,6 @@ export class ModelInsertion {
       this.editor.messages.showNote(`${name} couldn’t be read as a 3D model.`);
       return null;
     }
-  }
-
-  private showThreeNote(): void {
-    this.editor.messages.showNote(
-      "To show 3D models, the presentation needs Presenter.js 3D: install three, and draw it with getThreeObjectRenderers from presenter/3d.",
-    );
   }
 
   /**

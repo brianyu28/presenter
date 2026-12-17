@@ -1,6 +1,8 @@
 import { Anchor, DEFAULT_ANCHOR } from "../../types/Anchor";
 import { Color } from "../../types/Color";
 import { SlideObject } from "../../types/SlideObject";
+import { THREE_SCENE_RENDERER } from "../renderers/threeSceneRenderer";
+import { ThreeSceneRenderer } from "../types/ThreeSceneRenderer";
 import { ThreeCameraType } from "./ThreeCameraType";
 import { ThreeMesh } from "./ThreeMesh";
 import { ThreeObjectType } from "./ThreeObjectType";
@@ -61,12 +63,13 @@ export interface ThreeScene extends SlideObject {
   readonly toneMapping: ThreeToneMapping;
   /** How bright the scene is, before tone mapping */
   readonly exposure: number;
+  /** What draws the scene, which loads three the first time that it's needed. */
+  readonly renderer: ThreeSceneRenderer;
 }
 
-export function ThreeScene(
-  meshes: ThreeMesh[],
-  props: Partial<Omit<ThreeScene, "meshes">> | null = null,
-): ThreeScene {
+export type ThreeSceneProps = Partial<Omit<ThreeScene, "objectType" | "meshes" | "renderer">>;
+
+export function ThreeScene(meshes: ThreeMesh[], props: ThreeSceneProps | null = null): ThreeScene {
   return SlideObject({
     objectType: ThreeObjectType.SCENE,
     anchor: DEFAULT_ANCHOR,
@@ -104,6 +107,7 @@ export function ThreeScene(
     environmentLightIntensity: 0,
     toneMapping: ThreeToneMapping.NONE,
     exposure: 1,
+    renderer: THREE_SCENE_RENDERER,
     ...props,
   });
 }

@@ -1,3 +1,5 @@
+import { installPresenterThreeApi } from "./utils/installPresenterThreeApi";
+
 export { ThreeBox, type ThreeBox as ThreeBoxObject } from "./objects/ThreeBox";
 export { ThreeCameraType } from "./objects/ThreeCameraType";
 export { type ThreeMesh } from "./objects/ThreeMesh";
@@ -16,19 +18,22 @@ export {
   ThreePresenterGroup,
   type ThreePresenterGroup as ThreePresenterGroupObject,
 } from "./objects/ThreePresenterGroup";
-export { ThreeScene, type ThreeScene as ThreeSceneObject } from "./objects/ThreeScene";
+export {
+  ThreeScene,
+  type ThreeScene as ThreeSceneObject,
+  type ThreeSceneProps,
+} from "./objects/ThreeScene";
 export { ThreeSphere, type ThreeSphere as ThreeSphereObject } from "./objects/ThreeSphere";
 export { ThreeToneMapping } from "./objects/ThreeToneMapping";
-export {
-  getRenderedThreeSceneCanvas,
-  getThreeObjectRenderers,
-} from "./renderers/getThreeObjectRenderers";
+export { getThreeObjectRenderers } from "./renderers/getThreeObjectRenderers";
 export { renderThreeSceneFallback } from "./renderers/renderThreeSceneFallback";
 export { renderThreeScenePowerPointFallback } from "./renderers/renderThreeScenePowerPointFallback";
 export {
   THREE_FALLBACK_OBJECT_RENDERERS,
   THREE_POWERPOINT_FALLBACK_OBJECT_RENDERERS,
 } from "./renderers/threeFallbackRenderers";
+export { getRenderedThreeSceneCanvas, THREE_SCENE_RENDERER } from "./renderers/threeSceneRenderer";
+export type { ThreeSceneRenderer } from "./types/ThreeSceneRenderer";
 export {
   inspectThreeModel,
   logThreeModelParts,
@@ -43,3 +48,6 @@ export {
   type ThreeSceneCaptureOptions,
 } from "./utils/installThreeSceneCaptureApi";
 export { type ThreeObjectMeasurement, type ThreeScenePick } from "./utils/sceneQueries";
+
+// Lets tools like the visual editor find this copy of Presenter.js 3D
+installPresenterThreeApi();

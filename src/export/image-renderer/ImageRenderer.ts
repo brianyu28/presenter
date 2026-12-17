@@ -6,7 +6,7 @@ import { DEFAULT_OBJECT_RENDERERS } from "../../renderer/browser-canvas/utils/de
 import { drawSlide } from "../../renderer/browser-canvas/utils/drawSlide";
 import { Presentation } from "../../types/Presentation";
 import { Size } from "../../types/Size";
-import { prepareEquations } from "../../utils/presentation/prepareEquations";
+import { prepareObjects } from "../../utils/presentation/prepareObjects";
 import { warnAboutPresentation } from "../../utils/presentation/warnAboutPresentation";
 import { createCanvasElement } from "../utils/createCanvasElement";
 import { createPath2D } from "../utils/createPath2D";
@@ -85,7 +85,7 @@ export class ImageRenderer {
     await loadSkiaCanvas();
     const { imageFormat, presentation, resourcePathPrefix } = this.props;
     warnAboutPresentation(presentation);
-    await prepareEquations(presentation);
+    await prepareObjects(presentation);
     this.state = {
       ...IMAGE_RENDERER_DEFAULT_STATE,
       imageById: await loadPresentationImages(presentation, resourcePathPrefix),

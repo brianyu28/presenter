@@ -5,6 +5,8 @@ import type * as TeXModule from "@mathjax/src/js/input/tex.js";
 import type * as CoreModule from "@mathjax/src/js/mathjax.js";
 import type * as SVGModule from "@mathjax/src/js/output/svg.js";
 
+import { importOptionalPackage } from "../../utils/core/importOptionalPackage";
+
 export const MISSING_MATHJAX_MESSAGE =
   "Presenter.js equations need MathJax. Install it with: npm install @mathjax/src @mathjax/mathjax-newcm-font";
 
@@ -24,38 +26,33 @@ export interface MathJaxModules {
  * Loads MathJax, which presentations install themselves when they have equations. Each module is
  * imported on its own, since a missing package can't be imported by name in every bundler.
  */
-export async function loadMathJax(): Promise<MathJaxModules> {
-  let modules: MathJaxModules;
-  try {
-    const [core, tex, svg, adaptor, handler, font] = await Promise.all([
-      import("@mathjax/src/js/mathjax.js"),
-      import("@mathjax/src/js/input/tex.js"),
-      import("@mathjax/src/js/output/svg.js"),
-      import("@mathjax/src/js/adaptors/liteAdaptor.js"),
-      import("@mathjax/src/js/handlers/html.js"),
-      import("@mathjax/mathjax-newcm-font/js/svg.js"),
-      // LaTeX packages add themselves to MathJax when they're imported
-      import("@mathjax/src/js/input/tex/base/BaseConfiguration.js"),
-      import("@mathjax/src/js/input/tex/ams/AmsConfiguration.js"),
-      import("@mathjax/src/js/input/tex/newcommand/NewcommandConfiguration.js"),
-      import("@mathjax/src/js/input/tex/color/ColorConfiguration.js"),
-      import("@mathjax/src/js/input/tex/boldsymbol/BoldsymbolConfiguration.js"),
-    ]);
-    modules = {
-      mathjax: core.mathjax,
-      TeX: tex.TeX,
-      SVG: svg.SVG,
-      liteAdaptor: adaptor.liteAdaptor,
-      RegisterHTMLHandler: handler.RegisterHTMLHandler,
-      MathJaxNewcmFont: font.MathJaxNewcmFont,
-    };
-  } catch (error) {
-    throw new Error(MISSING_MATHJAX_MESSAGE, { cause: error });
-  }
-
-  // Production builds by Vite replace a missing package with an empty module rather than failing
-  if (Object.values(modules).some((value) => value === undefined)) {
-    throw new Error(MISSING_MATHJAX_MESSAGE);
-  }
-  return modules;
+export function loadMathJax(): Promise<MathJaxModules> {
+  return importOptionalPackage(
+    MISSING_MATHJAX_MESSAGE,
+    async () => {
+      const [core, tex, svg, adaptor, handler, font] = await Promise.all([
+        import("@mathjax/src/js/mathjax.js"),
+        import("@mathjax/src/js/input/tex.js"),
+        import("@mathjax/src/js/output/svg.js"),
+        import("@mathjax/src/js/adaptors/liteAdaptor.js"),
+        import("@mathjax/src/js/handlers/html.js"),
+        import("@mathjax/mathjax-newcm-font/js/svg.js"),
+        // LaTeX packages add themselves to MathJax when they're imported
+        import("@mathjax/src/js/input/tex/base/BaseConfiguration.js"),
+        import("@mathjax/src/js/input/tex/ams/AmsConfiguration.js"),
+        import("@mathjax/src/js/input/tex/newcommand/NewcommandConfiguration.js"),
+        import("@mathjax/src/js/input/tex/color/ColorConfiguration.js"),
+        import("@mathjax/src/js/input/tex/boldsymbol/BoldsymbolConfiguration.js"),
+      ]);
+      return {
+        mathjax: core.mathjax,
+        TeX: tex.TeX,
+        SVG: svg.SVG,
+        liteAdaptor: adaptor.liteAdaptor,
+        RegisterHTMLHandler: handler.RegisterHTMLHandler,
+        MathJaxNewcmFont: font.MathJaxNewcmFont,
+      };
+    },
+    (modules) => Object.values(modules),
+  );
 }

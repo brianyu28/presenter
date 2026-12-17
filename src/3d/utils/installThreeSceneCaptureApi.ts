@@ -1,5 +1,5 @@
 import { ThreeScene } from "../objects/ThreeScene";
-import { getRenderedThreeSceneCanvas } from "../renderers/getThreeObjectRenderers";
+import { getRenderedThreeSceneCanvas } from "../renderers/threeSceneRenderer";
 
 export interface ThreeSceneCaptureOptions {
   readonly filename?: string;

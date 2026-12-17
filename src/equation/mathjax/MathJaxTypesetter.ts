@@ -1,3 +1,4 @@
+import { createListeners } from "../../utils/core/createListeners";
 import { EquationLayout } from "../types/EquationLayout";
 import { EquationTypesetter, EquationTypesetting } from "../types/EquationTypesetter";
 import { FONT_FILES } from "./fontFiles";
@@ -19,7 +20,7 @@ const layoutByKey = new Map<string, EquationLayout>();
 const loadingByKey = new Map<string, Promise<EquationLayout>>();
 /** Equations that were drawn before they were ready, so they should be drawn again once they are */
 const awaitedKeys = new Set<string>();
-const listeners = new Set<() => void>();
+const { notify, subscribe } = createListeners();
 
 /** Typesets equations with MathJax, which is loaded the first time it's needed. */
 export const MATHJAX_TYPESETTER: EquationTypesetter = {
@@ -45,11 +46,11 @@ export const MATHJAX_TYPESETTER: EquationTypesetter = {
 
     if (!awaitedKeys.has(key)) {
       awaitedKeys.add(key);
-      const notify = () => {
+      const onLoad = () => {
         awaitedKeys.delete(key);
-        listeners.forEach((listener) => listener());
+        notify();
       };
-      MATHJAX_TYPESETTER.load(latex, display).then(notify, notify);
+      MATHJAX_TYPESETTER.load(latex, display).then(onLoad, onLoad);
     }
     return { status: "loading" };
   },
@@ -72,10 +73,7 @@ export const MATHJAX_TYPESETTER: EquationTypesetter = {
     return loading;
   },
 
-  subscribe(listener: () => void): () => void {
-    listeners.add(listener);
-    return () => listeners.delete(listener);
-  },
+  subscribe,
 };
 
 function getKey(latex: string, display: boolean): string {

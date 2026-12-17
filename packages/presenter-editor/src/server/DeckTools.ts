@@ -5,8 +5,9 @@ import { createRequire } from "module";
 import path from "path";
 
 import {
-  EQUATION_PACKAGES,
   EXPORT_PACKAGES,
+  Feature,
+  FEATURE_PACKAGES,
   ExportKind,
   ExportPackage,
   HistoryState,
@@ -168,24 +169,25 @@ export class DeckTools {
     }
   }
 
-  /** Returns the packages that equations need which the presentation doesn't have, if any. */
-  getMissingEquationPackages(): MissingPackages | null {
+  /** Returns the packages that a feature needs which the presentation doesn't have, if any. */
+  getMissingPackages(feature: Feature): MissingPackages | null {
     const require = createRequire(path.join(this.files.root, "package.json"));
-    const packages = EQUATION_PACKAGES.filter((name) => {
+    const packages = FEATURE_PACKAGES[feature].filter((name) => {
       try {
         require.resolve(`${name}/package.json`);
         return false;
-      } catch {
-        return true;
+      } catch (error) {
+        // Packages like three are there but don't let their package.json be imported
+        return (error as { code?: string }).code !== "ERR_PACKAGE_PATH_NOT_EXPORTED";
       }
     });
     return packages.length === 0 ? null : { packages, command: this.getInstallCommand(packages) };
   }
 
-  /** Installs packages that exports or equations need, with the presentation's package manager. */
+  /** Installs packages that exports or features need, with the presentation's package manager. */
   async installPackages(packages: readonly OptionalPackage[]): Promise<void> {
     // Only ever installs the packages that the editor knows about, whatever's asked for
-    const names = [...EXPORT_PACKAGES, ...EQUATION_PACKAGES].filter((name) =>
+    const names = [...EXPORT_PACKAGES, ...Object.values(FEATURE_PACKAGES).flat()].filter((name) =>
       packages.includes(name),
     );
     if (names.length === 0) {

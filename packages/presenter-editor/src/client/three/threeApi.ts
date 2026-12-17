@@ -37,6 +37,23 @@ export function getThreeApi(editor: Editor): ThreeApi | null {
   return window?.presenterThree ?? null;
 }
 
+/**
+ * Returns the presentation's own copy of Presenter.js 3D, loading it if the presentation doesn't use
+ * it yet. Returns null if it can't, like when the presentation's version of Presenter.js only loads
+ * it with renderers of its own.
+ */
+export async function loadThreeApi(editor: Editor): Promise<ThreeApi | null> {
+  if (getThreeApi(editor) !== null) {
+    return getThreeApi(editor);
+  }
+  try {
+    await editor.frame.session?.runtime.loadThree();
+  } catch (error) {
+    console.warn(error);
+  }
+  return getThreeApi(editor);
+}
+
 export function isThreeScene(object: SlideObject | null | undefined): object is ThreeSceneObject {
   return object?.objectType === "ThreeScene";
 }

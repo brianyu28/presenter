@@ -9,10 +9,7 @@ import { createPresentationContainer } from "../../utils/presentation/createPres
 import { getImageUrlById } from "../../utils/presentation/getImageUrlById";
 import { getObjectState } from "../../utils/presentation/getObjectState";
 import { isFullBodyPresentation } from "../../utils/presentation/isFullBodyPresentation";
-import {
-  getEquationTypesetters,
-  prepareEquations,
-} from "../../utils/presentation/prepareEquations";
+import { getObjectLoaders, prepareObjects } from "../../utils/presentation/prepareObjects";
 import { setupKeyEventListeners } from "../../utils/presentation/setupKeyEventListeners";
 import { warnAboutPresentation } from "../../utils/presentation/warnAboutPresentation";
 import { loadPresentationState } from "../../utils/storage/loadPresentationState";
@@ -95,11 +92,11 @@ export class BrowserCanvasRenderer {
     extrasContainer.style.transformOrigin = "center center";
     extrasContainer.style.transform = `scale(${scale})`;
 
-    // Equations that are typeset late, or while editing, are drawn once they're ready
-    for (const typesetter of getEquationTypesetters(presentation)) {
+    // Objects that load late, like equations and 3D scenes added while editing, are drawn once ready
+    for (const loader of getObjectLoaders(presentation)) {
       signal.addEventListener(
         "abort",
-        typesetter.subscribe(() => this.refresh()),
+        loader.subscribe(() => this.refresh()),
       );
     }
 
@@ -109,7 +106,7 @@ export class BrowserCanvasRenderer {
         onLateImage: () => this.refresh(),
       }),
       waitAtMost(
-        prepareEquations(presentation).catch((error) => console.error(error)),
+        prepareObjects(presentation).catch((error) => console.error(error)),
         IMAGE_LOAD_TIMEOUT,
       ),
       waitAtMost(

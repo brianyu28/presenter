@@ -10,7 +10,8 @@ import {
   AgentRequest,
   Api,
   EDITOR_PATH,
-  EQUATION_PACKAGES,
+  FEATURE_PACKAGES,
+  THREE_MODULE,
   TOKEN_HEADER,
   UPLOAD_PATH,
 } from "../shared/protocol";
@@ -169,11 +170,14 @@ export function editorPlugin(root: string): Plugin {
     exportDeck: ({ kind }) => deckTools.export(kind),
     installPackages: async ({ packages }) => {
       await deckTools.installPackages(packages);
-      // Vite prepared Presenter.js's equations without MathJax, and only prepares it again when it starts
-      shouldRestart ||= EQUATION_PACKAGES.some((name) => packages.includes(name));
+      // Vite prepared Presenter.js's equations and 3D without their packages, and only prepares them
+      // again when it starts
+      shouldRestart ||= Object.values(FEATURE_PACKAGES).some((names) =>
+        names.some((name) => packages.includes(name)),
+      );
       return null;
     },
-    getMissingEquationPackages: () => deckTools.getMissingEquationPackages(),
+    getMissingPackages: ({ feature }) => deckTools.getMissingPackages(feature),
     revealFile: ({ file }) => {
       deckTools.reveal(file);
       return null;
@@ -218,6 +222,15 @@ export function editorPlugin(root: string): Plugin {
   return {
     name: "presenter-editor",
     enforce: "pre",
+
+    // Prepared up front, so that adding the first 3D model doesn't make Vite prepare it and reload
+    config: () => ({ optimizeDeps: { include: ["presenter/3d"] } }),
+
+    resolveId: (id) => (id === THREE_MODULE ? `\0${THREE_MODULE}` : null),
+
+    load: (id) =>
+      // Importing Presenter.js 3D lets the editor use the presentation's own copy of it
+      id === `\0${THREE_MODULE}` ? 'export * from "presenter/3d";' : null,
 
     async transform(code, id) {
       // Positions need to match the file, which they won't if something else has changed the code

@@ -1,7 +1,7 @@
 import { ThreeMesh } from "../objects/ThreeMesh";
 import { ThreeModelNode } from "../objects/ThreeModelNode";
 import { ThreeScene } from "../objects/ThreeScene";
-import { GLTFLoaderLike, ThreeModules } from "../types/ThreeModules";
+import { loadThree } from "../renderers/threeSceneRenderer";
 import { getLoadedModelAnimations, getLoadedModelScene } from "./modelCache";
 import { inspectThreeModelScene, ThreeModelInspection } from "./modelInspection";
 import {
@@ -47,8 +47,11 @@ declare global {
   }
 }
 
-/** Installs `window.presenterThree`, for tools like the visual editor. */
-export function installPresenterThreeApi({ THREE }: ThreeModules, loader: GLTFLoaderLike): void {
+/**
+ * Installs `window.presenterThree`, for tools like the visual editor, when Presenter.js 3D is
+ * imported. Three isn't loaded until a scene, or the API, needs it.
+ */
+export function installPresenterThreeApi(): void {
   if (typeof window === "undefined") {
     return;
   }
@@ -61,8 +64,12 @@ export function installPresenterThreeApi({ THREE }: ThreeModules, loader: GLTFLo
       return model === null ? null : inspectThreeModelScene(src, model);
     },
     measureThreeObject,
-    measureModelFile: (data) =>
-      new Promise((resolve, reject) =>
+    measureModelFile: async (data) => {
+      const {
+        modules: { THREE },
+        loader,
+      } = await loadThree();
+      return new Promise((resolve, reject) =>
         loader.parse(
           // The loader checks for an ArrayBuffer, which one from the editor's window isn't
           new Uint8Array(data).slice().buffer,
@@ -73,6 +80,7 @@ export function installPresenterThreeApi({ THREE }: ThreeModules, loader: GLTFLo
           },
           reject,
         ),
-      ),
+      );
+    },
   };
 }
