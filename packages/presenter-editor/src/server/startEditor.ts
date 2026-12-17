@@ -7,10 +7,7 @@ import type { ViteDevServer } from "vite";
 import { EDITOR_PATH } from "../shared/protocol";
 import { EditorError } from "./EditorError";
 import { editorPlugin } from "./editorPlugin";
-import { readPresenterVersion } from "./versions";
-
-/** The first version of Presenter.js that tells the editor enough about what it's drawing. */
-const MINIMUM_VERSION = "0.13";
+import { compareReleases, MINIMUM_VERSION, readPresenterVersion } from "./versions";
 
 /** The newest version of Presenter.js that the editor was built with, filled in by the build */
 declare const __PRESENTER_VERSION__: string;
@@ -68,16 +65,6 @@ function checkPresenterVersion(root: string): string | null {
     );
   }
   return null;
-}
-
-/**
- * Compares two versions by their major and minor numbers. Changes in a patch release don't
- * affect the editor.
- */
-function compareReleases(a: string, b: string): number {
-  const [aMajor = 0, aMinor = 0] = a.split(".").map(Number);
-  const [bMajor = 0, bMinor = 0] = b.split(".").map(Number);
-  return aMajor - bMajor || aMinor - bMinor;
 }
 
 async function loadVite(root: string): Promise<typeof import("vite")> {

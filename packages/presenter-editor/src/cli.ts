@@ -4,6 +4,7 @@ import path from "path";
 import { fileURLToPath } from "url";
 import { parseArgs } from "util";
 
+import { findEarlierEditor, runEarlierEditor } from "./server/earlierEditors";
 import { startEditor } from "./server/startEditor";
 import { EDITOR_PATH } from "./shared/protocol";
 
@@ -44,6 +45,11 @@ export async function runEditor(args: string[]): Promise<void> {
   }
 
   const root = path.resolve(positionals[0] ?? ".");
+  const earlierEditor = findEarlierEditor(root);
+  if (earlierEditor !== null) {
+    process.exitCode = await runEarlierEditor(earlierEditor, args);
+    return;
+  }
   const server = await startEditor(root, { port, open: !values["no-open"] });
   const address = server.resolvedUrls?.local[0] ?? `http://localhost:${port}/`;
   console.log(`\nEditing ${root}\n\n  ${new URL(EDITOR_PATH, address)}\n`);
