@@ -1,14 +1,17 @@
 import type { Expression, ObjectExpression } from "@babel/types";
 import { spawn } from "child_process";
 import { existsSync, readFileSync, realpathSync, statSync } from "fs";
+import { createRequire } from "module";
 import path from "path";
 
 import {
+  EQUATION_PACKAGES,
   EXPORT_PACKAGES,
   ExportKind,
   ExportPackage,
   HistoryState,
   MissingPackages,
+  OptionalPackage,
   PublicFile,
   ThemeGroup,
   ThemeValue,
@@ -165,10 +168,26 @@ export class DeckTools {
     }
   }
 
-  /** Installs packages that exports need, with the presentation's package manager. */
-  async installPackages(packages: readonly ExportPackage[]): Promise<void> {
-    // Only ever installs the packages that exports need, whatever's asked for
-    const names = EXPORT_PACKAGES.filter((name) => packages.includes(name));
+  /** Returns the packages that equations need which the presentation doesn't have, if any. */
+  getMissingEquationPackages(): MissingPackages | null {
+    const require = createRequire(path.join(this.files.root, "package.json"));
+    const packages = EQUATION_PACKAGES.filter((name) => {
+      try {
+        require.resolve(`${name}/package.json`);
+        return false;
+      } catch {
+        return true;
+      }
+    });
+    return packages.length === 0 ? null : { packages, command: this.getInstallCommand(packages) };
+  }
+
+  /** Installs packages that exports or equations need, with the presentation's package manager. */
+  async installPackages(packages: readonly OptionalPackage[]): Promise<void> {
+    // Only ever installs the packages that the editor knows about, whatever's asked for
+    const names = [...EXPORT_PACKAGES, ...EQUATION_PACKAGES].filter((name) =>
+      packages.includes(name),
+    );
     if (names.length === 0) {
       return;
     }

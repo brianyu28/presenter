@@ -6,7 +6,7 @@ import type ts from "typescript";
 import { getLiteralValue, Project, TypeScript } from "./componentTypes";
 import { EditorError } from "./EditorError";
 import { getModifiedTime, isCodeFile, readPackageJson } from "./fileSystem";
-import { PRESENTER } from "./presenterApi";
+import { PRESENTER, PRESENTER_ENTRY_COMPONENTS } from "./presenterApi";
 
 /**
  * The presentation's code as TypeScript sees it, with the types of everything in it. What's in
@@ -167,9 +167,12 @@ export class TypeScriptProject {
     ].join(":");
     if (this.mainCode?.version !== version) {
       const code = [
-        ...[PRESENTER.package, ...getLibraries(this.root)].map(
-          (name, index) => `import * as library${index} from ${JSON.stringify(name)};`,
-        ),
+        // Parts of Presenter.js that are imported on their own come last, after its libraries
+        ...[
+          PRESENTER.package,
+          ...getLibraries(this.root),
+          ...Object.keys(PRESENTER_ENTRY_COMPONENTS),
+        ].map((name, index) => `import * as library${index} from ${JSON.stringify(name)};`),
         "declare const object: library0.SlideObject;",
         "declare const slide: library0.Slide;",
         "declare const animation: library0.UnitSlideAnimation;",

@@ -22,6 +22,7 @@ export const renderObjectAsImage: PowerPointObjectRenderer<SlideObject> = ({
 export const DEFAULT_OBJECT_RENDERERS: ObjectRendererMap = {
   [ObjectType.ARROW]: renderArrow,
   [ObjectType.CIRCLE]: renderCircle,
+  [ObjectType.EQUATION]: renderObjectAsImage,
   [ObjectType.GROUP]: renderGroup,
   [ObjectType.IMAGE]: renderImage,
   [ObjectType.LINE]: renderLine,

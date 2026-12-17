@@ -28,6 +28,11 @@
       "import": "./dist/3d.mjs",
       "require": "./dist/3d.js"
     },
+    "./equation": {
+      "types": "./dist/equation/index.d.ts",
+      "import": "./dist/equation.mjs",
+      "require": "./dist/equation.js"
+    },
     "./markdown": {
       "types": "./dist/markdown/index.d.ts",
       "import": "./dist/markdown.mjs",
@@ -61,11 +66,19 @@
   "sideEffects": false,
   "packageManager": "pnpm@11.9.0",
   "peerDependencies": {
+    "@mathjax/mathjax-newcm-font": "^4.1.3",
+    "@mathjax/src": "^4.1.3",
     "pptxgenjs": "^4.0.1",
     "skia-canvas": "^4.0.2",
     "three": ">=0.185.1"
   },
   "peerDependenciesMeta": {
+    "@mathjax/mathjax-newcm-font": {
+      "optional": true
+    },
+    "@mathjax/src": {
+      "optional": true
+    },
     "pptxgenjs": {
       "optional": true
     },
@@ -78,6 +91,8 @@
   },
   "devDependencies": {
     "@eslint/js": "^9.35.0",
+    "@mathjax/mathjax-newcm-font": "^4.1.3",
+    "@mathjax/src": "^4.1.3",
     "@types/d3-ease": "^3.0.2",
     "@types/flubber": "^0.4.0",
     "@types/jest": "^30.0.0",

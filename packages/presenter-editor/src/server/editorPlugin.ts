@@ -10,6 +10,7 @@ import {
   AgentRequest,
   Api,
   EDITOR_PATH,
+  EQUATION_PACKAGES,
   TOKEN_HEADER,
   UPLOAD_PATH,
 } from "../shared/protocol";
@@ -76,6 +77,8 @@ export function editorPlugin(root: string): Plugin {
   const agentRunner = new AgentRunner(files, editor, settings);
   const conversationStore = new ConversationStore(files.root);
   const deckTools = new DeckTools(files, editor);
+  /** Whether Vite has to start again once a response is sent, to use packages it didn't have */
+  let shouldRestart = false;
   const api: Api = {
     inspect: ({ sites }) => sites.map((site) => inspectSite(modules, files, site)),
     trace: ({ requests }) => requests.map((request) => traceProperties(modules, files, request)),
@@ -164,10 +167,13 @@ export function editorPlugin(root: string): Plugin {
     getTheme: () => deckTools.getTheme(),
     setThemeValue: ({ file, text, value }) => deckTools.setThemeValue(file, value, text),
     exportDeck: ({ kind }) => deckTools.export(kind),
-    installExportPackages: async ({ packages }) => {
+    installPackages: async ({ packages }) => {
       await deckTools.installPackages(packages);
+      // Vite prepared Presenter.js's equations without MathJax, and only prepares it again when it starts
+      shouldRestart ||= EQUATION_PACKAGES.some((name) => packages.includes(name));
       return null;
     },
+    getMissingEquationPackages: () => deckTools.getMissingEquationPackages(),
     revealFile: ({ file }) => {
       deckTools.reveal(file);
       return null;
@@ -294,7 +300,18 @@ export function editorPlugin(root: string): Plugin {
           } else if (name === UPLOAD_PATH) {
             void handleUpload(publicFiles, request, response);
           } else {
-            void handleApiRequest(api, name.slice("api/".length), request, response);
+            void handleApiRequest(api, name.slice("api/".length), request, response).then(() => {
+              if (shouldRestart) {
+                shouldRestart = false;
+                // Restarting closes every connection, so it waits for the response to be sent
+                const restart = () => void server.restart(true);
+                if (response.writableFinished) {
+                  restart();
+                } else {
+                  response.once("finish", restart);
+                }
+              }
+            });
           }
         } else {
           send(response, 404, "text/plain", "Not found");

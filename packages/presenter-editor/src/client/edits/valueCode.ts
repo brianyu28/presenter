@@ -43,9 +43,23 @@ export function getValueCode(key: string, value: unknown): ValueCode | null {
   if (key === "text" && Array.isArray(value)) {
     return getTextCode(value as Exclude<TextContent, string>, null);
   }
+  if (key === "latex" && typeof value === "string") {
+    return { text: getLatexCode(value), imports: [] };
+  }
   return value === null || ["string", "boolean"].includes(typeof value)
     ? { text: JSON.stringify(value), imports: [] }
     : null;
+}
+
+/**
+ * Returns code for LaTeX, which is written as a raw string when it has backslashes, so that they
+ * don't need to be doubled. A raw string can't have a backtick or `${` in it, which LaTeX rarely
+ * uses, so those are written as an ordinary string instead.
+ */
+export function getLatexCode(latex: string): string {
+  return latex.includes("\\") && !/`|\$\{|\\$/.test(latex)
+    ? `String.raw\`${latex}\``
+    : JSON.stringify(latex);
 }
 
 /**
@@ -157,6 +171,8 @@ export function isPlainCode(code: string): boolean {
   return (
     (/^["'\d\-[]/.test(code) && !code.includes("(")) ||
     /^[A-Z]\w*\.[A-Z_]+$/.test(code) ||
-    /^(true|false|null|Color\([^()]*\)|\{[^(){}]*\})$/.test(code)
+    /^(true|false|null|Color\([^()]*\)|\{[^(){}]*\})$/.test(code) ||
+    // LaTeX, which keeps its backslashes as they're written
+    (/^String\.raw`[^`]*`$/.test(code) && !code.includes("${"))
   );
 }

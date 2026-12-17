@@ -9,8 +9,8 @@ interface PropertyGroup {
   /** Properties that are rarely changed, so are only shown when asked for or set in code */
   readonly minorKeys?: readonly string[];
   readonly isMinor?: boolean;
-  /** Whether the section is only for text objects */
-  readonly isTextOnly?: boolean;
+  /** The only kind of object that the section is for, if it's just for one */
+  readonly objectType?: string;
 }
 
 const GROUPS: readonly PropertyGroup[] = [
@@ -18,13 +18,18 @@ const GROUPS: readonly PropertyGroup[] = [
     name: "Text",
     keys: ["text", "alignment", "lineSpacing"],
     minorKeys: ["length", "paragraphs"],
-    isTextOnly: true,
+    objectType: "Text",
   },
   {
     name: "Font",
     keys: ["fontFamily", "fontSize", "fontWeight", "fontStyle", "color", "letterSpacing"],
     minorKeys: ["ligatures", "subscript", "superscript", "fontVariant"],
-    isTextOnly: true,
+    objectType: "Text",
+  },
+  {
+    name: "Equation",
+    keys: ["latex", "fontSize", "display"],
+    objectType: "Equation",
   },
   {
     name: "Layout",
@@ -202,7 +207,7 @@ export function groupProperties(
         ? THREE_GROUPS
         : GROUPS;
   const groups = definitions
-    .filter(({ isTextOnly }) => !isTextOnly || objectType === "Text")
+    .filter((group) => group.objectType === undefined || group.objectType === objectType)
     .map(({ isMinor = false, keys, minorKeys = [], name }) => {
       const main = take(keys);
       const minor = take(minorKeys);

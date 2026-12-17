@@ -47,7 +47,7 @@ export class PointerInput {
     element.addEventListener("pointerleave", () => this.editor.overlay.showHover(null));
     element.addEventListener("dblclick", (event) => {
       // Double-clicking text that's being edited selects a word, as it does anywhere else
-      if (!this.editor.textEditor.contains(event.target as Element)) {
+      if (!this.isEditingInPlace(event.target as Element)) {
         void this.editor.edits.run(() => this.onDoubleClick(event));
       }
     });
@@ -59,10 +59,16 @@ export class PointerInput {
     }
   }
 
+  /** Whether an element is part of text or an equation that's being changed where it is. */
+  private isEditingInPlace(element: Element): boolean {
+    const { equationEditor, textEditor } = this.editor;
+    return textEditor.contains(element) || equationEditor.contains(element);
+  }
+
   private onPointerDown(event: PointerEvent): void {
     const { editor } = this;
     const target = event.target as HTMLElement;
-    if (event.button !== 0 || editor.textEditor.contains(target)) {
+    if (event.button !== 0 || this.isEditingInPlace(target)) {
       return;
     }
     // In a video, the slide stays as it is at the playhead, so objects are chosen as they look there
@@ -271,7 +277,7 @@ export class PointerInput {
   }
 
   private async onDoubleClick(event: MouseEvent): Promise<void> {
-    const { agents, selection, session, stage, textEditor } = this.editor;
+    const { agents, equationEditor, selection, session, stage, textEditor } = this.editor;
     if (selection.main === null || session === null || agents.isRunning) {
       return;
     }
@@ -285,6 +291,8 @@ export class PointerInput {
       selection.select(child, [...parents, object]);
     } else if (object.objectType === "Text") {
       return textEditor.open(object);
+    } else if (object.objectType === "Equation") {
+      return equationEditor.open(object);
     }
   }
 }

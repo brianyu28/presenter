@@ -1,6 +1,7 @@
 import { ObjectType } from "../../../types/ObjectType";
 import { renderArrow } from "../objects/renderArrow";
 import { renderCircle } from "../objects/renderCircle";
+import { renderEquation } from "../objects/renderEquation";
 import { renderGroup } from "../objects/renderGroup";
 import { renderImage } from "../objects/renderImage";
 import { renderLine } from "../objects/renderLine";
@@ -18,6 +19,7 @@ type ObjectRendererMap = Record<ObjectType, BrowserCanvasObjectRenderer<any>>;
 export const DEFAULT_OBJECT_RENDERERS: ObjectRendererMap = {
   [ObjectType.ARROW]: renderArrow,
   [ObjectType.CIRCLE]: renderCircle,
+  [ObjectType.EQUATION]: renderEquation,
   [ObjectType.GROUP]: renderGroup,
   [ObjectType.IMAGE]: renderImage,
   [ObjectType.LINE]: renderLine,

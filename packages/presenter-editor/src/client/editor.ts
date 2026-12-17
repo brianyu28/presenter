@@ -23,6 +23,7 @@ import { Preview } from "./canvas/Preview";
 import { Stage } from "./canvas/Stage";
 import { getThreeApi } from "./three/threeApi";
 import { TextEditor } from "./text/TextEditor";
+import { EquationEditor } from "./equation/EquationEditor";
 import { ObjectEdits } from "./edits/ObjectEdits";
 import { ObjectInsertion } from "./edits/ObjectInsertion";
 import { PropertyEdits } from "./edits/PropertyEdits";
@@ -84,6 +85,7 @@ export class Editor {
   readonly dragging = new Dragging(this);
   readonly nudging = new Nudging(this);
   readonly textEditor = new TextEditor(this);
+  readonly equationEditor = new EquationEditor(this);
 
   // Changes
   readonly propertyEdits = new PropertyEdits(this);
@@ -219,6 +221,7 @@ export class Editor {
     this.nudging.cancel();
     this.dragging.cancel();
     this.textEditor.close(true);
+    this.equationEditor.close(true);
     this.playback.cancel();
     this.preview.forget();
     this.overview.slideList.pause();

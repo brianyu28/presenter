@@ -93,8 +93,8 @@ export const api = {
   getTheme: () => request("getTheme", {}),
   setThemeValue: (body: Body<"setThemeValue">) => request("setThemeValue", body),
   exportDeck: (body: Body<"exportDeck">) => request("exportDeck", body),
-  installExportPackages: (body: Body<"installExportPackages">) =>
-    request("installExportPackages", body),
+  installPackages: (body: Body<"installPackages">) => request("installPackages", body),
+  getMissingEquationPackages: () => request("getMissingEquationPackages", {}),
   revealFile: (body: Body<"revealFile">) => request("revealFile", body),
   readCode: (body: Body<"readCode">) => request("readCode", body),
   saveCode: (body: Body<"saveCode">) => request("saveCode", body),

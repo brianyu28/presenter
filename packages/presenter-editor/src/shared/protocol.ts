@@ -473,9 +473,15 @@ export type ExportKind = "pdf" | "powerpoint" | "images" | "notes";
 export const EXPORT_PACKAGES = ["skia-canvas", "pptxgenjs"] as const;
 export type ExportPackage = (typeof EXPORT_PACKAGES)[number];
 
-/** Packages that an export needs and the presentation doesn't have, and how to install them. */
+/** Packages that equations need, which presentations only install if they have equations */
+export const EQUATION_PACKAGES = ["@mathjax/src", "@mathjax/mathjax-newcm-font"] as const;
+
+/** Packages that the editor can install for features that presentations only sometimes use */
+export type OptionalPackage = ExportPackage | (typeof EQUATION_PACKAGES)[number];
+
+/** Packages that a feature needs and the presentation doesn't have, and how to install them. */
 export interface MissingPackages {
-  readonly packages: ExportPackage[];
+  readonly packages: OptionalPackage[];
   /** The command to run in the presentation's folder */
   readonly command: string;
 }
@@ -760,8 +766,10 @@ export interface Api {
   exportDeck(request: {
     kind: ExportKind;
   }): Result<{ file: string } | { missing: MissingPackages }>;
-  /** Installs packages that exports need in the presentation */
-  installExportPackages(request: { packages: ExportPackage[] }): Result<null>;
+  /** Installs packages that exports or equations need in the presentation */
+  installPackages(request: { packages: OptionalPackage[] }): Result<null>;
+  /** Returns the packages that equations need which the presentation doesn't have, if any */
+  getMissingEquationPackages(request: Record<string, never>): MissingPackages | null;
   /** Shows a file in the system's file browser */
   revealFile(request: { file: string }): null;
 

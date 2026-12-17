@@ -1,6 +1,7 @@
 export const ObjectType = {
   ARROW: "Arrow",
   CIRCLE: "Circle",
+  EQUATION: "Equation",
   GROUP: "Group",
   IMAGE: "Image",
   LINE: "Line",

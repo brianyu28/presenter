@@ -9,6 +9,10 @@ import { createPresentationContainer } from "../../utils/presentation/createPres
 import { getImageUrlById } from "../../utils/presentation/getImageUrlById";
 import { getObjectState } from "../../utils/presentation/getObjectState";
 import { isFullBodyPresentation } from "../../utils/presentation/isFullBodyPresentation";
+import {
+  getEquationTypesetters,
+  prepareEquations,
+} from "../../utils/presentation/prepareEquations";
 import { setupKeyEventListeners } from "../../utils/presentation/setupKeyEventListeners";
 import { warnAboutPresentation } from "../../utils/presentation/warnAboutPresentation";
 import { loadPresentationState } from "../../utils/storage/loadPresentationState";
@@ -91,11 +95,23 @@ export class BrowserCanvasRenderer {
     extrasContainer.style.transformOrigin = "center center";
     extrasContainer.style.transform = `scale(${scale})`;
 
+    // Equations that are typeset late, or while editing, are drawn once they're ready
+    for (const typesetter of getEquationTypesetters(presentation)) {
+      signal.addEventListener(
+        "abort",
+        typesetter.subscribe(() => this.refresh()),
+      );
+    }
+
     const [imageById] = await Promise.all([
       loadPresentationImages(getImageUrlById(presentation), {
         timeout: IMAGE_LOAD_TIMEOUT,
         onLateImage: () => this.refresh(),
       }),
+      waitAtMost(
+        prepareEquations(presentation).catch((error) => console.error(error)),
+        IMAGE_LOAD_TIMEOUT,
+      ),
       waitAtMost(
         loadPresentationFonts(presentation).catch((error) =>
           console.warn("Could not load fonts before starting:", error),

@@ -16,7 +16,12 @@ import {
 } from "./componentTypes";
 import { DefaultCode } from "./DefaultCode";
 import { EditorError } from "./EditorError";
-import { IGNORED_OPTIONS, PRESENTER, PRESENTER_COMPONENTS } from "./presenterApi";
+import {
+  IGNORED_OPTIONS,
+  PRESENTER,
+  PRESENTER_COMPONENTS,
+  PRESENTER_ENTRY_COMPONENTS,
+} from "./presenterApi";
 import { SourceFiles } from "./SourceFiles";
 import { TypeScriptProject } from "./TypeScriptProject";
 
@@ -68,7 +73,9 @@ export class ComponentCatalog {
     const packageSymbols = packages.flatMap((name, index) => {
       const statement = mainFile.statements[index] as ts.ImportDeclaration;
       const symbol = checker.getSymbolAtLocation(statement.moduleSpecifier);
-      return symbol ? [{ symbol, source: name, isPackage: true, library: name }] : [];
+      // Parts of Presenter.js that are imported on their own still count as Presenter.js
+      const library = name in PRESENTER_ENTRY_COMPONENTS ? PRESENTER.package : name;
+      return symbol ? [{ symbol, source: name, isPackage: true, library }] : [];
     });
     const fileSymbols = program.getRootFileNames().flatMap((file) => {
       const sourceFile = this.project.isMainFile(file) ? undefined : program.getSourceFile(file);
@@ -82,10 +89,12 @@ export class ComponentCatalog {
       checker.getExportsOfModule(symbol).flatMap((exported) =>
         this.getComponentsIn(project, exported, [exported.name]).flatMap((component) => {
           const { exportPath } = component;
-          if (
-            source.source === PRESENTER.package &&
-            !PRESENTER_COMPONENTS.includes(exportPath[0]!)
-          ) {
+          // Presenter.js only offers some of what it exports as components
+          const offered =
+            source.source === PRESENTER.package
+              ? PRESENTER_COMPONENTS
+              : PRESENTER_ENTRY_COMPONENTS[source.source];
+          if (offered !== undefined && !offered.includes(exportPath[0]!)) {
             return [];
           }
           const name =

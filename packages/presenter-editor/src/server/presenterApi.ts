@@ -62,6 +62,17 @@ export const PRESENTER_COMPONENTS: readonly string[] = [
   "Arrow",
 ];
 
+/**
+ * Components that come from parts of Presenter.js which are imported on their own, like
+ * `presenter/equation`, by where they're imported from.
+ */
+export const PRESENTER_ENTRY_COMPONENTS: Readonly<Record<string, readonly string[]>> = {
+  "presenter/equation": ["Equation"],
+};
+
+/** Properties that components take as their first argument, like the text in `Text("Hello")`. */
+export const CONTENT_KEYS: readonly string[] = ["text", "latex"];
+
 /** Options of components that aren't shown, since they're set in other ways. */
 export const IGNORED_OPTIONS: ReadonlySet<string> = new Set([
   "objectType",

@@ -19,6 +19,7 @@ const ICONS: Partial<Record<string, IconName>> = {
   Circle: "circle",
   Line: "line",
   Arrow: "arrow",
+  Equation: "equation",
   Image: "image",
 };
 

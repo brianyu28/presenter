@@ -14,7 +14,18 @@ import { getThreeApi } from "../three/threeApi";
 
 /** Properties that aren't about how an object looks. */
 const HIDDEN_KEYS = new Set(["objectType", "description"]);
-const FIRST_KEYS = ["text", "x", "y", "startX", "startY", "endX", "endY", "width", "height"];
+const FIRST_KEYS = [
+  "text",
+  "latex",
+  "x",
+  "y",
+  "startX",
+  "startY",
+  "endX",
+  "endY",
+  "width",
+  "height",
+];
 
 /** Shows an object's properties, to change them. */
 export class ObjectProperties {

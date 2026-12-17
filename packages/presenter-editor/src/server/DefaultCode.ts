@@ -21,7 +21,9 @@ export class DefaultCode {
     switch (optionType.kind) {
       case "string":
       case "text":
-        return JSON.stringify(/^(content|text)$/.test(name) ? "Text" : getTitle(name));
+        return JSON.stringify(
+          /^(content|text)$/.test(name) ? "Text" : name === "latex" ? "x^2" : getTitle(name),
+        );
       case "number":
         return String(this.createNumber(name));
       case "boolean":

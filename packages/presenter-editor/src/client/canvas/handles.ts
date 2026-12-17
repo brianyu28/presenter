@@ -11,8 +11,10 @@ import type {
   SVG,
   Text,
 } from "presenter";
+import type { Equation } from "presenter/equation";
 
-type ResizableObject = Arrow | Circle | Group | Image | Line | Path | Rectangle | SVG | Text;
+type ResizableObject =
+  Arrow | Circle | Equation | Group | Image | Line | Path | Rectangle | SVG | Text;
 
 /** A place that an object can be dragged from to change its size: a side, a corner, or an end. */
 export type Handle = "nw" | "n" | "ne" | "e" | "se" | "s" | "sw" | "w" | "start" | "end";
@@ -33,6 +35,7 @@ export function getHandles(slideObject: SlideObject): Handle[] {
     case "Rectangle":
       return [...CORNERS, ...SIDES];
     case "Circle":
+    case "Equation":
     case "Image":
     case "Path":
     case "SVG":
@@ -133,6 +136,20 @@ function getEdgeResize(
     return Math.max(1 + growth / Math.max(width ** 2 + height ** 2, 1), MINIMUM_SCALE);
   };
 
+  /** Resizes something by changing its font size, keeping its proportions. */
+  const getFontSizeResize = (object: Equation | Text): Record<string, GetValue> => {
+    const { fontSize } = object;
+    const getFontSize: GetValue = (x, y) =>
+      Math.max(1, Math.round(fontSize * getScale(x, y, size)));
+    return {
+      fontSize: getFontSize,
+      ...getPosition(object, (...args) => {
+        const growth = getFontSize(...args) / fontSize - 1;
+        return { width: size.width * growth, height: size.height * growth };
+      }),
+    };
+  };
+
   switch (object.objectType) {
     case "Rectangle":
     case "Image":
@@ -184,20 +201,19 @@ function getEdgeResize(
         }));
         return { width: getWidth, x: x! };
       }
+      const resize = getFontSizeResize(object);
       const { fontSize } = object;
-      const getFontSize: GetValue = (x, y) =>
-        Math.max(1, Math.round(fontSize * getScale(x, y, size)));
-      return {
-        fontSize: getFontSize,
-        ...(object.width === null
-          ? {}
-          : { width: (...args) => Math.round((object.width! * getFontSize(...args)) / fontSize) }),
-        ...getPosition(object, (...args) => {
-          const growth = getFontSize(...args) / fontSize - 1;
-          return { width: size.width * growth, height: size.height * growth };
-        }),
-      };
+      const getFontSize = resize["fontSize"]!;
+      return object.width === null
+        ? resize
+        : {
+            ...resize,
+            width: (...args) => Math.round((object.width! * getFontSize(...args)) / fontSize),
+          };
     }
+    // Equations are as big as their font, like text that doesn't wrap
+    case "Equation":
+      return getFontSizeResize(object);
     case "Group": {
       const { height, scale, width } = object;
       const getNewScale: GetValue = (x, y) =>

@@ -14,6 +14,9 @@ export interface Bounds extends Point {
   readonly height: number;
 }
 
+/** Objects that are picked anywhere in their box, rather than only where they're drawn */
+const BOX_TYPES = new Set(["Text", "Equation"]);
+
 /** Width of the canvas used to measure objects, which trades accuracy for speed. */
 const MEASURING_WIDTH = 960;
 /** Distance from an object that still counts as pointing at it, in measuring canvas pixels. */
@@ -68,8 +71,8 @@ export class HitTester {
           point.x <= bounds.x + bounds.width &&
           point.y >= bounds.y &&
           point.y <= bounds.y + bounds.height;
-        // Text is mostly gaps, which are awkward to avoid
-        return isInside && (object.objectType === "Text" || this.isDrawnAt(drawing, point));
+        // Text and equations are mostly gaps, which are awkward to avoid
+        return isInside && (BOX_TYPES.has(object.objectType) || this.isDrawnAt(drawing, point));
       }) ?? null
     );
   }

@@ -11,7 +11,7 @@ import {
 } from "../shared/protocol";
 import { Located, Node, withoutTypes } from "./ast";
 import { Access, findBinding, findFunction, getName, getOwnerName } from "./bindings";
-import { CHANGING_ANIMATIONS } from "./presenterApi";
+import { CHANGING_ANIMATIONS, CONTENT_KEYS } from "./presenterApi";
 import { SourceFiles } from "./SourceFiles";
 import {
   getCalleeName,
@@ -96,7 +96,7 @@ class Tracer {
     let hasValue = false;
     // The first argument of an animation is the object that it's for
     const isAnimation = CHANGING_ANIMATIONS.includes(getCalleeName(call.callee) ?? "");
-    const isContent = key === "text" && result === "" && !isAnimation;
+    const isContent = CONTENT_KEYS.includes(key) && result === "" && !isAnimation;
     if (isContent && args[0] && args[0].type !== "ObjectExpression") {
       hasValue = this.traceValue(getArgument(args[0]));
     } else {
@@ -494,6 +494,17 @@ function getNumberCode({ code }: SourceModule, node: Located): NumberCode {
   return { prefix: isSimple && !isLowPrecedence ? text : `(${text})`, value: 0 };
 }
 
+/** Whether code is `String.raw`, the tag for strings that keep their backslashes. */
+function isStringRaw(node: Node): boolean {
+  return (
+    node.type === "MemberExpression" &&
+    node.object.type === "Identifier" &&
+    node.object.name === "String" &&
+    node.property.type === "Identifier" &&
+    node.property.name === "raw"
+  );
+}
+
 function getKeys(accesses: Access[]): string[] {
   return accesses.flatMap((access) => (access.type === "key" ? [access.key] : []));
 }
@@ -509,6 +520,11 @@ export function getStaticValue(node: Node): StaticValue | undefined {
     case "TemplateLiteral":
       return node.expressions.length === 0
         ? (node.quasis[0]?.value.cooked ?? undefined)
+        : undefined;
+    // Keeps backslashes as they're written, which LaTeX uses for its commands
+    case "TaggedTemplateExpression":
+      return isStringRaw(node.tag) && node.quasi.expressions.length === 0
+        ? node.quasi.quasis[0]?.value.raw
         : undefined;
     case "ArrayExpression": {
       const values = node.elements.map((element) =>

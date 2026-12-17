@@ -84,6 +84,7 @@ export class HeaderMenus {
           () => void insertion.addToolbarObject(name),
         ],
       ),
+      ["Equation", "equation", () => void insertion.addEquation()],
       ["Image", "image", () => insertion.imageInput.click()],
     ];
     return [
@@ -110,7 +111,8 @@ export class HeaderMenus {
     const { insertion } = this.editor;
     const getComponents = () =>
       insertion.components.filter(
-        ({ kind, name }) => kind === "object" && !TOOLBAR_OBJECTS.includes(name.split(".").at(-1)!),
+        ({ kind, name }) =>
+          kind === "object" && ![...TOOLBAR_OBJECTS, "Equation"].includes(name.split(".").at(-1)!),
       );
     const empty = this.createNoComponents(close);
     const list = createElement("div", { className: "component-list" });
@@ -334,7 +336,7 @@ export class HeaderMenus {
     const install = async () => {
       messages.showMessage(`Installing ${names}…`, false, true);
       try {
-        await api.installExportPackages({ packages });
+        await api.installPackages({ packages });
       } catch (error) {
         messages.showError(error);
         return;

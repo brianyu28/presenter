@@ -2036,6 +2036,38 @@ summary:hover {
   display: none;
 }
 
+/* Changes an equation's LaTeX, below or above the equation */
+.equation-editor {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: var(--shadow-popover);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  position: absolute;
+  width: min(480px, calc(100% - 16px));
+  z-index: 2;
+}
+
+.equation-field {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 13px;
+  line-height: 1.5;
+  max-height: 160px;
+  resize: none;
+}
+
+.equation-status {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.equation-status.error {
+  color: light-dark(#c62828, #ff6b6b);
+}
+
 .text-field {
   border-radius: 2px;
   box-shadow: 0 0 0 2px var(--accent);
@@ -3127,7 +3159,7 @@ kbd {
 .shape-menu {
   display: grid;
   gap: 4px;
-  grid-template-columns: repeat(5, 64px);
+  grid-template-columns: repeat(3, 64px);
 }
 
 .shape-menu button {
