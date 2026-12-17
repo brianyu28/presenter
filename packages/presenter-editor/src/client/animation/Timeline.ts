@@ -156,7 +156,7 @@ export class Timeline {
     [createIcon("chevronDown")],
   );
   private readonly summary = createElement("span", { className: "summary" });
-  /** Where the playhead is: its time in the video, or in the build */
+  /** Where the playhead is in the video, in a presentation with a soundtrack */
   private readonly clock = createElement("span", { className: "playhead-clock", hidden: true });
   private readonly resizer = createElement("div", {
     className: "resizer",
@@ -274,6 +274,7 @@ export class Timeline {
   setVideo(video: TimelineVideo | null): void {
     this.videoTrack.video = video;
     this.element.classList.toggle("video", video !== null);
+    this.showPlayhead();
   }
 
   update(
@@ -376,13 +377,11 @@ export class Timeline {
     const { end, start } = this.view.get();
     this.playhead.hidden = time === null || time < start || time > end;
     this.playhead.style.left = this.view.getPosition(time ?? 0);
-    this.clock.hidden = time === null;
+    // The time is only worth showing in a video, where it's lined up with the soundtrack
+    this.clock.hidden = time === null || this.videoTrack.video === null;
     if (time !== null) {
-      const isVideo = this.videoTrack.video !== null;
       this.clock.textContent = this.getTimeText(time);
-      this.clock.title = isVideo
-        ? `The playhead’s time in the video, which is ${getTimeText(time)} into this slide`
-        : "The playhead’s time in this build";
+      this.clock.title = `The playhead’s time in the video, which is ${getTimeText(time)} into this slide`;
     }
   }
 

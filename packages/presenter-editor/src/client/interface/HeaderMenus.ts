@@ -77,6 +77,7 @@ export class HeaderMenus {
   createShapeMenu(close: () => void): Child[] {
     const { insertion } = this.editor;
     const shapes: [name: string, icon: IconName, onChoose: () => void][] = [
+      ["Text box", "textBox", () => void insertion.addToolbarObject("Text", true)],
       ...TOOLBAR_OBJECTS.filter((name) => name !== "Text").map(
         (name): [string, IconName, () => void] => [
           name,

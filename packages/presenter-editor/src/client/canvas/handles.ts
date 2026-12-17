@@ -11,6 +11,8 @@ import type {
   SVG,
   Text,
 } from "presenter";
+
+import { hasTextBox } from "../text/textBox";
 import type { Equation } from "presenter/equation";
 
 type ResizableObject =
@@ -41,6 +43,9 @@ export function getHandles(slideObject: SlideObject): Handle[] {
     case "SVG":
       return [...CORNERS];
     case "Text":
+      if (hasTextBox(object)) {
+        return [...CORNERS, ...SIDES];
+      }
       // Text only has a width when it's wrapped
       return object.width === null ? [...CORNERS] : [...CORNERS, "e", "w"];
     case "Group":
@@ -150,6 +155,37 @@ function getEdgeResize(
     };
   };
 
+  /**
+   * Resizes text's box, rather than its letters. A side of a box that's as big as its text gets a
+   * size of its own once it's dragged.
+   */
+  const getTextBoxResize = (text: Text): Record<string, GetValue> => {
+    // Rounding up keeps text that fits on a line from wrapping as soon as it has a width
+    const width = text.width ?? Math.ceil(size.width);
+    const height = text.height ?? Math.ceil(size.height);
+    const getSize = (...[x, y, isProportional]: Parameters<GetValue>) => {
+      if (isCorner && isProportional) {
+        const scale = getScale(x, y, { width, height });
+        return { width: Math.round(width * scale), height: Math.round(height * scale) };
+      }
+      return {
+        width: Math.max(1, Math.round(width + x * directionX)),
+        height: Math.max(1, Math.round(height + y * directionY)),
+      };
+    };
+    const position = getPosition(text, (...args) => {
+      const newSize = getSize(...args);
+      return { width: newSize.width - width, height: newSize.height - height };
+    });
+    // Only the sides that are dragged change, so a box can keep fitting its text the other way
+    return {
+      ...(directionX === 0 ? {} : { width: (...args) => getSize(...args).width }),
+      ...(directionY === 0 ? {} : { height: (...args) => getSize(...args).height }),
+      ...(directionX === 0 ? {} : { x: position["x"]! }),
+      ...(directionY === 0 ? {} : { y: position["y"]! }),
+    };
+  };
+
   switch (object.objectType) {
     case "Rectangle":
     case "Image":
@@ -192,6 +228,9 @@ function getEdgeResize(
       };
     }
     case "Text": {
+      if (hasTextBox(object)) {
+        return getTextBoxResize(object);
+      }
       if (!isCorner) {
         const width = object.width!;
         const getWidth: GetValue = (x) => Math.max(1, Math.round(width + x * directionX));

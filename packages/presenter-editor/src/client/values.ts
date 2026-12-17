@@ -18,6 +18,7 @@ export const ENUMS: Record<string, { readonly name: string; readonly values: str
     ],
   },
   fontStyle: { name: "FontStyle", values: ["normal", "italic", "oblique"] },
+  verticalAlignment: { name: "VerticalAlignment", values: ["top", "middle", "bottom"] },
 };
 
 /** Returns a name to show for one of several values, like “Top left” for `TopLeft`. */

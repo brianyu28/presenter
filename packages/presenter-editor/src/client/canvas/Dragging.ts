@@ -14,7 +14,10 @@ interface DraggedProperty {
   readonly object: SlideObject;
   readonly key: string;
   readonly props: Record<string, unknown>;
+  /** The value that the drag starts from */
   readonly initialValue: number;
+  /** The value before the drag, which is null for a size that fits what's in it */
+  readonly originalValue: number | null;
   readonly isNew: boolean;
   readonly getValue: GetValue;
   /** The value when it's resized from its center, like while holding Option */
@@ -123,13 +126,15 @@ export class Dragging {
     return Object.entries(getters).flatMap(([key, getValue]): DraggedProperty[] => {
       const { currentValue, holder, isNew } = this.editor.source.getTarget(object, key);
       const getCenteredValue = centered[key] ?? null;
-      return typeof currentValue === "number"
+      // A size that fits what's in it starts from the size that it is now
+      return typeof currentValue === "number" || currentValue === null
         ? [
             {
               object,
               key,
               props: holder.props,
-              initialValue: currentValue,
+              initialValue: currentValue ?? getValue(0, 0, false),
+              originalValue: currentValue,
               isNew,
               getValue,
               getCenteredValue,
@@ -287,7 +292,7 @@ export class Dragging {
       const list = this.findList(object, parents.at(-1) ?? null);
       const initialValues = drag.properties
         .filter((property) => property.object === object)
-        .map(({ initialValue, key }) => [key, initialValue]);
+        .map(({ key, originalValue }) => [key, originalValue]);
       const original = {
         ...source.getCurrentObject(object),
         ...Object.fromEntries(initialValues),
@@ -374,7 +379,9 @@ export class Dragging {
     guides.hide();
     if (drag?.hasMoved) {
       drag.removeOriginals?.();
-      drag.properties.forEach(restoreProperty);
+      drag.properties.forEach((property) =>
+        restoreProperty({ ...property, initialValue: property.originalValue }),
+      );
       navigation.redraw();
       session?.hitTester.reset();
       overlay.showSelection();

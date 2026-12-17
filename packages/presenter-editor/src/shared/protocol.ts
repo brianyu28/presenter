@@ -266,6 +266,8 @@ export interface Placement {
   readonly y: number;
   readonly width: number;
   readonly height: number;
+  /** Whether text goes in a box that's the placement's size, rather than growing as it's typed */
+  readonly isBox?: boolean;
 }
 
 /** Where to put a new 3D model in its scene, and how much to scale it by. */

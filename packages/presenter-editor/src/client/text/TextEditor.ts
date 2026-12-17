@@ -16,6 +16,7 @@ import {
   TextStyle,
 } from "./styledText";
 import { StyledTextField } from "./StyledTextField";
+import { getTextBoxPadding, hasTextBox } from "./textBox";
 import { TextToolbar } from "./TextToolbar";
 
 interface OpenText {
@@ -102,13 +103,36 @@ export class TextEditor {
     const { style } = field.element;
     style.lineHeight = String(state["lineSpacing"] ?? 1);
     style.textAlign = String(state["alignment"] ?? "left");
+    // Text in a box is edited inside the box's padding, with the box still showing behind it
+    const isBoxed = hasTextBox(state);
+    const padding = getTextBoxPadding(isBoxed ? state : {});
+    style.boxSizing = "border-box";
+    style.paddingInline = `${padding.x * scale}px`;
     if (typeof state["width"] === "number") {
       style.whiteSpace = "pre-wrap";
       style.width = `${state["width"] * scale}px`;
     }
     element.addEventListener("keydown", (event) => this.onKeyDown(event));
 
-    const resizeObserver = new ResizeObserver(() => this.placeToolbar(element, toolbar.element));
+    // Slides leave room for all of a font's letters, even if lines are closer together than that.
+    // Text in a box goes where it's aligned in the space inside the box's padding.
+    const placeText = () => {
+      const paddingY = padding.y * scale;
+      const boxHeight = bounds.height * canvasScale;
+      const textHeight =
+        field.element.offsetHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
+      const extraHeight = Math.max(0, boxHeight - textHeight - paddingY * 2);
+      const paddingTop = paddingY + extraHeight * padding.verticalFraction;
+      style.paddingTop = `${paddingTop}px`;
+      style.paddingBottom = `${Math.max(0, boxHeight - textHeight - paddingTop)}px`;
+    };
+    const resizeObserver = new ResizeObserver(() => {
+      // Text in a box stays in place in it as lines are added
+      if (isBoxed) {
+        placeText();
+      }
+      this.placeToolbar(element, toolbar.element);
+    });
     this.current = {
       element,
       field,
@@ -116,11 +140,11 @@ export class TextEditor {
       initialContent: state["text"],
       resizeObserver,
     };
-    preview.show({ object, values: { opacity: 0 } });
+    preview.show({ object, values: isBoxed ? { length: 0 } : { opacity: 0 } });
     overlay.element.append(element);
-    // Slides leave room for all of a font's letters, even if lines are closer together than that
-    const extraHeight = bounds.height * canvasScale - field.element.offsetHeight;
-    style.paddingBlock = `${Math.max(0, extraHeight / 2)}px`;
+    style.paddingTop = "0px";
+    style.paddingBottom = "0px";
+    placeText();
     toolbar.update();
     this.placeToolbar(element, toolbar.element);
     resizeObserver.observe(field.element);

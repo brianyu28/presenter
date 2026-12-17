@@ -113,8 +113,25 @@ export class DefaultCode {
   }
 
   private getPlacedProperties(type: ts.Type, isFromPresenter: boolean): string[] {
-    const { height, width, x, y } = this.placement!;
+    const { height, isBox = false, width, x, y } = this.placement!;
     const has = (key: string) => type.getProperty(key) !== undefined;
+    // A text box is the placement's size, with its text in the middle, like a shape in other editors
+    if (isBox && has("fontSize") && has("backgroundColor")) {
+      const padding = Math.round(height / 10);
+      return [
+        `anchor: ${this.addImport("Anchor")}.CENTER`,
+        `x: ${x}`,
+        `y: ${y}`,
+        `width: ${width}`,
+        `height: ${height}`,
+        `alignment: ${this.addImport("Alignment")}.CENTER`,
+        `verticalAlignment: ${this.addImport("VerticalAlignment")}.MIDDLE`,
+        `backgroundColor: ${this.addImport("Color")}("#e2e8f0")`,
+        `cornerRadius: ${padding}`,
+        `paddingX: ${padding}`,
+        `paddingY: ${padding}`,
+      ];
+    }
     if (has("startX")) {
       const startX = Math.round(x - width / 2);
       return [`startX: ${startX}`, `startY: ${y}`, `endX: ${startX + width}`, `endY: ${y}`];
@@ -129,7 +146,7 @@ export class DefaultCode {
       `x: ${isLeft ? Math.round(x - width / 2) : x}`,
       `y: ${y}`,
       // Text and libraries' own components have sizes that already make sense
-      ...(isFromPresenter && has("height") && !has("text")
+      ...(isFromPresenter && has("height") && !has("text") && !has("fontSize")
         ? [`width: ${width}`, `height: ${height}`]
         : []),
       ...(isFromPresenter && has("radius") ? [`radius: ${Math.round(height / 2)}`] : []),

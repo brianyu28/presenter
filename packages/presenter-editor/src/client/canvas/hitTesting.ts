@@ -2,6 +2,7 @@ import type { SlideObject } from "presenter";
 
 import type { Drawing, Runtime } from "../../runtime/runtime";
 import { getChildren } from "../session/objects";
+import { hasTextBox, type TextBoxValues } from "../text/textBox";
 
 export interface Point {
   readonly x: number;
@@ -148,8 +149,7 @@ export class HitTester {
       draw({
         ...args,
         ctx,
-        // Objects that haven't faded in yet can still be selected from the list of objects
-        object: args.object.opacity === 0 ? { ...args.object, opacity: 1 } : args.object,
+        object: getMeasuredObject(args.object),
         opacity: 1,
         renderObject: (child, opacity, childCtx = ctx) =>
           args.renderObject(child, opacity, childCtx),
@@ -159,6 +159,20 @@ export class HitTester {
       return null;
     }
   }
+}
+
+/** Returns an object as it's measured, which can be different from how it looks. */
+function getMeasuredObject(object: SlideObject): SlideObject {
+  // Objects that haven't faded in yet can still be selected from the list of objects
+  const shown = object.opacity === 0 ? { ...object, opacity: 1 } : object;
+  // Text with a box covers all of its box, even where the box isn't drawn
+  return object.objectType === "Text" && hasTextBox(object as TextBoxValues)
+    ? ({
+        ...shown,
+        backgroundColor: { red: 0, green: 0, blue: 0, alpha: 1 },
+        borderWidth: 0,
+      } as SlideObject)
+    : shown;
 }
 
 export function isVisible({ args }: Drawing): boolean {

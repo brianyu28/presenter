@@ -1,6 +1,7 @@
 import { Text } from "../../../../objects/Text";
 import { Size } from "../../../../types/Size";
 import { TextUnit } from "../../../../types/TextUnit";
+import { getTextBoxStyle } from "../../../../utils/objects/text/getTextBoxStyle";
 import { getTextLines, TextLine } from "../../../../utils/objects/text/getTextLines";
 import { getTextStyleFromText } from "../../../../utils/objects/text/getTextStyleFromText";
 import { UnifiedCanvasContext } from "../../types/UnifiedCanvasContext";
@@ -23,11 +24,15 @@ export interface TextBlock {
   readonly size: Size;
 }
 
-/** Wraps and measures text, and determines where each of its lines goes. */
+/**
+ * Wraps and measures text, and determines where each of its lines goes. The block is the text inside
+ * the box's padding, so it's as wide as the box less its padding when the text wraps.
+ */
 export function getTextBlock(text: Text, ctx: UnifiedCanvasContext): TextBlock {
   const style = getTextStyleFromText(text);
+  const { paddingX } = getTextBoxStyle(text);
   // Objects from libraries created before `width` was introduced might omit it
-  const width = text.width ?? null;
+  const width = (text.width ?? null) === null ? null : text.width! - paddingX * 2;
 
   const measure = (units: readonly TextUnit[]) =>
     getTextUnitMeasurements([units], style, ctx)[0] ?? [];

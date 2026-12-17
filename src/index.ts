@@ -54,6 +54,7 @@ export { TextParagraph } from "./types/TextParagraph";
 export { TextUnit } from "./types/TextUnit";
 export { Update, type UpdateParams } from "./types/Update";
 export { Variable, type VariableProps } from "./types/Variable";
+export { VerticalAlignment } from "./types/VerticalAlignment";
 export { Opaque } from "./utils/color/Opaque";
 export { Transparent } from "./utils/color/Transparent";
 export { getSmoothPathInterpolator } from "./utils/interpolate/getSmoothPathInterpolator";

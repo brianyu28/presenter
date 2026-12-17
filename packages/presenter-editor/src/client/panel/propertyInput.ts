@@ -38,6 +38,7 @@ export function createPropertyInput(
   value: unknown,
   onChange: (value: unknown) => void,
   getPalette: () => PaletteColor[] = () => [],
+  objectType: string | null = null,
 ): HTMLElement | null {
   const submit = (newValue: unknown) => {
     if (!areEqual(newValue, value)) {
@@ -59,12 +60,18 @@ export function createPropertyInput(
     return select;
   }
 
-  // A 3D scene's shadow floor is optional
-  if (key === "shadowFloorY" && (value === null || typeof value === "number")) {
+  // A 3D scene's shadow floor is optional, and text's box can fit its text. Either is left empty.
+  const emptyLabel =
+    key === "shadowFloorY"
+      ? "None"
+      : objectType === "Text" && (key === "width" || key === "height")
+        ? "Fit"
+        : null;
+  if (emptyLabel !== null && (value === null || typeof value === "number")) {
     const input = createElement("input", {
       type: "number",
       step: "any",
-      placeholder: "None",
+      placeholder: emptyLabel,
       value: value === null ? "" : String(Number(value.toFixed(3))),
       onchange: () =>
         submit(

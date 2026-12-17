@@ -479,8 +479,11 @@ function getChanges(
 
   for (const [index, { currentValue, key, value: exactValue }] of targets.entries()) {
     const edit = edits[index]!;
-    if (edit.type === "solve" || edit.type === "offset") {
-      if (typeof exactValue !== "number" || typeof currentValue !== "number") {
+    const isNumberChange = typeof exactValue === "number" && typeof currentValue === "number";
+    // A number that's only itself can become something else, like null for a size that fits
+    const isNumberReplaced = edit.type === "offset" && edit.canReplace && !isNumberChange;
+    if ((edit.type === "solve" || edit.type === "offset") && !isNumberReplaced) {
+      if (!isNumberChange) {
         return null;
       }
       const change = exactValue - currentValue;

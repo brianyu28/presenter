@@ -64,7 +64,7 @@ export class ObjectInsertion {
   }
 
   /** Adds one of the kinds of objects that are in the toolbar, like text. */
-  async addToolbarObject(name: string): Promise<void> {
+  async addToolbarObject(name: string, isBox = false): Promise<void> {
     if (this.components.length === 0) {
       await this.loadComponents();
     }
@@ -80,10 +80,11 @@ export class ObjectInsertion {
         true,
       );
     } else {
-      await this.addObject(component, {
-        width: Math.round(size.width / 5),
-        height: Math.round(size.height / 5),
-      });
+      await this.addObject(
+        component,
+        { width: Math.round(size.width / 5), height: Math.round(size.height / 5) },
+        isBox,
+      );
     }
   }
 
@@ -147,9 +148,9 @@ export class ObjectInsertion {
     return frame.waitUntilReady();
   }
 
-  addObject(component: Component, size = COMPONENT_SIZE): Promise<void> {
+  addObject(component: Component, size = COMPONENT_SIZE, isBox = false): Promise<void> {
     return this.editor.edits.run(async () => {
-      const placement = this.getPlacement(size);
+      const placement = { ...this.getPlacement(size), ...(isBox ? { isBox } : {}) };
       await this.insert((slide) => api.addObject({ slide, component: component.id, placement }));
     });
   }

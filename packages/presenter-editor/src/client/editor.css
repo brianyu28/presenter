@@ -3159,7 +3159,7 @@ kbd {
 .shape-menu {
   display: grid;
   gap: 4px;
-  grid-template-columns: repeat(3, 64px);
+  grid-template-columns: repeat(4, 64px);
 }
 
 .shape-menu button {

@@ -1,26 +1,64 @@
+import { Rectangle } from "../../../objects/Rectangle";
 import { Text } from "../../../objects/Text";
 import { Alignment } from "../../../types/Alignment";
-import { Position } from "../../../types/Position";
+import { Anchor } from "../../../types/Anchor";
 import { TextUnit } from "../../../types/TextUnit";
 import { assertNever } from "../../../utils/core/assertNever";
-import { getBoundingBox } from "../../../utils/layout/getBoundingBox";
 import { getParagraphOpacity } from "../../../utils/objects/text/getParagraphOpacity";
+import { isTextBoxVisible } from "../../../utils/objects/text/getTextBoxStyle";
 import { getUnitsLength } from "../../../utils/objects/text/getTextContentLength";
 import { getTextScriptVariant } from "../../../utils/objects/text/getTextScriptVariant";
 import { getTextStyleFromText } from "../../../utils/objects/text/getTextStyleFromText";
 import { BrowserCanvasObjectRenderer } from "../types/BrowserCanvasObjectRenderer";
-import { getTextBlock } from "../utils/text/getTextBlock";
+import { UnifiedCanvasContext } from "../types/UnifiedCanvasContext";
+import { drawWithOpacity } from "../utils/drawWithOpacity";
+import { getTextBox, TextBox } from "../utils/text/getTextBox";
 import { setContextWithTextStyle } from "../utils/text/setContextWithTextStyle";
+import { renderRectangle } from "./renderRectangle";
 
-export const renderText: BrowserCanvasObjectRenderer<Text> = ({ ctx, object: text, opacity }) => {
+export const renderText: BrowserCanvasObjectRenderer<Text> = (args) => {
+  const { ctx, object: text, opacity } = args;
   const targetOpacity = text.opacity * opacity;
   if (targetOpacity === 0) {
     return;
   }
 
+  const box = getTextBox(text, ctx);
+  if (!isTextBoxVisible(box.style)) {
+    drawText(ctx, text, box, targetOpacity);
+    return;
+  }
+
+  // The box and text share an opacity, so that the box doesn't show through partly transparent text
+  drawWithOpacity(ctx, targetOpacity, (ctx, opacity) => {
+    const { backgroundColor, borderColor, borderWidth, cornerRadius } = box.style;
+    renderRectangle({
+      ...args,
+      ctx,
+      opacity,
+      object: Rectangle({
+        anchor: Anchor.TOP_LEFT,
+        cornerRadius,
+        fillColor: backgroundColor,
+        height: box.bounds.size.height,
+        strokeColor: borderColor,
+        strokeWidth: borderWidth,
+        width: box.bounds.size.width,
+        x: box.bounds.origin.x,
+        y: box.bounds.origin.y,
+      }),
+    });
+    drawText(ctx, text, box, opacity);
+  });
+};
+
+function drawText(
+  ctx: UnifiedCanvasContext,
+  text: Text,
+  { block: { lines, size }, textOrigin: origin }: TextBox,
+  targetOpacity: number,
+) {
   const style = getTextStyleFromText(text);
-  const { lines, size } = getTextBlock(text, ctx);
-  const { origin } = getBoundingBox(Position({ x: text.x, y: text.y }), text.anchor, size);
 
   function drawUnit(
     { text: unitText, ...unitStyle }: TextUnit,
@@ -74,7 +112,7 @@ export const renderText: BrowserCanvasObjectRenderer<Text> = ({ ctx, object: tex
     }
     remainingLength -= line.trailingSpaces;
   }
-};
+}
 
 /** Returns how far to move a line to the right, given the space left over beside it. */
 function getAlignmentOffset(alignment: Alignment, extraWidth: number): number {

@@ -3,6 +3,7 @@ const ICONS = {
   text: "M4.5 5V4h11v1M10 4v12M7.5 16h5",
   bulletList: "M4 5.5h.01M4 10h.01M4 14.5h.01M7.5 5.5h9M7.5 10h9M7.5 14.5h9",
   rectangle: "M3.5 5.5h13v9h-13z",
+  textBox: "M3.5 4.5h13v11h-13zM7 8V7.5h6V8M10 7.5v5M8.75 12.5h2.5",
   circle: "M10 3.5a6.5 6.5 0 1 1 0 13a6.5 6.5 0 1 1 0-13z",
   line: "M4 16L16 4",
   arrow: "M4 16L15.5 4.5M9 4.5h6.5V11",

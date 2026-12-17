@@ -154,7 +154,8 @@ function getKnownCode(
 // What code means, from its text
 
 /** Constants from Presenter.js itself, which can be replaced without losing any meaning. */
-const PRESENTER_CONSTANT = /^(Color\(|(Alignment|Anchor|Color|FontStyle|FontWeight)\.[A-Z_]+$)/;
+const PRESENTER_CONSTANT =
+  /^(Color\(|(Alignment|Anchor|Color|FontStyle|FontWeight|VerticalAlignment)\.[A-Z_]+$)/;
 
 /** Whether code is a constant from Presenter.js, like `Anchor.CENTER` or `Color("#fff")`. */
 export function isPresenterConstant(code: string): boolean {

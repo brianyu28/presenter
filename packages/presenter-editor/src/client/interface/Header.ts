@@ -57,13 +57,13 @@ export class Header {
         [createIcon("text"), "Text"],
       ),
       createMenuButton(
-        [createIcon("shapes"), "Shape"],
-        "Add a shape or an image",
+        [createIcon("shapes"), "Object"],
+        "Add a shape, text box, equation, or image",
         (close) => menus.createShapeMenu(close),
         "tool",
       ),
       createMenuButton(
-        [createIcon("component"), "Component"],
+        [createIcon("component"), "Custom"],
         "Add a component from a library",
         (close) => menus.createComponentMenu(close),
         "tool",

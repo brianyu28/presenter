@@ -38,7 +38,9 @@ export class ObjectProperties {
   createSections(object: SlideObject): HTMLElement[] {
     const { source } = this.editor;
     const properties = Object.entries(source.getEditedState(object))
-      .filter(([key, value]) => !HIDDEN_KEYS.has(key) && isSimpleValue(key, value))
+      .filter(
+        ([key, value]) => !HIDDEN_KEYS.has(key) && isSimpleValue(key, value, object.objectType),
+      )
       .sort(([a], [b]) => getKeyOrder(a) - getKeyOrder(b));
     const isSetInCode = (key: string) => source.getSource(object, key).text !== null;
     const groups = groupProperties(object.objectType, properties, isSetInCode);
@@ -168,6 +170,7 @@ export class ObjectProperties {
         value,
         (newValue) => propertyEdits.change({ [key]: newValue }),
         () => styles.getColors(),
+        object.objectType,
       ) ??
       createElement("span", { className: "complex" }, ["Edit in code"]);
     input.setAttribute("aria-label", key);
@@ -211,9 +214,11 @@ export class ObjectProperties {
 const OPTIONAL_KEYS = new Set(["clip", "shadowFloorY"]);
 
 /** Whether a value can be shown in the panel, as opposed to something like a list of objects. */
-function isSimpleValue(key: string, value: unknown): boolean {
+function isSimpleValue(key: string, value: unknown, objectType: string): boolean {
   return (
     (OPTIONAL_KEYS.has(key) && value === null) ||
+    // Text's box fits its text when it doesn't have a size
+    (objectType === "Text" && (key === "width" || key === "height") && value === null) ||
     key === "text" ||
     ["string", "number", "boolean"].includes(typeof value) ||
     (typeof value === "object" && value !== null && "red" in value)
