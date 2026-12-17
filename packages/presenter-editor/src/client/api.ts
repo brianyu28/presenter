@@ -72,7 +72,7 @@ export const api = {
   getAnimationMethods: (body: Body<"getAnimationMethods">) => request("getAnimationMethods", body),
   addAnimation: (body: Body<"addAnimation">) => request("addAnimation", body),
   moveAnimation: (body: Body<"moveAnimation">) => request("moveAnimation", body),
-  removeAnimation: (body: Body<"removeAnimation">) => request("removeAnimation", body),
+  removeAnimations: (body: Body<"removeAnimations">) => request("removeAnimations", body),
   setAnimationOption: (body: Body<"setAnimationOption">) => request("setAnimationOption", body),
 
   getSettings: () => request("getSettings", {}),

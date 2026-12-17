@@ -5,6 +5,7 @@ import { FontStyle } from "../../../types/FontStyle";
 import { FontWeight } from "../../../types/FontWeight";
 import { TextStyle } from "../../../types/TextStyle";
 import { getLetterSpacingInPixels } from "../../../utils/objects/text/getLetterSpacingInPixels";
+import { getParagraphOpacity } from "../../../utils/objects/text/getParagraphOpacity";
 import { TextLine } from "../../../utils/objects/text/getTextLines";
 import { getTextScriptVariant } from "../../../utils/objects/text/getTextScriptVariant";
 import { getListStartNumbers } from "./getListStartNumbers";
@@ -25,6 +26,8 @@ interface Args {
   /** The text's lines, before any wrapping, which each become a PowerPoint paragraph */
   readonly lines: readonly PptxTextLine[];
   readonly opacity: number;
+  /** The number of paragraphs to show, or null to show all of them */
+  readonly paragraphs: number | null;
   readonly pixelsPerInch: number;
   readonly scale: number;
   readonly style: TextStyle;
@@ -35,6 +38,7 @@ export function getPptxText({
   length,
   lines,
   opacity,
+  paragraphs,
   pixelsPerInch,
   scale,
   style,
@@ -44,8 +48,11 @@ export function getPptxText({
   let consumedLength = 0;
 
   lines.forEach((line, lineIndex) => {
+    // Paragraphs that aren't shown are left empty, so that the others stay in the same place
+    const lineOpacity = opacity * getParagraphOpacity(paragraphs, line.paragraph);
+    const isShown = lineOpacity > 0;
     const paragraph = getPptxParagraph({
-      isMarkerVisible: length === null || consumedLength < length,
+      isMarkerVisible: isShown && (length === null || consumedLength < length),
       line,
       listStart: listStarts[lineIndex] ?? null,
       pixelsPerInch,
@@ -56,8 +63,11 @@ export function getPptxText({
     const lineUnits = line.units.length === 0 ? [{ text: "" }] : line.units;
 
     lineUnits.forEach(({ text, ...unitStyle }, unitIndex) => {
-      const targetText =
-        length === null ? text : text.slice(0, Math.max(0, length - consumedLength));
+      const targetText = !isShown
+        ? ""
+        : length === null
+          ? text
+          : text.slice(0, Math.max(0, length - consumedLength));
       consumedLength += text.length;
 
       const combinedStyle: TextStyle = { ...style, ...unitStyle };
@@ -67,7 +77,7 @@ export function getPptxText({
       textProps.push({
         text: removeInvalidCharacters((unitIndex === 0 ? paragraph.prefix : "") + targetText),
         options: {
-          ...getPptxFillColor(combinedStyle.color, opacity),
+          ...getPptxFillColor(combinedStyle.color, lineOpacity),
           ...(line.lineSpacing === null ? {} : { lineSpacingMultiple: line.lineSpacing }),
           ...paragraph.options,
           align: alignment,

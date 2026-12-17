@@ -4,7 +4,6 @@ import type { Editor } from "../editor";
 import type { PropertyValues } from "../edits/PropertyEdits";
 import { createElement } from "../interface/dom";
 import { INPUT_SETTINGS } from "../edits/planEdit";
-import { confirmAction } from "../interface/dialog";
 import { areEqual } from "../values";
 import {
   getString,
@@ -12,6 +11,7 @@ import {
   getTextContent,
   StyledText,
   takeSharedStyles,
+  withPlaceholder,
   TextStyle,
 } from "./styledText";
 import { StyledTextField } from "./StyledTextField";
@@ -22,7 +22,7 @@ interface OpenText {
   readonly field: StyledTextField;
   readonly initialText: StyledText;
   readonly initialContent: unknown;
-  /** Keeps the toolbar in view as the text changes size */
+  /** Keeps the toolbar in view as the text or the toolbar changes size */
   readonly resizeObserver: ResizeObserver;
 }
 
@@ -123,6 +123,8 @@ export class TextEditor {
     toolbar.update();
     this.placeToolbar(element, toolbar.element);
     resizeObserver.observe(field.element);
+    // The toolbar can wrap onto more rows
+    resizeObserver.observe(toolbar.element);
     field.focus();
     window.addEventListener("pointerdown", this.onPointerDown, true);
   }
@@ -142,11 +144,7 @@ export class TextEditor {
     if (!shouldSave || areEqual(field.text, initialText)) {
       return;
     }
-    if (getString(field.text).trim() === "") {
-      void this.offerRemoval(initialContent);
-      return;
-    }
-    const { styles, text } = takeSharedStyles(field.text, initialText);
+    const { styles, text } = takeSharedStyles(withPlaceholder(field.text), initialText);
     const content = getTextContent(text, initialContent);
     const values: PropertyValues = {
       ...(areEqual(content, initialContent) ? {} : { text: content }),
@@ -167,6 +165,8 @@ export class TextEditor {
    */
   private placeToolbar(element: HTMLElement, toolbar: HTMLElement): void {
     const area = this.editor.overlay.element.getBoundingClientRect();
+    // A narrow editing area puts the toolbar's controls on more than one row
+    toolbar.style.maxWidth = `${Math.max(0, area.width - 2 * TOOLBAR_GAP)}px`;
     const text = element.getBoundingClientRect();
     const { width, height } = toolbar.getBoundingClientRect();
     const minLeft = area.left + TOOLBAR_GAP;
@@ -185,40 +185,19 @@ export class TextEditor {
     toolbar.style.top = `${Math.min(Math.max(top, minTop), maxTop) - text.top}px`;
   }
 
-  /** Offers to remove text that was all deleted, since there'd be nothing left to see or select. */
-  private async offerRemoval(initialContent: unknown): Promise<void> {
-    const shouldRemove = await confirmAction({
-      title: "Remove this text?",
-      message: "All of its text was deleted, so it would be empty.",
-      action: "Remove",
-      isDestructive: true,
-    });
-    if (shouldRemove) {
-      await this.editor.edits.run(async () => {
-        if (this.isStillSelected(initialContent, null)) {
-          await this.editor.objectEdits.removeSelected();
-        }
-      });
-    }
-  }
-
   /**
    * Whether the text that was edited is still the selected object, which it may not be if the
    * presentation reloaded because of something else. If not, what was typed is copied instead.
    */
-  private isStillSelected(initialContent: unknown, typed: string | null): boolean {
+  private isStillSelected(initialContent: unknown, typed: string): boolean {
     const { messages, selection, source } = this.editor;
     const main = selection.getAll().length === 1 ? selection.main : null;
     if (main !== null && areEqual(source.getCurrentState(main.object)["text"], initialContent)) {
       return true;
     }
-    if (typed !== null) {
-      void navigator.clipboard.writeText(typed).catch(() => {});
-    }
+    void navigator.clipboard.writeText(typed).catch(() => {});
     messages.showNote(
-      typed === null
-        ? "The text changed in the meantime, so it wasn’t removed."
-        : "The text changed in the code while you were typing, so what you typed was copied instead of saved.",
+      "The text changed in the code while you were typing, so what you typed was copied instead of saved.",
     );
     return false;
   }

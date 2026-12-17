@@ -11,6 +11,7 @@ const VALID_RANGE_BY_PROPERTY: Record<string, readonly [min: number, max: number
   height: [0, Infinity],
   length: [0, Infinity],
   opacity: [0, 1],
+  paragraphs: [0, Infinity],
   radius: [0, Infinity],
   strokeWidth: [0, Infinity],
   width: [0, Infinity],

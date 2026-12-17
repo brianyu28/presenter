@@ -8,22 +8,22 @@ interface PropertyGroup {
   /** Properties that are rarely changed, so are only shown when asked for or set in code */
   readonly minorKeys?: readonly string[];
   readonly isMinor?: boolean;
+  /** Whether the section is only for text objects */
+  readonly isTextOnly?: boolean;
 }
 
 const GROUPS: readonly PropertyGroup[] = [
   {
     name: "Text",
-    keys: ["text", "fontFamily", "fontSize", "fontWeight", "color", "alignment"],
-    minorKeys: [
-      "fontStyle",
-      "fontVariant",
-      "lineSpacing",
-      "letterSpacing",
-      "ligatures",
-      "subscript",
-      "superscript",
-      "length",
-    ],
+    keys: ["text", "alignment", "lineSpacing"],
+    minorKeys: ["length", "paragraphs"],
+    isTextOnly: true,
+  },
+  {
+    name: "Font",
+    keys: ["fontFamily", "fontSize", "fontWeight", "fontStyle", "color", "letterSpacing"],
+    minorKeys: ["ligatures", "subscript", "superscript", "fontVariant"],
+    isTextOnly: true,
   },
   {
     name: "Layout",
@@ -62,7 +62,7 @@ const GROUPS: readonly PropertyGroup[] = [
   },
 ];
 
-/** Short names for properties, to fit in the inspector. The property's own name is its tooltip. */
+/** Names for properties, to show above their fields. The property's own name is its tooltip. */
 const LABELS: Record<string, string> = {
   x: "X",
   y: "Y",
@@ -70,11 +70,11 @@ const LABELS: Record<string, string> = {
   startY: "Y1",
   endX: "X2",
   endY: "Y2",
-  width: "W",
-  height: "H",
-  radius: "R",
+  width: "Width",
+  height: "Height",
+  radius: "Radius",
   cornerRadius: "Corner",
-  strokeWidth: "Stroke",
+  strokeWidth: "Stroke width",
   fillColor: "Fill",
   strokeColor: "Stroke",
   color: "Color",
@@ -82,9 +82,16 @@ const LABELS: Record<string, string> = {
   fontSize: "Size",
   fontWeight: "Weight",
   fontStyle: "Style",
-  lineSpacing: "Line",
-  letterSpacing: "Letter",
-  rotation: "Rotate",
+  lineSpacing: "Line spacing",
+  letterSpacing: "Letter spacing",
+  length: "Letters shown",
+  paragraphs: "Paragraphs shown",
+  bulletedList: "Bulleted list",
+  marker: "Bullet",
+  indent: "Indent",
+  level: "Level",
+  spaceBefore: "Space above",
+  rotation: "Rotation",
   scaleX: "Scale X",
   scaleY: "Scale Y",
   skewX: "Skew X",
@@ -122,7 +129,7 @@ export function groupProperties(
       remaining.delete(key);
       return [[key, value]];
     });
-  const groups = GROUPS.filter(({ name }) => name !== "Text" || objectType === "Text").map(
+  const groups = GROUPS.filter(({ isTextOnly }) => !isTextOnly || objectType === "Text").map(
     ({ isMinor = false, keys, minorKeys = [], name }) => {
       const main = take(keys);
       const minor = take(minorKeys);
@@ -165,34 +172,44 @@ interface FieldProps {
   readonly hint: Child;
   readonly isAnimated: boolean;
   readonly isLocked: boolean;
+  /** Whether the field takes the whole width of the panel. Short values take half of it. */
+  readonly isWide?: boolean;
 }
 
-/** Creates a labelled control for a property. Numbers are compact, so that two fit in a row. */
-export function createField({ hint, input, isAnimated, isLocked, key }: FieldProps): HTMLElement {
-  const isNumber = input instanceof HTMLInputElement && input.type === "number";
+/** Creates a labelled control for a property. */
+export function createField({
+  hint,
+  input,
+  isAnimated,
+  isLocked,
+  isWide = isWideInput(input),
+  key,
+}: FieldProps): HTMLElement {
+  const classNames = ["field", isAnimated && "animated", isLocked && "locked"];
+  if (input instanceof HTMLInputElement && input.type === "checkbox") {
+    // A checkbox's label goes after it, as it does everywhere else
+    return createElement("div", { className: [...classNames, "check"].filter(Boolean).join(" ") }, [
+      createElement("label", { title: key }, [input, getPropertyLabel(key)]),
+      hint,
+    ]);
+  }
+  // Every other kind of field has its label above it, so that labels are never cut short
   const label = createElement("label", { title: key }, [getPropertyLabel(key)]);
-  const field = createElement(
-    "div",
-    {
-      className: [
-        "field",
-        isNumber ? "number" : "wide",
-        isAnimated && "animated",
-        isLocked && "locked",
-      ]
-        .filter(Boolean)
-        .join(" "),
-    },
-    [isNumber ? createElement("div", { className: "number-box" }, [label, input]) : label],
-  );
-  if (!isNumber) {
-    field.append(input);
-  }
-  if (hint) {
-    field.append(hint);
-  }
   label.addEventListener("click", () => input.focus());
-  return field;
+  return createElement(
+    "div",
+    { className: [...classNames, isWide && "wide"].filter(Boolean).join(" ") },
+    [label, input, hint],
+  );
+}
+
+/** Whether a field needs the whole width of the panel, rather than half of it. */
+function isWideInput(input: HTMLElement): boolean {
+  const isNarrow =
+    (input instanceof HTMLInputElement && input.type === "number") ||
+    input instanceof HTMLSelectElement ||
+    input.classList.contains("color-field");
+  return !isNarrow;
 }
 
 /** Lets a number be changed by dragging its label sideways, showing it as it changes. */

@@ -41,22 +41,41 @@ export class ListEditor {
       removeFromList(draft.output, module.code, elements, listItems);
       return listItems;
     });
-    // A slide that has a file of its own keeps it, since something else might use it
-    const slideFile = areSlides ? this.slideFiles.findSlideFile(module, removed[0]!) : null;
+    const slideFiles = areSlides
+      ? removed.flatMap((element) => this.slideFiles.findSlideFile(module, element) ?? [])
+      : [];
     removeUnused(draft.output, module, removed, { areObjects: !areSlides });
-    const history = await this.slideCode.apply(draft);
-    const isUsed = this.modules
-      .getAll()
-      .some(
-        (other) =>
-          other.file !== module.file &&
-          [...other.imports.values()].includes(slideFile?.module.file!),
-      );
-    return slideFile === null || isUsed
+    // A slide's own file goes too, unless something else still uses it. Undoing brings it back.
+    const newCode = draft.output.toString();
+    const kept: string[] = [];
+    const deleted = [...new Set(slideFiles.map(({ module: slideModule }) => slideModule))].flatMap(
+      (slideModule) => {
+        const isImportedHere = [...module.imports].some(
+          ([source, file]) =>
+            file === slideModule.file &&
+            (newCode.includes(`"${source}"`) || newCode.includes(`'${source}'`)),
+        );
+        const isUsedElsewhere = this.modules
+          .getAll()
+          .some(
+            (other) =>
+              other.file !== module.file &&
+              other.file !== slideModule.file &&
+              [...other.imports.values()].includes(slideModule.file),
+          );
+        if (isImportedHere || isUsedElsewhere) {
+          kept.push(this.slideFiles.getDisplayPath(slideModule.file));
+          return [];
+        }
+        return [{ file: slideModule.file, before: slideModule.code, after: null }];
+      },
+    );
+    const history = await this.slideCode.apply(draft, deleted);
+    return kept.length === 0
       ? history
       : {
           ...history,
-          note: `Removed the slide. Its code is still in ${this.slideFiles.getDisplayPath(slideFile.module.file)}.`,
+          note: `Removed the slide. Its code is still in ${kept.join(" and ")}, since other code uses it.`,
         };
   }
 

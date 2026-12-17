@@ -1,5 +1,6 @@
 import type { SlideObject } from "presenter";
 
+import { planParagraphBuilds } from "../animation/paragraphBuilds";
 import { api } from "../api";
 import { Edge, getAlignment, getDistribution } from "../canvas/alignment";
 import { getMovement } from "../canvas/handles";
@@ -161,7 +162,20 @@ export class PropertyEdits {
     }
     const users = await this.getUsers(plan.edit);
     const canAnimate = this.canAnimate(change);
-    const didSucceed = await edits.send(() => api.edit(plan.edit.changes), {
+    // Builds that show a text's paragraphs one at a time keep doing that for new ones
+    const sendWithBuilds =
+      "text" in change.values && selected.object.objectType === "Text"
+        ? await planParagraphBuilds(
+            this.editor,
+            selected,
+            this.editor.preview.withoutPreview(
+              () => this.editor.source.getTarget(selected.object, "text").currentValue,
+            ),
+            change.values["text"],
+          )
+        : null;
+    const send = sendWithBuilds ?? api.edit;
+    const didSucceed = await edits.send(() => send(plan.edit.changes), {
       isCorrect: this.createCheck([{ selected, edit: plan.edit }], this.getCheckedBuild()),
     });
     if (didSucceed) {

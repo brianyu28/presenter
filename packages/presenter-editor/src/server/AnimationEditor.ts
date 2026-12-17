@@ -70,8 +70,8 @@ export class AnimationEditor {
   }: Request<"addAnimation">): Promise<HistoryState> {
     const { call, module } = this.slideCode.getCall(slide);
     const draft = this.slideCode.createDraft(module);
-    const text = this.createAnimation(draft, call, animation, place);
-    this.insert(draft, call, place, [text]);
+    const texts = this.createAnimations(draft, call, animation, place);
+    this.insert(draft, call, place, texts, true);
     return this.slideCode.apply(draft, [], changes);
   }
 
@@ -101,11 +101,34 @@ export class AnimationEditor {
     return this.slideCode.apply(draft);
   }
 
-  removeAnimation({ build, changes, part }: Request<"removeAnimation">): Promise<HistoryState> {
-    const found = this.findAnimation(build, part);
-    const draft = this.slideCode.createDraft(found.module);
-    this.remove(draft, build, found);
-    removeUnused(draft.output, found.module, [found.element], { areObjects: false });
+  removeAnimations({ animations, changes }: Request<"removeAnimations">): Promise<HistoryState> {
+    const found = animations.map(({ build, part }) => {
+      const animation = this.findAnimation(build, part);
+      // A part that's the only thing in its build takes the build with it
+      return animation.elements.length > 1 ? animation : this.slideCode.getItem(build.item);
+    });
+    const [first] = found;
+    if (first === undefined) {
+      throw new EditorError("There isn't anything to remove.");
+    }
+    if (found.some(({ module }) => module !== first.module)) {
+      throw new EditorError("These animations are in different files, so edit them in the code.");
+    }
+    const draft = this.slideCode.createDraft(first.module);
+    // Items that are removed from the same list need to be removed together, to keep its commas right
+    const lists = new Map<Located[], Located[]>();
+    for (const { element, elements } of found) {
+      lists.set(elements, [...(lists.get(elements) ?? []), element]);
+    }
+    for (const [elements, removed] of lists) {
+      removeFromList(draft.output, first.module.code, elements, removed);
+    }
+    removeUnused(
+      draft.output,
+      first.module,
+      found.map(({ element }) => element),
+      { areObjects: false },
+    );
     return this.slideCode.apply(draft, [], changes);
   }
 
@@ -176,16 +199,19 @@ export class AnimationEditor {
 
   // Creating
 
-  /** Returns code for an animation, after adding anything that it needs. */
-  private createAnimation(
+  /**
+   * Returns code for an animation, after adding anything that it needs, followed by code for any
+   * others like it that go in later builds.
+   */
+  private createAnimations(
     draft: Draft,
     call: Located<CallExpression>,
     animation: NewAnimation,
     place: AnimationPlace,
-  ): string {
+  ): string[] {
     const { module } = draft;
     if (animation.type === "Pause") {
-      return `${this.importAnimation(draft, "Pause")}(${Number(animation.duration)})`;
+      return [`${this.importAnimation(draft, "Pause")}(${Number(animation.duration)})`];
     }
     const object = this.findObject(module, call, animation.object);
     if (animation.type === "method") {
@@ -200,21 +226,56 @@ export class AnimationEditor {
       const text = `${variable}.${method.name}(${method.createArguments((name) =>
         draft.imports.add(PRESENTER.package, name),
       )})`;
-      return method.isList && place.type === "part" ? `...${text}` : text;
+      return [method.isList && place.type === "part" ? `...${text}` : text];
     }
 
     const objectText = object?.text ?? this.extractObject(draft, call, animation.object);
     if (animation.type !== PRESENTER.animate) {
-      return `${this.importAnimation(draft, animation.type)}(${objectText})`;
+      return [`${this.importAnimation(draft, animation.type)}(${objectText})`];
     }
-    const properties = animation.properties
-      .map(({ key, text }) => `${key}: ${draft.imports.addCode(animation.imports, text)}`)
-      .join(", ");
-    const props = properties === "" ? "{}" : `{ ${properties} }`;
-    const options =
-      this.findUsualOptions(module, call) ??
-      `{ duration: 1000, easing: ${draft.imports.add(PRESENTER.package, "Easing")}.CUBIC }`;
-    return `${this.importAnimation(draft, PRESENTER.animate)}(${objectText}, ${props}, ${options})`;
+    const { imports, isInstant = false, laterBuilds = [], properties } = animation;
+    if (laterBuilds.length > 0 && place.type !== "build") {
+      throw new EditorError("These animations each need a build of their own.");
+    }
+    const { callee, options } = this.findLikeCall(module, animation.like) ?? {
+      callee: this.importAnimation(draft, isInstant ? "Update" : PRESENTER.animate),
+      // Changes that happen at once don't need a duration or an easing
+      options: isInstant
+        ? ""
+        : `, ${
+            this.findUsualOptions(module, call) ??
+            `{ duration: 1000, easing: ${draft.imports.add(PRESENTER.package, "Easing")}.CUBIC }`
+          }`,
+    };
+    return [properties, ...laterBuilds].map((buildProperties) => {
+      const code = buildProperties
+        .map(({ key, text }) => `${key}: ${draft.imports.addCode(imports, text)}`)
+        .join(", ");
+      return `${callee}(${objectText}, ${code === "" ? "{}" : `{ ${code} }`}${options})`;
+    });
+  }
+
+  /**
+   * Returns the function and options of a call to `Animate` or `Update` in a file, for another
+   * animation to copy, or null if there isn't one.
+   */
+  private findLikeCall(
+    module: SourceModule,
+    site: string | undefined,
+  ): { callee: string; options: string } | null {
+    const found = site === undefined ? null : this.modules.getCall(site);
+    const name = found && getCalleeName(found.call.callee);
+    if (found?.module !== module || (name !== PRESENTER.animate && name !== "Update")) {
+      return null;
+    }
+    const { call } = found;
+    const { code } = module;
+    const callee = call.callee as Located;
+    const options = call.arguments[OPTIONS_INDEXES[name] ?? Infinity] as Located | undefined;
+    return {
+      callee: code.slice(callee.start, callee.end),
+      options: options === undefined ? "" : `, ${code.slice(options.start, options.end)}`,
+    };
   }
 
   /** Returns what to call one of Presenter.js's animations, or a library's own version of it. */
@@ -417,6 +478,8 @@ export class AnimationEditor {
     call: Located<CallExpression>,
     place: AnimationPlace,
     texts: string[],
+    /** Whether each animation goes in a build of its own, if they go in new builds */
+    isSeparate = false,
   ): void {
     const { module, output } = draft;
     const { code } = module;
@@ -429,22 +492,37 @@ export class AnimationEditor {
     };
 
     if (place.type === "build") {
-      const text =
-        texts.length === 1
-          ? texts[0]!.replace(/^((?:\s|\/\/[^\n]*\n|\/\*(?:[^*]|\*(?!\/))*\*\/)*)\.\.\./, "$1")
-          : `[${texts.join(", ")}]`;
+      const builds = isSeparate
+        ? texts
+        : [
+            texts.length === 1
+              ? texts[0]!.replace(/^((?:\s|\/\/[^\n]*\n|\/\*(?:[^*]|\*(?!\/))*\*\/)*)\.\.\./, "$1")
+              : `[${texts.join(", ")}]`,
+          ];
       if (place.after !== null) {
-        insertAfterItem(output, code, getItem(place.after).element, [text]);
+        insertAfterItem(output, code, getItem(place.after).element, builds);
         return;
       }
       const { list } = this.slideCode.findList(module, call, "animations");
       const first = list?.elements[0] as Located | null | undefined;
       if (first) {
-        insertBeforeItem(output, code, first, text);
+        for (const build of builds) {
+          insertBeforeItem(output, code, first, build);
+        }
       } else if (list !== null) {
-        insertIntoList(output, code, [], [text], list.start + 1);
+        if (builds.length > 1) {
+          output.appendLeft(list.start + 1, getLines(code, list.start, builds));
+        } else {
+          insertIntoList(output, code, [], builds, list.start + 1);
+        }
       } else {
-        addSlideProperty(draft, call, `animations: [${text}]`);
+        const props = call.arguments[0] && withoutTypes(call.arguments[0] as Located);
+        const lastProperty = (props as { properties?: Located[] } | undefined)?.properties?.at(-1);
+        const list =
+          builds.length > 1 && lastProperty !== undefined
+            ? `[${getLines(code, lastProperty.start, builds)}]`
+            : `[${builds.join(", ")}]`;
+        addSlideProperty(draft, call, `animations: ${list}`);
       }
       return;
     }
@@ -466,4 +544,11 @@ export class AnimationEditor {
     output.appendRight(element.start, place.build.isList ? "[..." : "[");
     output.appendLeft(element.end, `, ${texts.join(", ")}]`);
   }
+}
+
+/** Returns items for an empty list, each on a line of its own inside the line at a position. */
+function getLines(code: string, position: number, items: string[]): string {
+  const lineStart = code.lastIndexOf("\n", position) + 1;
+  const indent = /^[ \t]*/.exec(code.slice(lineStart))![0];
+  return `${items.map((item) => `\n${indent}  ${item},`).join("")}\n${indent}`;
 }

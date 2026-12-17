@@ -269,6 +269,12 @@ export interface ObjectReference {
   readonly item: (ListItem & { readonly offset: number; readonly count: number }) | null;
 }
 
+/** Code for what one of an object's properties changes to. */
+export interface AnimationProperty {
+  readonly key: string;
+  readonly text: string;
+}
+
 /** Animations from Presenter.js that only need an object. */
 export type SimpleAnimation = "FadeIn" | "FadeOut" | "Show" | "Hide";
 
@@ -278,7 +284,16 @@ export type NewAnimation =
       readonly type: "Animate";
       readonly object: ObjectReference;
       /** Code for what the object's properties change to */
-      readonly properties: { readonly key: string; readonly text: string }[];
+      readonly properties: AnimationProperty[];
+      /**
+       * Properties for more animations like this one, each in a build of its own after the last, like
+       * one for each paragraph of some text. Only for animations that go in new builds.
+       */
+      readonly laterBuilds?: AnimationProperty[][];
+      /** Whether the properties change at once, with `Update`, rather than over time */
+      readonly isInstant?: boolean;
+      /** Another call to `Animate` or `Update` whose function and options to use, to match it */
+      readonly like?: SiteId;
       readonly imports: string[];
     }
   | { readonly type: "Pause"; readonly duration: number }
@@ -645,9 +660,9 @@ export interface Api {
     part: ListItem | null;
     place: AnimationPlace;
   }): Result<HistoryState>;
-  removeAnimation(request: {
-    build: BuildItem;
-    part: ListItem | null;
+  /** Removes animations, each a whole build or only one part of it. */
+  removeAnimations(request: {
+    animations: { build: BuildItem; part: ListItem | null }[];
     changes: Change[];
   }): Result<HistoryState>;
   /** Changes an option like `duration`, given code for its value. */

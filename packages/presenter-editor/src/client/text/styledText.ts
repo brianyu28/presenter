@@ -68,6 +68,29 @@ export function getStyledText(content: unknown): StyledText | null {
   return lines.length === 0 ? EMPTY_TEXT : lines;
 }
 
+/**
+ * Returns what each paragraph of a text object's content says, without its styles. A text object's
+ * `paragraphs` counts these, where each line of a string is one.
+ */
+export function getParagraphTexts(content: unknown): string[] {
+  if (typeof content === "string") {
+    return content.split(/\r?\n/);
+  }
+  if (!Array.isArray(content)) {
+    return [];
+  }
+  return content.map((row: unknown) => {
+    const units: unknown = Array.isArray(row) ? row : (row as { units?: unknown } | null)?.units;
+    return Array.isArray(units)
+      ? units.map((unit: unknown) => (isTextUnit(unit) ? getUnitText(unit) : "")).join("")
+      : "";
+  });
+}
+
+function getUnitText(unit: TextUnit | string): string {
+  return typeof unit === "string" ? unit : unit.text;
+}
+
 function isTextUnit(unit: unknown): unit is TextUnit | string {
   return typeof unit === "string" || typeof (unit as TextUnit | null)?.text === "string";
 }
@@ -111,6 +134,17 @@ export function replaceRange(
   const { paragraph } = before.at(-1)!;
   const lines = createLines(inserted, style).map((line) => ({ ...line, paragraph }));
   return joinTexts([before, lines, getPart(text, end, Infinity)]);
+}
+
+/** What text becomes when all of it is deleted, so that there's still something to click on */
+export const PLACEHOLDER_TEXT = "Text";
+
+/** Returns text, or the placeholder instead if it's all blank, in the style of the text's start. */
+export function withPlaceholder(text: StyledText): StyledText {
+  if (getString(text).trim() !== "") {
+    return text;
+  }
+  return replaceRange(text, { start: 0, end: getLength(text) }, PLACEHOLDER_TEXT);
 }
 
 /** Changes text to be a different string, and keeps the styles of everything that's the same. */
@@ -167,6 +201,146 @@ export function takeSharedStyles(
   );
   const removed = Object.fromEntries(Object.keys(styles).map((key) => [key, undefined]));
   return { text: applyStyle(text, { start: 0, end: getLength(text) }, removed), styles };
+}
+
+// Paragraphs
+
+export type Paragraph = Omit<TextParagraph, "units">;
+
+/** The marker for new bullets, at every level */
+const BULLET = "•";
+
+/** Returns the indices of the first and last lines that part of some text is on. */
+export function getLineRange(text: StyledText, { end, start }: TextRange): [number, number] {
+  let first: number | null = null;
+  let position = 0;
+  for (const [index, { runs }] of text.entries()) {
+    const lineEnd = position + runs.reduce((total, run) => total + run.text.length, 0);
+    first ??= start <= lineEnd ? index : null;
+    if (end <= lineEnd) {
+      return [first ?? index, index];
+    }
+    position = lineEnd + 1;
+  }
+  const last = text.length - 1;
+  return [first ?? last, last];
+}
+
+/** Returns the paragraphs of the lines that part of some text is on. */
+export function getParagraphs(text: StyledText, range: TextRange): (Paragraph | null)[] {
+  const [first, last] = getLineRange(text, range);
+  return text.slice(first, last + 1).map(({ paragraph }) => paragraph);
+}
+
+/** Changes the paragraphs of the lines that part of some text is on. */
+export function changeParagraphs(
+  text: StyledText,
+  range: TextRange,
+  change: (paragraph: Paragraph | null) => Paragraph | null,
+): StyledText {
+  const [first, last] = getLineRange(text, range);
+  return text.map((line, index) =>
+    index < first || index > last ? line : { ...line, paragraph: change(line.paragraph) },
+  );
+}
+
+/** Whether a paragraph has a bullet or a number. */
+export function hasMarker(paragraph: Paragraph | null): boolean {
+  const { marker = null } = paragraph ?? {};
+  return marker !== null && (typeof marker === "string" ? marker : marker.text) !== "";
+}
+
+/**
+ * Returns a bulleted paragraph like the nearest one to some lines, so that new bullets match the
+ * others. Without any, its spacing is like Markdown's, in proportion to the font size.
+ */
+export function getBulletParagraph(
+  text: StyledText,
+  range: TextRange,
+  fontSize: number,
+): Paragraph {
+  const [first, last] = getLineRange(text, range);
+  const above = text.slice(0, first).reverse();
+  const below = text.slice(last + 1);
+  const nearest = [...above, ...below].find(({ paragraph }) => hasMarker(paragraph))?.paragraph;
+  if (nearest) {
+    return nearest;
+  }
+  return {
+    indent: Math.round(fontSize * 1.25),
+    marker: BULLET,
+    markerIndent: 0,
+    spaceBefore: Math.round(fontSize * 0.25),
+  };
+}
+
+/**
+ * Moves a bulleted paragraph in or out by a level, or returns null if it can't move out any further.
+ */
+export function nestParagraph(paragraph: Paragraph, levels: number): Paragraph | null {
+  const step = getStep(paragraph);
+  const level = getLevel(paragraph) + levels;
+  return step <= 0 || level < 0 ? null : setLevel(paragraph, step, level);
+}
+
+/** Gives some lines bullets, or takes them away if they all have them already. */
+export function toggleBullets(text: StyledText, range: TextRange, fontSize: number): StyledText {
+  if (getParagraphs(text, range).every(hasMarker)) {
+    return changeParagraphs(text, range, () => null);
+  }
+  const bullet = getBulletParagraph(text, range, fontSize);
+  return changeParagraphs(text, range, (paragraph) => (hasMarker(paragraph) ? paragraph : bullet));
+}
+
+/** Returns how deeply a bulleted paragraph is nested, where 0 is the outermost level. */
+export function getLevel(paragraph: Paragraph): number {
+  const step = getStep(paragraph);
+  return step > 0 ? Math.round(paragraph.markerIndent / step) : 0;
+}
+
+/** Returns the space for a paragraph's bullet, which is also how far each level is indented. */
+export function getStep({ indent, markerIndent }: Paragraph): number {
+  return indent - markerIndent;
+}
+
+function setLevel(paragraph: Paragraph, step: number, level: number): Paragraph {
+  return { ...paragraph, indent: step * (level + 1), markerIndent: step * level };
+}
+
+/** Changes the details of the bulleted paragraphs among some lines. Other lines stay the same. */
+export function changeBullets(
+  text: StyledText,
+  range: TextRange,
+  { indent, level, marker }: { indent?: number; level?: number; marker?: string },
+): StyledText {
+  return changeParagraphs(text, range, (paragraph) => {
+    if (paragraph === null || !hasMarker(paragraph)) {
+      return paragraph;
+    }
+    const { marker: oldMarker } = paragraph;
+    return {
+      ...setLevel(paragraph, indent ?? getStep(paragraph), level ?? getLevel(paragraph)),
+      ...(marker !== undefined && {
+        // A marker with a style of its own keeps it
+        marker:
+          typeof oldMarker === "object" && oldMarker !== null
+            ? { ...oldMarker, text: marker }
+            : marker,
+      }),
+    };
+  });
+}
+
+/** Changes the space above some lines, which makes them paragraphs if they aren't yet. */
+export function setSpaceBefore(
+  text: StyledText,
+  range: TextRange,
+  spaceBefore: number,
+): StyledText {
+  return changeParagraphs(text, range, (paragraph) => ({
+    ...(paragraph ?? { indent: 0, marker: null, markerIndent: 0 }),
+    spaceBefore,
+  }));
 }
 
 // Styles

@@ -2,12 +2,19 @@ import { createElement } from "../interface/dom";
 import { areEqual } from "../values";
 import {
   applyStyle,
+  changeParagraphs,
   changeStyle,
   getLength,
+  getLineRange,
+  getParagraphs,
   getPart,
   getSharedStyles,
   getStyleAt,
+  hasMarker,
+  nestParagraph,
+  Paragraph,
   replaceRange,
+  toggleBullets,
   StyleChanges,
   StyledText,
   TextRange,
@@ -128,17 +135,56 @@ export class StyledTextField {
     this.setStyle({ fontStyle: this.currentStyle.fontStyle === "italic" ? "normal" : "italic" });
   }
 
+  /** Turns subscript or superscript on or off, and the other one off, since they can't both be. */
   toggleScript(name: "subscript" | "superscript"): void {
     const isOn = this.currentStyle[name] === true;
     this.setStyle({ subscript: false, superscript: false, [name]: !isOn });
   }
 
+  /** The paragraphs of the lines that are selected, or null for lines that aren't paragraphs. */
+  get currentParagraphs(): (Paragraph | null)[] {
+    return getParagraphs(this.text, this.range);
+  }
+
+  /** Gives the selected lines bullets, or takes them away if they all have them already. */
+  toggleBullets(): void {
+    this.change(toggleBullets(this.text, this.range, this.baseStyle.fontSize), this.range);
+  }
+
+  /** Moves the selected bullets in or out by a level, and takes away those that can't move out. */
+  nest(levels: number): void {
+    this.changeParagraphs((paragraph) =>
+      paragraph === null || !hasMarker(paragraph) ? paragraph : nestParagraph(paragraph, levels),
+    );
+  }
+
+  private changeParagraphs(change: (paragraph: Paragraph | null) => Paragraph | null): void {
+    this.change(changeParagraphs(this.text, this.range, change), this.range);
+  }
+
+  /** Whether the selection is only a place at the start of a line that has a bullet. */
+  private isAtBulletStart(range: TextRange): boolean {
+    const [paragraph] = getParagraphs(this.text, range);
+    const lineBefore = getPart(this.text, 0, range.start).at(-1);
+    return (
+      range.start === range.end && lineBefore?.runs.length === 0 && hasMarker(paragraph ?? null)
+    );
+  }
+
   private onKeyDown(event: KeyboardEvent): void {
-    if (!event.metaKey && !event.ctrlKey) {
+    const isTab = event.key === "Tab";
+    if (!isTab && !event.metaKey && !event.ctrlKey) {
       return;
     }
     // The selection could have changed just before, without a selectionchange event yet
     this.onSelectionChange();
+    if (isTab) {
+      if (this.currentParagraphs.some(hasMarker)) {
+        event.preventDefault();
+        this.nest(event.shiftKey ? -1 : 1);
+      }
+      return;
+    }
     const actions: Partial<Record<string, () => void>> = {
       b: () => this.toggleBold(),
       i: () => this.toggleItalic(),
@@ -160,8 +206,19 @@ export class StyledTextField {
     const [target] = event.getTargetRanges();
     const range = (target && getPositions(this.element, target)) ?? this.range;
     const { inputType } = event;
-    if (inputType.startsWith("delete")) {
+    const [lineIndex] = getLineRange(this.text, range);
+    const isLineEmpty = this.text[lineIndex]?.runs.length === 0;
+    // What's deleted is the character before the cursor, so the cursor is where the selection is
+    const selected = this.getSelectedRange() ?? this.range;
+    if (inputType === "deleteContentBackward" && this.isAtBulletStart(selected)) {
+      // Like in other editors, the bullet goes before the line joins the one above
+      this.changeParagraphs(() => null);
+    } else if (inputType.startsWith("delete")) {
       this.replace(range, "");
+    } else if (inputType === "insertParagraph" && this.isAtBulletStart(range) && isLineEmpty) {
+      // Pressing return on an empty bullet ends the list
+      const [paragraph = null] = getParagraphs(this.text, range);
+      this.changeParagraphs(() => (paragraph && nestParagraph(paragraph, -1)) ?? null);
     } else if (inputType === "insertParagraph" || inputType === "insertLineBreak") {
       this.replace(range, "\n");
     } else if (inputType === "historyUndo" || inputType === "historyRedo") {

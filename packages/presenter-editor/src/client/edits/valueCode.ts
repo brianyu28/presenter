@@ -95,7 +95,11 @@ export function getTextCode(
       return unitsCode;
     }
     imports.add("TextParagraph");
-    return `TextParagraph(${unitsCode}, ${getPropertiesCode("paragraph", paragraph)})`;
+    // Paragraphs can be a string, when they're all in the style of their text object
+    const [onlyUnit] = units;
+    const contentCode =
+      units.length === 1 && typeof onlyUnit === "string" ? JSON.stringify(onlyUnit) : unitsCode;
+    return `TextParagraph(${contentCode}, ${getPropertiesCode("paragraph", paragraph)})`;
   });
   const text = lines.length < 2 ? `[${lines.join()}]` : `[\n  ${lines.join(",\n  ")},\n]`;
   return isPossible ? { text, imports: [...imports] } : null;

@@ -18,6 +18,14 @@ export interface Text extends SlideObject, TextStyle {
   readonly length: number | null;
 
   readonly lineSpacing: number;
+
+  /**
+   * The number of paragraphs of the text to show, where each line of a string is a paragraph. A
+   * paragraph that's partly shown, like the third one when this is `2.5`, fades in. If `null`, shows
+   * all paragraphs.
+   */
+  readonly paragraphs: number | null;
+
   readonly text: TextContent;
 
   /**
@@ -40,6 +48,7 @@ export function Text(
     anchor: DEFAULT_ANCHOR,
     length: null,
     lineSpacing: 1,
+    paragraphs: null,
     text,
     width: null,
     x: 0,

@@ -1,12 +1,16 @@
+import type { SlideObject } from "presenter";
+
 import type { NewAnimation } from "../../shared/protocol";
 import { api } from "../api";
 import type { Editor } from "../editor";
 import { Child, createElement } from "../interface/dom";
 import { createIcon } from "../interface/icons";
 import { createMenuButton } from "../interface/menu";
-import { createActions, createLocationButton, createTitle } from "../panel/panelParts";
+import { createLocationButton, createTitle } from "../panel/panelParts";
 import { findItem } from "../session/lists";
+import { getHolder } from "../session/objects";
 import type { SelectedObject } from "../session/Selection";
+import { getParagraphTexts } from "../text/styledText";
 import { AnimationChoice, createChangeChoice } from "./AnimationEdits";
 import { Animation, EASING_CHOICES, getEasingMember, getParts, getSchedule } from "./animations";
 import { ARRAY_METHOD } from "./CurrentBuild";
@@ -183,6 +187,7 @@ export class AnimationControls {
         ...(object.objectType === "Text"
           ? [complete("Type", "Show one letter at a time", "length", "null")]
           : []),
+        ...this.getParagraphChoices(object, isNewBuild),
       ]),
       createList("Change", [createChangeChoice([])]),
       createList("Disappear", [
@@ -191,6 +196,54 @@ export class AnimationControls {
       ]),
       methods,
       ...pauseList,
+    ];
+  }
+
+  /** Returns choices that show a text's paragraphs one at a time, if it has more to show. */
+  private getParagraphChoices(object: SlideObject, isNewBuild: boolean): AnimationChoice[] {
+    // Text from versions of Presenter.js before `paragraphs` was introduced doesn't have it
+    if (object.objectType !== "Text" || !("paragraphs" in object) || this.editor.slide === null) {
+      return [];
+    }
+    const key = "paragraphs";
+    const count = getParagraphTexts((object as { text?: unknown }).text).length;
+    const { buildIndex } = this.editor.position;
+    const { isAnimation, props } = getHolder(this.editor.slide, buildIndex, object, key);
+    const value = props[key];
+    // Text that starts out with all of its paragraphs is hidden first, like objects that fade in
+    const isHiddenFirst = !isAnimation && value === null;
+    const shown = isHiddenFirst ? 0 : typeof value === "number" ? Math.floor(value) : count;
+    if (shown >= count) {
+      return [];
+    }
+
+    const choose = (name: string, title: string, counts: number[]): AnimationChoice => ({
+      name,
+      title,
+      startKey: isHiddenFirst ? key : null,
+      create: (reference) => ({
+        type: "Animate",
+        object: reference,
+        properties: [{ key, text: String(counts[0]) }],
+        laterBuilds: counts.slice(1).map((later) => [{ key, text: String(later) }]),
+        // Bullets usually appear all at once, rather than fading in
+        isInstant: true,
+        imports: [],
+      }),
+    });
+    const next = shown + 1;
+    const remaining = Array.from({ length: count - shown }, (_, index) => next + index);
+    return [
+      choose("Next paragraph", `Show paragraph ${next}`, [next]),
+      ...(isNewBuild && remaining.length > 1
+        ? [
+            choose(
+              "Each paragraph",
+              `Show paragraphs ${next} to ${count}, each in a build of its own`,
+              remaining,
+            ),
+          ]
+        : []),
     ];
   }
 
@@ -256,6 +309,18 @@ export class AnimationControls {
     return [
       createTitle(`${name} in build ${buildIndex}`, [
         {
+          icon: "joinPreviousBuild",
+          title: "Join previous build, so that this happens along with it",
+          onClick: () => void this.editor.animations.joinPreviousBuild(),
+          isEnabled: buildIndex > 1 && this.editor.build.getBuild(buildIndex)?.found.count === 1,
+        },
+        {
+          icon: "moveToNewBuild",
+          title: "Move to new build, after this one",
+          onClick: () => void this.editor.animations.movePartToBuild(partIndex, null),
+          isEnabled: part !== null,
+        },
+        {
           icon: "trash",
           title:
             part !== null && part.count > 1 ? `Remove all ${part.count}` : "Remove this animation",
@@ -264,20 +329,6 @@ export class AnimationControls {
         },
       ]),
       ...(location === undefined ? [] : [createLocationButton(location)]),
-      createActions([
-        {
-          label: "Move to new build",
-          title: "Move this to a build of its own, after this one",
-          onClick: () => void this.editor.animations.movePartToBuild(partIndex, null),
-          isEnabled: part !== null,
-        },
-        {
-          label: "Join previous build",
-          title: "Make everything in this build happen as part of the one before it",
-          onClick: () => void this.editor.animations.joinPreviousBuild(),
-          isEnabled: buildIndex > 1 && this.editor.build.getBuild(buildIndex)?.found.count === 1,
-        },
-      ]),
       ...(call === null ? [] : [this.createTimingList(animation, partIndex)]),
       ...otherCalls.flatMap((otherCall) => {
         const options = otherCall.options.filter(
@@ -290,23 +341,25 @@ export class AnimationControls {
           getOrder: () => 0,
         });
       }),
-      ...(canChange
-        ? [
-            createElement("p", { className: "lock" }, [
-              isChanging
-                ? `Changes to this object are how it ends up in build ${buildIndex}.`
-                : "Changes to this object are to how it starts, which the dashed outline shows. Drag that to move it.",
-              createElement(
-                "button",
-                {
-                  onclick: () => this.editor.build.setChangingOriginal(isChanging),
-                },
-                [isChanging ? "Change how it starts" : `Change build ${buildIndex}`],
-              ),
-            ]),
-          ]
-        : []),
+      ...(canChange ? [this.createTargetChooser(isChanging)] : []),
     ];
+  }
+
+  /** Lets changes to the selected object go to the current build, or to how the object starts. */
+  private createTargetChooser(isChanging: boolean): HTMLElement {
+    const createTab = (label: string, isOn: boolean) =>
+      createElement(
+        "button",
+        {
+          ariaPressed: String(isOn),
+          onclick: () => isOn || this.editor.build.setChangingOriginal(isChanging),
+        },
+        [label],
+      );
+    return createElement("div", { className: "tabs change-target", role: "group" }, [
+      createTab("Change this build", isChanging),
+      createTab("Change start state", !isChanging),
+    ]);
   }
 
   private createTimingList(animation: Animation, partIndex: number): HTMLElement {

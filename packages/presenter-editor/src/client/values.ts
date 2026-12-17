@@ -20,6 +20,15 @@ export const ENUMS: Record<string, { readonly name: string; readonly values: str
   fontStyle: { name: "FontStyle", values: ["normal", "italic", "oblique"] },
 };
 
+/** Returns a name to show for one of several values, like “Top left” for `TopLeft`. */
+export function getChoiceLabel(value: string): string {
+  const words = value
+    .replace(/[_-]+/g, " ")
+    .replace(/(?<=[a-z])(?=[A-Z])/g, " ")
+    .toLowerCase();
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
 export function isColor(value: unknown): value is Color {
   return typeof value === "object" && value !== null && "red" in value && "alpha" in value;
 }
@@ -73,7 +82,7 @@ export function areEqual(a: unknown, b: unknown, tolerance = 1e-6): boolean {
 }
 
 /** Properties that hide an object, or part of it, when they're zero, so animations can show it. */
-export const VISIBILITY_KEYS = ["opacity", "drawn", "length"];
+export const VISIBILITY_KEYS = ["opacity", "drawn", "length", "paragraphs"];
 
 /** Whether a property is a fraction that's always between 0 and 1, like opacity. */
 export function isUnitFraction(key: string): boolean {

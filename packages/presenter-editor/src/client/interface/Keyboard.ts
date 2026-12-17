@@ -167,10 +167,11 @@ export class Keyboard {
       void animations.remove(null);
     } else if (list === "parts") {
       void animations.remove(build.activePartIndex);
+    } else if (overview.slideList.element.contains(document.activeElement)) {
+      // A slide that's chosen in the list is removed, rather than whatever's selected on it
+      void slideEdits.remove();
     } else if (selection.main !== null) {
       void objectEdits.remove();
-    } else if (overview.slideList.element.contains(document.activeElement)) {
-      void slideEdits.remove();
     }
   }
 

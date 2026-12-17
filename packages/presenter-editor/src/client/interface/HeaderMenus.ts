@@ -59,7 +59,7 @@ export class HeaderMenus {
           add(null);
         },
       },
-      [input, createElement("button", { className: "primary" }, ["Add blank slide"])],
+      [input, createElement("button", { className: "primary" }, ["Add slide"])],
     );
     const list = createElement("div", { className: "component-list" });
     const update = () => {

@@ -1,7 +1,13 @@
 import { createColorInput, PaletteColor } from "./colorInput";
 import { createElement } from "../interface/dom";
-import { getString, getStyledText, getTextContent, replaceString } from "../text/styledText";
-import { areEqual, ENUMS, isColor } from "../values";
+import {
+  getString,
+  getStyledText,
+  getTextContent,
+  replaceString,
+  withPlaceholder,
+} from "../text/styledText";
+import { areEqual, ENUMS, getChoiceLabel, isColor } from "../values";
 
 /** The ID of a list of fonts that the presentation uses, for suggestions */
 export const FONT_LIST_ID = "font-families";
@@ -40,7 +46,9 @@ export function createPropertyInput(
       "select",
       { onchange: () => submit(select.value) },
       options.map((option) =>
-        createElement("option", { value: option, selected: option === value }, [option]),
+        createElement("option", { value: option, selected: option === value }, [
+          getChoiceLabel(option),
+        ]),
       ),
     );
     return select;
@@ -113,7 +121,8 @@ function createTextInput(
     value: text,
     title: "Double-click the text on the slide to style parts of it",
     rows: Math.min(8, text.split("\n").length + 1),
-    onchange: () => onChange(getTextContent(replaceString(styledText, textarea.value), value)),
+    onchange: () =>
+      onChange(getTextContent(withPlaceholder(replaceString(styledText, textarea.value)), value)),
     onkeydown: (event) => {
       if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
         textarea.blur();

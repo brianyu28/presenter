@@ -1,19 +1,23 @@
 import { createElement } from "../interface/dom";
+import { createIcon } from "../interface/icons";
 import { createColorInput, PaletteColor } from "../panel/colorInput";
 import { areEqual } from "../values";
-import type { TextStyle } from "./styledText";
+import { hasMarker, type Paragraph, type TextStyle } from "./styledText";
 import type { StyledTextField } from "./StyledTextField";
 
 interface Toggle {
   readonly button: HTMLButtonElement;
-  readonly isOn: (style: Partial<TextStyle>) => boolean;
+  readonly isOn: (style: Partial<TextStyle>, paragraphs: (Paragraph | null)[]) => boolean;
 }
 
-/** Buttons to change the style of the text that's selected in a field. */
+/**
+ * Buttons for the most common changes to the text that's selected in a field. The rest are in the
+ * Properties panel.
+ */
 export class TextToolbar {
   readonly element: HTMLElement;
   private readonly toggles: Toggle[];
-  private readonly colorSlot = createElement("span", { className: "text-color" });
+  private readonly colorSlot = createElement("span", { className: "toolbar-color" });
   private shownColor: TextStyle["color"] | null | undefined = undefined;
   private readonly sizeInput = createElement("input", {
     type: "number",
@@ -69,6 +73,12 @@ export class TextToolbar {
         () => field.toggleItalic(),
       ),
       createToggle(
+        createIcon("bulletList"),
+        "Bulleted list (Tab and ⇧Tab to nest)",
+        (_, paragraphs) => paragraphs.every(hasMarker),
+        () => field.toggleBullets(),
+      ),
+      createToggle(
         createElement("span", {}, ["x", createElement("sup", {}, ["2"])]),
         "Superscript",
         ({ superscript }) => superscript === true,
@@ -82,17 +92,24 @@ export class TextToolbar {
       ),
     ];
     this.element = createElement("div", { className: "text-toolbar", role: "toolbar" }, [
-      ...this.toggles.map(({ button }) => button),
-      this.colorSlot,
-      this.sizeInput,
+      createElement(
+        "div",
+        { className: "toolbar-row" },
+        this.toggles.map(({ button }) => button),
+      ),
+      createElement("div", { className: "toolbar-row" }, [
+        createElement("label", { className: "toolbar-label" }, ["Size", this.sizeInput]),
+        this.colorSlot,
+      ]),
     ]);
   }
 
   /** Shows the style of what's selected. */
   update(): void {
     const style = this.field.currentStyle;
+    const paragraphs = this.field.currentParagraphs;
     for (const { button, isOn } of this.toggles) {
-      button.ariaPressed = String(isOn(style));
+      button.ariaPressed = String(isOn(style, paragraphs));
     }
     if (document.activeElement !== this.sizeInput) {
       this.sizeInput.value = style.fontSize === undefined ? "" : String(style.fontSize);

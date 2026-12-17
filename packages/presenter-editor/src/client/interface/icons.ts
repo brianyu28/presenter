@@ -1,6 +1,7 @@
 /** Outlines for icons, drawn on a 20 by 20 grid. */
 const ICONS = {
   text: "M4.5 5V4h11v1M10 4v12M7.5 16h5",
+  bulletList: "M4 5.5h.01M4 10h.01M4 14.5h.01M7.5 5.5h9M7.5 10h9M7.5 14.5h9",
   rectangle: "M3.5 5.5h13v9h-13z",
   circle: "M10 3.5a6.5 6.5 0 1 1 0 13a6.5 6.5 0 1 1 0-13z",
   line: "M4 16L16 4",
@@ -37,6 +38,8 @@ const ICONS = {
   distributeX: "M3.5 3v14M16.5 3v14M8 6.5h4v7H8z",
   distributeY: "M3 3.5h14M3 16.5h14M6.5 8h7v4h-7z",
   copy: "M7.5 7.5h9v9h-9zM12.5 7.5V3.5h-9v9h4",
+  moveToNewBuild: "M4 3.5h12v5H4zM10 11v5.5M7.5 14l2.5 2.5 2.5-2.5",
+  joinPreviousBuild: "M4 3.5h12v5H4zM10 16.5V11M7.5 13.5L10 11l2.5 2.5",
   trash: "M4 6h12M8 6V4h4v2M5.5 6l1 10.5h7l1-10.5",
   sparkle: "M10 3l1.6 4.4L16 9l-4.4 1.6L10 15l-1.6-4.4L4 9l4.4-1.6z",
   target: "M3 7V3h4M13 3h4v4M17 13v4h-4M7 17H3v-4M10 8v4M8 10h4",

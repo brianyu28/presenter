@@ -67,6 +67,9 @@ export function getAnimationName(animation: Animation): string {
     if (key === "length") {
       return "Type";
     }
+    if (key === "paragraphs") {
+      return getParagraphsName(value, isInstant);
+    }
   }
   const verbs = [
     ...(keys.some((key) => POSITION.test(key)) ? ["Move"] : []),
@@ -81,6 +84,20 @@ export function getAnimationName(animation: Animation): string {
     .join(", ")
     .replace("Change change", "Change");
   return isInstant ? `${text} at once` : text;
+}
+
+/** Describes showing some of a text's paragraphs, like “Fade in paragraph 2”. */
+function getParagraphsName(value: unknown, isInstant: boolean): string {
+  const verb = isInstant ? "Show" : "Fade in";
+  if (value === null) {
+    return `${verb} all paragraphs`;
+  }
+  if (value === 0) {
+    return isInstant ? "Hide paragraphs" : "Fade out paragraphs";
+  }
+  return typeof value === "number" && Number.isInteger(value)
+    ? `${verb} paragraph ${value}`
+    : `${verb} paragraphs`;
 }
 
 function getWords(key: string): string {

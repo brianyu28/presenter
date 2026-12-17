@@ -1,5 +1,6 @@
 import { Circle } from "../../objects/Circle";
 import { Rectangle } from "../../objects/Rectangle";
+import { Text } from "../../objects/Text";
 import { Animate } from "../../types/Animate";
 import { SlideObject } from "../../types/SlideObject";
 import { updateObjectStateWithAnimation } from "./updateObjectStateWithAnimation";
@@ -29,5 +30,13 @@ describe("updateObjectStateWithAnimation", () => {
     );
     updateObjectStateWithAnimation(objectState, animation, 500);
     expect(objectState.get(circle)).toMatchObject({ x: -10, radius: 0, opacity: 0 });
+  });
+
+  test("animates a paragraph count of null as the number of paragraphs", () => {
+    const text = Text("One\nTwo\nThree\nFour", { paragraphs: 2 });
+    const objectState = new Map<SlideObject, SlideObject>([[text, text]]);
+    const animation = Animate(text, { paragraphs: null }, { duration: 1000, easing: (t) => t });
+    updateObjectStateWithAnimation(objectState, animation, 500);
+    expect(objectState.get(text)).toMatchObject({ paragraphs: 3 });
   });
 });

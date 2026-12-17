@@ -3,6 +3,9 @@ import type { SlideObject } from "presenter";
 import type { Editor } from "../editor";
 import type { PropertySource } from "../edits/planEdit";
 import { createElement } from "../interface/dom";
+import { getPathKey } from "../session/objects";
+import { getStyledText, getTextContent, replaceString, TextRange } from "../text/styledText";
+import { createBulletFields } from "./bulletFields";
 import { createField, groupProperties, makeScrubbable } from "./inspector";
 import { createCodeHint } from "./panelParts";
 import { createPropertyInput } from "./propertyInput";
@@ -14,6 +17,9 @@ const FIRST_KEYS = ["text", "x", "y", "startX", "startY", "endX", "endY", "width
 
 /** Shows an object's properties, to change them. */
 export class ObjectProperties {
+  /** Where the cursor was in the selected object's text field, to put it back */
+  private textCursor: { readonly pathKey: string; readonly range: TextRange } | null = null;
+
   constructor(private readonly editor: Editor) {}
 
   /** Creates sections for an object's properties, with the ones that are rarely changed hidden. */
@@ -29,7 +35,13 @@ export class ObjectProperties {
       createElement(
         "div",
         { className: "fields" },
-        entries.map(([key, value]) => this.createField(object, key, value)),
+        entries.flatMap(([key, value]) => {
+          const field = this.createField(object, key, value);
+          const textarea = field.querySelector("textarea");
+          return key === "text" && textarea !== null
+            ? [field, this.createBulletFields(object, value, textarea)]
+            : [field];
+        }),
       );
     return [
       ...this.createLockInfo(properties.map(([key]) => source.getSource(object, key))),
@@ -53,6 +65,34 @@ export class ObjectProperties {
             ]);
       }),
     ];
+  }
+
+  /**
+   * Creates fields for the bullets of the lines that the cursor is on in an object's text field.
+   * The cursor stays where it was when the panel is drawn again, so the fields stay the same.
+   */
+  private createBulletFields(
+    object: SlideObject,
+    value: unknown,
+    textarea: HTMLTextAreaElement,
+  ): HTMLElement {
+    const { propertyEdits, selection, source } = this.editor;
+    const styledText = getStyledText(value)!;
+    const pathKey = selection.main === null ? "" : getPathKey(selection.main.path);
+    const cursor = this.textCursor;
+    if (cursor?.pathKey === pathKey && cursor.range.end <= textarea.value.length) {
+      textarea.setSelectionRange(cursor.range.start, cursor.range.end);
+    } else {
+      textarea.setSelectionRange(0, 0);
+    }
+    return createBulletFields({
+      textarea,
+      getText: () => replaceString(styledText, textarea.value),
+      fontSize: Number(source.getEditedState(object)["fontSize"]) || 100,
+      isLocked: textarea.disabled,
+      onChange: (text) => void propertyEdits.change({ text: getTextContent(text, value) }),
+      onCursorMove: (range) => (this.textCursor = { pathKey, range }),
+    });
   }
 
   /** Says which library an object's locked properties come from, if any are. */
@@ -96,7 +136,8 @@ export class ObjectProperties {
     const field = createField({
       key,
       input,
-      isAnimated: holder.isAnimation,
+      // Only values that an animation already sets are outlined, rather than every one it could
+      isAnimated: holder.isAnimation && !isNew,
       isLocked,
       hint: !isNew && code !== null && !isPlainCode(code) && createCodeHint(code, info),
     });

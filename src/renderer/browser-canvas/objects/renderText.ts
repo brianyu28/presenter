@@ -4,6 +4,8 @@ import { Position } from "../../../types/Position";
 import { TextUnit } from "../../../types/TextUnit";
 import { assertNever } from "../../../utils/core/assertNever";
 import { getBoundingBox } from "../../../utils/layout/getBoundingBox";
+import { getParagraphOpacity } from "../../../utils/objects/text/getParagraphOpacity";
+import { getUnitsLength } from "../../../utils/objects/text/getTextContentLength";
 import { getTextScriptVariant } from "../../../utils/objects/text/getTextScriptVariant";
 import { getTextStyleFromText } from "../../../utils/objects/text/getTextStyleFromText";
 import { BrowserCanvasObjectRenderer } from "../types/BrowserCanvasObjectRenderer";
@@ -20,9 +22,14 @@ export const renderText: BrowserCanvasObjectRenderer<Text> = ({ ctx, object: tex
   const { lines, size } = getTextBlock(text, ctx);
   const { origin } = getBoundingBox(Position({ x: text.x, y: text.y }), text.anchor, size);
 
-  function drawUnit({ text: unitText, ...unitStyle }: TextUnit, x: number, baselineY: number) {
+  function drawUnit(
+    { text: unitText, ...unitStyle }: TextUnit,
+    x: number,
+    baselineY: number,
+    unitOpacity: number,
+  ) {
     const combinedStyle = { ...style, ...unitStyle };
-    setContextWithTextStyle(ctx, combinedStyle, targetOpacity);
+    setContextWithTextStyle(ctx, combinedStyle, unitOpacity);
     ctx.context.fillText(
       unitText,
       x,
@@ -38,6 +45,13 @@ export const renderText: BrowserCanvasObjectRenderer<Text> = ({ ctx, object: tex
       break;
     }
 
+    // Paragraphs that aren't shown still count towards `length`
+    const lineOpacity = targetOpacity * getParagraphOpacity(text.paragraphs, line.paragraph);
+    if (lineOpacity === 0) {
+      remainingLength -= getUnitsLength(line.units) + line.trailingSpaces;
+      continue;
+    }
+
     const baselineY = origin.y + line.baseline;
     const lineX =
       origin.x +
@@ -45,7 +59,7 @@ export const renderText: BrowserCanvasObjectRenderer<Text> = ({ ctx, object: tex
       getAlignmentOffset(text.alignment, size.width - line.indent - line.width);
 
     if (line.marker !== null) {
-      drawUnit(line.marker, lineX - line.indent + line.markerIndent, baselineY);
+      drawUnit(line.marker, lineX - line.indent + line.markerIndent, baselineY, lineOpacity);
     }
 
     let x = lineX;
@@ -54,7 +68,7 @@ export const renderText: BrowserCanvasObjectRenderer<Text> = ({ ctx, object: tex
         break;
       }
 
-      drawUnit({ ...unit, text: unit.text.slice(0, remainingLength) }, x, baselineY);
+      drawUnit({ ...unit, text: unit.text.slice(0, remainingLength) }, x, baselineY, lineOpacity);
       remainingLength -= unit.text.length;
       x += line.measurements[unitIndex]?.width ?? 0;
     }

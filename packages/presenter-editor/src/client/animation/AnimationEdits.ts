@@ -69,7 +69,11 @@ export class AnimationEdits {
       const changes = await this.planEnd(removed);
       const partCount = slide.animations.flat().length - removed.length;
       const didSucceed = await edits.send(
-        () => api.removeAnimation({ build: { item, isList }, part: part?.item ?? null, changes }),
+        () =>
+          api.removeAnimations({
+            animations: [{ build: { item, isList }, part: part?.item ?? null }],
+            changes,
+          }),
         {
           isCorrect: ({ presentation }) =>
             presentation.slides[slideIndex]!.animations.flat().length === partCount,

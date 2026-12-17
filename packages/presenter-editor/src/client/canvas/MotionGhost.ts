@@ -2,6 +2,7 @@ import type { Editor } from "../editor";
 import { createElement } from "../interface/dom";
 import { getPathKey } from "../session/objects";
 import type { Session } from "../session/PresentationFrame";
+import { VISIBILITY_KEYS } from "../values";
 import type { Bounds } from "./hitTesting";
 
 const SVG_NAMESPACE = "http://www.w3.org/2000/svg";
@@ -53,8 +54,22 @@ export class MotionGhost {
     ) {
       return null;
     }
-    const { object, path } = selection.main;
+    const { object, parents, path } = selection.main;
     const startIndex = build.isChangingStart ? 0 : buildIndex - 1;
+    // Showing or hiding part of an object, like some of its text, doesn't move it
+    const ancestry: unknown[] = [...parents, object];
+    const isMoved = this.editor
+      .slide!.animations.slice(startIndex, buildIndex)
+      .flat()
+      .some(
+        (animation) =>
+          "object" in animation &&
+          ancestry.includes(animation.object) &&
+          Object.keys(animation.props).some((key) => !VISIBILITY_KEYS.includes(key)),
+      );
+    if (!isMoved) {
+      return null;
+    }
     const key = `${buildIndex}:${startIndex}:${getPathKey(path)}`;
     if (this.start?.session !== session || this.start.key !== key) {
       // The slide is drawn as it is before the build, then back again before it's on the screen

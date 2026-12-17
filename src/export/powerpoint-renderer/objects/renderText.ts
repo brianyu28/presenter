@@ -38,7 +38,7 @@ export const renderText: PowerPointObjectRenderer<Text> = ({
   transform,
 }) => {
   const targetOpacity = text.opacity * opacity;
-  if (text.length === 0 || targetOpacity === 0) {
+  if (text.length === 0 || text.paragraphs === 0 || targetOpacity === 0) {
     return;
   }
 
@@ -88,6 +88,8 @@ export const renderText: PowerPointObjectRenderer<Text> = ({
     length: text.length,
     lines,
     opacity: targetOpacity,
+    // Objects from libraries created before `paragraphs` was introduced might omit it
+    paragraphs: text.paragraphs ?? null,
     pixelsPerInch,
     scale: transform.scale,
     style,
@@ -101,9 +103,9 @@ export const renderText: PowerPointObjectRenderer<Text> = ({
 };
 
 /** Returns which edge of the text stays in place if PowerPoint wraps it onto more or fewer lines. */
-function getVerticalAlignment({ anchor, length }: Text): "bottom" | "middle" | "top" {
+function getVerticalAlignment({ anchor, length, paragraphs }: Text): "bottom" | "middle" | "top" {
   // Text that's partially shown has fewer lines, but is in the same place as when it's all shown
-  if (length !== null) {
+  if (length !== null || (paragraphs ?? null) !== null) {
     return "top";
   }
   switch (anchor) {

@@ -2,6 +2,8 @@ import type { Text } from "../../../../objects/Text";
 import { ObjectType } from "../../../../types/ObjectType";
 import { Slide } from "../../../../types/Slide";
 import { SlideObject } from "../../../../types/SlideObject";
+import { getParagraphOpacity } from "../../../../utils/objects/text/getParagraphOpacity";
+import { getUnitsLength } from "../../../../utils/objects/text/getTextContentLength";
 import { getTextLines } from "../../../../utils/objects/text/getTextLines";
 import { getObjectChildren } from "../../../../utils/presentation/getObjectChildren";
 
@@ -80,7 +82,12 @@ function getTextDescription(text: Text): string {
   let remainingLength = text.length;
 
   return getTextLines(text.text)
-    .map(({ marker, units }) => {
+    .flatMap(({ marker, paragraph, units }) => {
+      // Paragraphs that are fading in are described, so that they're read out as soon as they appear
+      if (getParagraphOpacity(text.paragraphs, paragraph) === 0) {
+        remainingLength = remainingLength === null ? null : remainingLength - getUnitsLength(units);
+        return [];
+      }
       // Markers appear along with the first character after them
       const isMarkerVisible = marker !== null && (remainingLength === null || remainingLength > 0);
 
@@ -98,7 +105,7 @@ function getTextDescription(text: Text): string {
           return visibleText;
         })
         .join("");
-      return isMarkerVisible ? `${marker.text} ${lineText}` : lineText;
+      return [isMarkerVisible ? `${marker.text} ${lineText}` : lineText];
     })
     .join("\n");
 }

@@ -371,6 +371,17 @@ h3 {
     0 2px 8px rgb(0 0 0 / 12%);
 }
 
+/* The picture shows the focus, rather than an outline around the whole slide, number and all */
+.slides button:focus-visible {
+  outline: none;
+}
+
+.slides button:focus-visible:not([aria-current]) canvas {
+  box-shadow:
+    0 0 0 2px color-mix(in srgb, var(--accent) 50%, transparent),
+    0 2px 6px rgb(0 0 0 / 10%);
+}
+
 .slides button[aria-current]::before {
   color: var(--accent);
   font-weight: 600;
@@ -644,6 +655,10 @@ main.zoomed + .zoom-controls {
   background: var(--surface);
   box-shadow: 0 1px 2px rgb(0 0 0 / 12%);
   color: var(--text);
+}
+
+.tabs.change-target {
+  margin: 14px 0 6px;
 }
 
 .tabs .unread::after,
@@ -1466,93 +1481,66 @@ details.group:not([open]) > summary {
 }
 
 .field {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
   min-width: 0;
 }
 
 .field.wide {
-  align-items: center;
-  column-gap: 8px;
-  display: grid;
   grid-column: 1 / -1;
-  grid-template-columns: 58px minmax(0, 1fr);
-  row-gap: 2px;
 }
 
-.field.wide > label {
+/* Every field's label, other than a checkbox's, is above it in the same quiet style */
+.field > label {
   color: var(--muted);
+  font-size: 11px;
   overflow: hidden;
   text-overflow: ellipsis;
+  user-select: none;
   white-space: nowrap;
 }
 
-.field.wide:has(> textarea) {
-  grid-template-columns: minmax(0, 1fr);
-}
-
-.field.wide > :is(input:not([type="checkbox"]), select, textarea, .color-field) {
+.field > :is(input:not([type="checkbox"]), select, textarea, .color-field) {
   width: 100%;
 }
 
-.field.wide > input[type="checkbox"] {
-  justify-self: start;
+.field input[type="number"] {
+  font-variant-numeric: tabular-nums;
+}
+
+.field input[type="number"]::-webkit-inner-spin-button {
+  appearance: none;
+}
+
+.field.check {
+  justify-content: flex-end;
+}
+
+.field.check > label {
+  align-items: center;
+  cursor: default;
+  display: flex;
+  gap: 6px;
+  min-height: 24px;
+}
+
+.field.check input {
   margin: 0;
 }
 
-.field.wide > .hint {
-  grid-column: 2;
+/* Fields for the lines that the cursor is on, right below the text */
+.bullet-fields {
+  grid-column: 1 / -1;
 }
 
-.field.wide:has(> textarea) > .hint {
-  grid-column: 1;
+.bullet-fields > .field.check {
+  grid-column: 1 / -1;
 }
 
 .field textarea {
   display: block;
   resize: vertical;
-}
-
-.number-box {
-  align-items: center;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  display: flex;
-  transition:
-    border-color 0.12s,
-    box-shadow 0.12s;
-}
-
-.number-box:hover {
-  border-color: var(--border-strong);
-}
-
-.number-box:focus-within {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 3px var(--accent-soft);
-}
-
-.number-box label {
-  color: var(--muted);
-  flex: none;
-  font-size: 11px;
-  min-width: 24px;
-  padding: 0 2px 0 8px;
-  user-select: none;
-  white-space: nowrap;
-}
-
-.number-box input {
-  background: none;
-  border: 0;
-  box-shadow: none;
-  font-variant-numeric: tabular-nums;
-  min-width: 0;
-  padding: 4px 8px 4px 4px;
-  width: 100%;
-}
-
-.number-box input::-webkit-inner-spin-button {
-  appearance: none;
 }
 
 .scrub {
@@ -1569,7 +1557,7 @@ details.group:not([open]) > summary {
   user-select: none;
 }
 
-.field.animated :is(.number-box, select, input, textarea, .color-button) {
+.field.animated :is(select, input, textarea, .color-button) {
   border-color: color-mix(in srgb, var(--animation) 55%, var(--border));
 }
 
@@ -1579,10 +1567,6 @@ details.group:not([open]) > summary {
 
 .field.locked :disabled {
   opacity: 0.6;
-}
-
-.field > .hint {
-  margin-top: 2px;
 }
 
 details.more {
@@ -1830,19 +1814,21 @@ li button .icon {
 }
 
 dl {
-  align-items: center;
   display: grid;
-  gap: 8px;
-  grid-template-columns: 76px minmax(0, 1fr);
+  gap: 3px;
   margin: 8px 0;
 }
 
 dt {
-  align-self: start;
   color: var(--muted);
+  font-size: 11px;
   overflow: hidden;
-  padding-top: 5px;
   text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+dt:not(:first-child) {
+  margin-top: 5px;
 }
 
 dd {
@@ -2067,27 +2053,36 @@ summary:hover {
 
 /* Placed by the text editor, so that it stays in view */
 .text-toolbar {
-  align-items: center;
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 8px;
   box-shadow: 0 4px 16px rgb(0 0 0 / 18%);
   display: flex;
-  gap: 2px;
+  flex-direction: column;
+  gap: 4px;
   padding: 4px;
   position: absolute;
   white-space: nowrap;
 }
 
-.text-toolbar > button {
+.text-toolbar .toolbar-row {
+  align-items: center;
+  display: flex;
+  gap: 2px;
+}
+
+.text-toolbar button:not(.color-button) {
+  align-items: center;
   background: none;
   border-color: transparent;
+  display: inline-flex;
   height: 28px;
+  justify-content: center;
   padding: 0;
   width: 28px;
 }
 
-.text-toolbar > button[aria-pressed="true"] {
+.text-toolbar button[aria-pressed="true"] {
   background: color-mix(in srgb, var(--accent) 16%, transparent);
 }
 
@@ -2096,12 +2091,26 @@ summary:hover {
   line-height: 0;
 }
 
-.text-toolbar .color-button {
-  width: 108px;
+.text-toolbar .toolbar-label {
+  align-items: center;
+  color: var(--muted);
+  display: flex;
+  font-size: 11px;
+  gap: 6px;
+  padding-left: 4px;
 }
 
-.text-toolbar > input {
-  width: 64px;
+.text-toolbar input[type="number"] {
+  width: 56px;
+}
+
+.text-toolbar .toolbar-color {
+  flex: 1;
+  margin-left: 6px;
+}
+
+.text-toolbar .color-button {
+  width: 100%;
 }
 
 .easing-field {
@@ -3158,15 +3167,15 @@ kbd {
 
 /* The name of an object's variable */
 .name-field {
-  align-items: center;
-  column-gap: 8px;
-  display: grid;
-  grid-template-columns: 58px minmax(0, 1fr);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
   margin: 6px 0 10px;
 }
 
 .name-field span {
   color: var(--muted);
+  font-size: 11px;
 }
 
 .name-field input {
@@ -3268,10 +3277,6 @@ kbd {
 /* Lists, like a chart's data */
 :is(dt, dd).wide {
   grid-column: 1 / -1;
-}
-
-dt.wide {
-  margin-bottom: -4px;
 }
 
 .list-input {

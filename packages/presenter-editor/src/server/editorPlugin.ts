@@ -107,7 +107,7 @@ export function editorPlugin(root: string): Plugin {
     getAnimationMethods: (request) => animationEditor.getAnimationMethods(request),
     addAnimation: (request) => animationEditor.addAnimation(request),
     moveAnimation: (request) => animationEditor.moveAnimation(request),
-    removeAnimation: (request) => animationEditor.removeAnimation(request),
+    removeAnimations: (request) => animationEditor.removeAnimations(request),
     setAnimationOption: (request) => animationEditor.setAnimationOption(request),
 
     getSettings: () => settings.getFiles(),

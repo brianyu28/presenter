@@ -7,6 +7,7 @@ import { SlideObject } from "../../types/SlideObject";
 import { clamp } from "../core/clamp";
 import { interpolate } from "../interpolate/interpolate";
 import { getTextContentLength } from "../objects/text/getTextContentLength";
+import { getTextParagraphCount } from "../objects/text/getTextLines";
 import { getAnimationSchedule } from "./getAnimationSchedule";
 
 /**
@@ -61,18 +62,27 @@ function animateObject(
   { interpolators, props }: Animate<SlideObject>,
   proportion: number,
 ): SlideObject {
-  if (!isText(object) || !("length" in props) || proportion === 0 || proportion === 1) {
+  const isCounted = "length" in props || "paragraphs" in props;
+  if (!isText(object) || !isCounted || proportion === 0 || proportion === 1) {
     return interpolate(object, props, proportion, interpolators);
   }
 
-  // A length of `null` shows all of the text, so animate as if it's the number of characters
-  const { length, text = object.text } = props as Partial<Text>;
-  return interpolate<Text>(
-    { ...object, length: object.length ?? getTextContentLength(object.text) },
-    { ...props, length: length ?? getTextContentLength(text) },
-    proportion,
-    interpolators,
-  );
+  // A length or paragraph count of `null` shows all of the text, so animate as if it's the total
+  const textProps = props as Partial<Text>;
+  const { text = object.text } = textProps;
+  const isLength = "length" in textProps;
+  const isParagraphs = "paragraphs" in textProps;
+  const from: Text = {
+    ...object,
+    ...(isLength && { length: object.length ?? getTextContentLength(object.text) }),
+    ...(isParagraphs && { paragraphs: object.paragraphs ?? getTextParagraphCount(object.text) }),
+  };
+  const to: Partial<Text> = {
+    ...textProps,
+    ...(isLength && { length: textProps.length ?? getTextContentLength(text) }),
+    ...(isParagraphs && { paragraphs: textProps.paragraphs ?? getTextParagraphCount(text) }),
+  };
+  return interpolate<Text>(from, to, proportion, interpolators);
 }
 
 function isText(object: SlideObject): object is Text {
