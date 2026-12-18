@@ -8,15 +8,19 @@ import { getAlphaForColor } from "../../utils/color/getAlphaForColor";
 import { createListeners } from "../../utils/core/createListeners";
 import { getBoundingBox } from "../../utils/layout/getBoundingBox";
 import type { ThreeMesh } from "../objects/ThreeMesh";
+import type { ThreeModelNode } from "../objects/ThreeModelNode";
 import { ThreeObjectType } from "../objects/ThreeObjectType";
 import type { ThreeScene } from "../objects/ThreeScene";
 import { GLTFLoaderLike, ThreeModules } from "../types/ThreeModules";
 import { ThreeSceneRenderer } from "../types/ThreeSceneRenderer";
+import { findNodeObjects } from "../utils/applyModelOverrides";
 import { colorToThreeHex } from "../utils/colorToThreeHex";
 import { createCamera } from "../utils/createCamera";
 import { applyMeshTransform, createObject3D } from "../utils/createObject3D";
 import { loadThreeModules } from "../utils/loadThreeModules";
 import { loadSceneModels } from "../utils/modelCache";
+import { getNodeModel } from "../utils/modelNodes";
+import { warnOnce } from "../utils/warnOnce";
 import {
   getMainView,
   getSceneState,
@@ -190,20 +194,48 @@ function setUpScene(
   originalScene: ThreeScene,
   args: BrowserCanvasObjectRendererArgs<ThreeScene>,
 ): RenderableScene {
-  const { object: sceneObject, getCurrentObject, renderScale } = args;
+  const { object: sceneObject, renderScale } = args;
   const { scene, meshByObject3D } = state;
+  // Meshes are taken out of their parents too, so that changing a model, like recoloring it, doesn't
+  // change what's in it
+  for (const object3d of meshByObject3D.keys()) {
+    object3d.removeFromParent();
+  }
   scene.clear();
   meshByObject3D.clear();
-  for (const originalMesh of originalScene.meshes) {
-    const currentMesh = getCurrentObject(originalMesh) as ThreeMesh | undefined;
-    if (currentMesh === undefined || currentMesh.opacity === 0) {
-      continue;
+
+  const drawnByMesh = new Map<ThreeMesh, DrawnSceneMesh | null>();
+  const visiting = new Set<ThreeMesh>();
+  /** Draws a mesh after what it's in, or returns null if it isn't drawn. */
+  const drawMesh = (originalMesh: ThreeMesh): DrawnSceneMesh | null => {
+    if (drawnByMesh.has(originalMesh)) {
+      return drawnByMesh.get(originalMesh)!;
     }
-    const object3d = createObject3D(modules, currentMesh, originalMesh, args);
-    if (object3d !== null) {
-      applyMeshTransform(object3d, currentMesh);
-      meshByObject3D.set(object3d, originalMesh);
-      scene.add(object3d);
+    if (visiting.has(originalMesh)) {
+      warnOnce(
+        "three-parent-cycle",
+        "A 3D mesh is in itself, through its parents, so it isn't drawn.",
+      );
+      return null;
+    }
+    visiting.add(originalMesh);
+    const drawn = drawMeshInParent(modules, originalMesh, originalScene, args, drawMesh);
+    visiting.delete(originalMesh);
+    drawnByMesh.set(originalMesh, drawn);
+    return drawn;
+  };
+
+  for (const originalMesh of originalScene.meshes) {
+    const drawn = drawMesh(originalMesh);
+    if (drawn !== null) {
+      meshByObject3D.set(drawn.object3d, originalMesh);
+    }
+  }
+  // Meshes are put in their parents once every mesh has been changed, so that changes to a model's
+  // parts and materials don't reach the meshes in it
+  for (const drawn of drawnByMesh.values()) {
+    if (drawn !== null) {
+      (drawn.parent ?? scene).add(drawn.object3d);
     }
   }
 
@@ -221,6 +253,71 @@ function setUpScene(
   };
   state.latest = view;
   return view;
+}
+
+/** A mesh that's drawn in a scene, and what it's drawn in. */
+interface DrawnSceneMesh {
+  readonly object3d: Three.Object3D;
+  /** What it's in, or null if it's in the scene itself */
+  readonly parent: Three.Object3D | null;
+  /** How opaque it is, with what it's in */
+  readonly opacity: number;
+}
+
+/**
+ * Changes a mesh's object to match how it is now, inside what it's in, or returns null if it isn't
+ * drawn: because it's hidden, or what it's in is, or what it's in isn't in the scene.
+ */
+function drawMeshInParent(
+  modules: ThreeModules,
+  originalMesh: ThreeMesh,
+  originalScene: ThreeScene,
+  args: BrowserCanvasObjectRendererArgs<ThreeScene>,
+  drawMesh: (originalMesh: ThreeMesh) => DrawnSceneMesh | null,
+): DrawnSceneMesh | null {
+  const currentMesh = args.getCurrentObject(originalMesh) as ThreeMesh | undefined;
+  if (currentMesh === undefined || currentMesh.opacity === 0) {
+    return null;
+  }
+
+  let parent: DrawnSceneMesh | null = null;
+  let parentObject: Three.Object3D | null = null;
+  const { parent: parentTarget } = currentMesh;
+  if (parentTarget !== null) {
+    const isNode = parentTarget.objectType === ThreeObjectType.MODEL_NODE;
+    const parentMesh = isNode
+      ? getNodeModel(parentTarget as ThreeModelNode)
+      : (parentTarget as ThreeMesh);
+    if (parentMesh === null || !originalScene.meshes.includes(parentMesh)) {
+      warnOnce(
+        `three-parent:${parentMesh?.objectType}`,
+        "A 3D mesh's parent isn't in its scene, so the mesh isn't drawn.",
+      );
+      return null;
+    }
+    parent = drawMesh(parentMesh);
+    if (parent === null) {
+      return null;
+    }
+    parentObject = isNode
+      ? (findNodeObjects(
+          parent.object3d,
+          args.getCurrentObject(parentTarget as ThreeModelNode) ?? (parentTarget as ThreeModelNode),
+        )[0] ?? null)
+      : parent.object3d;
+    if (parentObject === null) {
+      return null;
+    }
+  }
+
+  // What's in a mesh fades with it, like objects in a group
+  const opacity = currentMesh.opacity * (parent?.opacity ?? 1);
+  const object3d = createObject3D(modules, { ...currentMesh, opacity }, originalMesh, args);
+  if (object3d === null) {
+    return null;
+  }
+  applyMeshTransform(object3d, currentMesh);
+  return { object3d, parent: parentObject, opacity };
 }
 
 /**

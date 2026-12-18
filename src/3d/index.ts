@@ -1,4 +1,5 @@
 import { installPresenterThreeApi } from "./utils/installPresenterThreeApi";
+import { installParentSpace } from "./utils/parentSpace";
 
 export { ThreeBox, type ThreeBox as ThreeBoxObject } from "./objects/ThreeBox";
 export { ThreeCameraType } from "./objects/ThreeCameraType";
@@ -55,3 +56,5 @@ export { type ThreeObjectMeasurement, type ThreeScenePick } from "./utils/sceneQ
 
 // Lets tools like the visual editor find this copy of Presenter.js 3D
 installPresenterThreeApi();
+// Keeps meshes where they are when they're given a new parent
+installParentSpace();

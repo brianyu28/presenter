@@ -102,7 +102,7 @@ export function measureThreeObject(
   const view = getMainView(sceneObject);
   const modules = getThreeModules();
   const root = getDrawnObject3D(mesh);
-  if (view === null || modules === null || root?.parent !== view.state.scene) {
+  if (view === null || modules === null || root === null || !isInScene(root, view.state.scene)) {
     return null;
   }
   const target = node === null ? root : findNodeObjects(root, node)[0];
@@ -160,6 +160,16 @@ export function measureThreeObject(
       getAxis(new THREE.Vector3(0, 0, 1)),
     ],
   };
+}
+
+/** Whether an object is in a scene, directly or in another mesh, like a hand that holds it. */
+function isInScene(object: Three.Object3D, scene: Three.Scene): boolean {
+  for (let current = object.parent; current !== null; current = current.parent) {
+    if (current === scene) {
+      return true;
+    }
+  }
+  return false;
 }
 
 /** Whether an object is drawn, which it isn't if it or anything that it's in is hidden. */

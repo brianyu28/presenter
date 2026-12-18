@@ -8,7 +8,8 @@ import { clamp } from "../core/clamp";
 import { interpolate } from "../interpolate/interpolate";
 import { getTextContentLength } from "../objects/text/getTextContentLength";
 import { getTextParagraphCount } from "../objects/text/getTextLines";
-import { getAnimationSchedule } from "./getAnimationSchedule";
+import { getAnimationSchedule, ScheduledAnimation } from "./getAnimationSchedule";
+import { getParentChangeHandler } from "./parentChanges";
 
 /**
  * Mutably updates the object state to reflect the end state of the animation.
@@ -29,16 +30,43 @@ export function updateObjectStateWithAnimation(
     return;
   }
 
+  const schedule = getAnimationSchedule(slideAnimation);
+  const build: Build = { schedule, startState: new Map(objectState), stateByIndex: new Map() };
+  applySchedule(objectState, build, schedule.length, buildTime);
+}
+
+/** A build's changes, and what's needed to find how its objects are at any moment in it. */
+interface Build {
+  /** Its changes, in the order that they begin */
+  readonly schedule: readonly ScheduledAnimation[];
+  /** How its objects are before it starts */
+  readonly startState: ReadonlyMap<SlideObject, SlideObject>;
+  /** How its objects are just before each change, found when a change needs it */
+  readonly stateByIndex: Map<number, ReadonlyMap<SlideObject, SlideObject>>;
+}
+
+/** Applies the first `count` changes of a build to the object state, as they are at a time. */
+function applySchedule(
+  objectState: Map<SlideObject, SlideObject>,
+  build: Build,
+  count: number,
+  buildTime: number | null,
+): void {
   // Changes are applied in the order that they begin, which the schedule is sorted by
-  for (const { animation, changeTime } of getAnimationSchedule(slideAnimation)) {
+  for (let index = 0; index < count; index++) {
+    const { animation, changeTime } = build.schedule[index]!;
     if (buildTime !== null && changeTime > buildTime) {
       // We've reached the current build time, so no more state to update.
       break;
     }
 
-    const currentObject = objectState.get(animation.object);
+    let currentObject = objectState.get(animation.object);
     if (currentObject === undefined) {
       continue;
+    }
+    const parentChange = getParentChange(build, index);
+    if (parentChange !== null) {
+      currentObject = { ...currentObject, ...parentChange };
     }
 
     if (animation.type === AnimationType.UPDATE) {
@@ -53,6 +81,38 @@ export function updateObjectStateWithAnimation(
       animateObject(currentObject, animation, animation.easing(proportion)),
     );
   }
+}
+
+/**
+ * When a change gives an object a new parent, like a 3D mesh that's picked up, returns what moves
+ * it into its new parent's space as it is when the change starts, so that it doesn't jump. The
+ * change then animates it from there.
+ */
+function getParentChange(build: Build, index: number): Partial<SlideObject> | null {
+  const { animation } = build.schedule[index]!;
+  const handler = getParentChangeHandler(animation.object.objectType);
+  if (handler === null || !("parent" in animation.props)) {
+    return null;
+  }
+  const state = getStateBefore(build, index);
+  const object = state.get(animation.object);
+  const { parent } = animation.props as { parent: unknown };
+  if (object === undefined || (object as { parent?: unknown }).parent === parent) {
+    return null;
+  }
+  return handler(object, parent, <T extends SlideObject>(other: T) => state.get(other) as T);
+}
+
+/** Returns how a build's objects are just before one of its changes, when that change starts. */
+function getStateBefore(build: Build, index: number): ReadonlyMap<SlideObject, SlideObject> {
+  let state = build.stateByIndex.get(index);
+  if (state === undefined) {
+    const newState = new Map(build.startState);
+    applySchedule(newState, build, index, build.schedule[index]!.changeTime);
+    build.stateByIndex.set(index, newState);
+    state = newState;
+  }
+  return state;
 }
 
 /** Returns the state of an object partway through an animation. */

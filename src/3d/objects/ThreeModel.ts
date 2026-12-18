@@ -1,5 +1,6 @@
 import { Color } from "../../types/Color";
 import { SlideObject } from "../../types/SlideObject";
+import { rememberModelNodes } from "../utils/modelNodes";
 import { THREE_MESH_DEFAULTS, ThreeMesh } from "./ThreeMesh";
 import { ThreeModelMaterial } from "./ThreeModelMaterial";
 import { ThreeModelMorph } from "./ThreeModelMorph";
@@ -37,7 +38,7 @@ export interface ThreeModel extends ThreeMesh {
 }
 
 export function ThreeModel(props: Partial<ThreeModel> | null = null): ThreeModel {
-  return SlideObject({
+  const model: ThreeModel = SlideObject({
     objectType: ThreeObjectType.MODEL,
     ...THREE_MESH_DEFAULTS,
     src: "",
@@ -51,4 +52,6 @@ export function ThreeModel(props: Partial<ThreeModel> | null = null): ThreeModel
     debugNames: false,
     ...props,
   });
+  rememberModelNodes(model);
+  return model;
 }

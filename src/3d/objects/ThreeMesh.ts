@@ -1,5 +1,6 @@
 import { Color } from "../../types/Color";
 import { SlideObject } from "../../types/SlideObject";
+import type { ThreeModelNode } from "./ThreeModelNode";
 
 export interface ThreeMesh extends SlideObject {
   readonly x: number;
@@ -14,6 +15,14 @@ export interface ThreeMesh extends SlideObject {
   readonly scaleZ: number;
   readonly color: Color;
   readonly wireframe: boolean;
+
+  /**
+   * What the mesh moves with: another mesh in the scene, or a node in a model, like a hand. Its
+   * position, rotation and scale are then measured from its parent, so it moves, turns, shrinks
+   * and fades with it. Changing it keeps the mesh where it is, so that it doesn't jump: animate
+   * its position along with it to move it somewhere on its new parent.
+   */
+  readonly parent: ThreeMesh | ThreeModelNode | null;
 }
 
 export const THREE_MESH_DEFAULTS = {
@@ -29,4 +38,5 @@ export const THREE_MESH_DEFAULTS = {
   scaleZ: 1,
   color: Color.WHITE,
   wireframe: false,
+  parent: null,
 } as const;
