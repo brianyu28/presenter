@@ -51,12 +51,14 @@ export class PointerInput {
         void this.editor.edits.run(() => this.onDoubleClick(event));
       }
     });
-    // Shows that what's under the pointer would be copied
-    for (const type of ["keydown", "keyup"] as const) {
+    // Shows that what's under the pointer would be copied. Option can be let go of in another app,
+    // like after Option-Space opens a launcher, so the pointer checks it again and leaving forgets it.
+    for (const type of ["keydown", "keyup", "pointermove", "pointerdown"] as const) {
       window.addEventListener(type, (event) =>
-        element.classList.toggle("copying", (event as KeyboardEvent).altKey),
+        element.classList.toggle("copying", (event as KeyboardEvent | PointerEvent).altKey),
       );
     }
+    window.addEventListener("blur", () => element.classList.remove("copying"));
   }
 
   /** Whether an element is part of text or an equation that's being changed where it is. */

@@ -60,9 +60,22 @@
   color: var(--muted);
   display: flex;
   gap: 6px;
-  padding: 2px 6px 2px calc(6px + var(--depth) * 12px);
+  padding: 2px 6px 2px calc(2px + var(--depth) * 12px);
   text-align: left;
   width: 100%;
+}
+
+/* Opens or closes the rows under a row, without selecting it */
+.three-part-toggle {
+  align-self: center;
+  color: var(--muted);
+  flex: none;
+  text-align: center;
+  width: 12px;
+}
+
+.three-part[aria-expanded="true"] .three-part-toggle {
+  transform: rotate(90deg);
 }
 
 .three-part[aria-current] {

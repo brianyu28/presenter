@@ -20,6 +20,9 @@ export function createCamera(
 
   camera.position.set(sceneObject.cameraX, sceneObject.cameraY, sceneObject.cameraZ);
   camera.lookAt(sceneObject.targetX, sceneObject.targetY, sceneObject.targetZ);
+  // Drawing updates where the camera is looking from, but a scene can be measured or picked from
+  // without being drawn, like after a thumbnail draws it differently and it's set up again
+  camera.updateMatrixWorld();
   return camera;
 }
 

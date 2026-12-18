@@ -1045,10 +1045,22 @@ main.zoomed + .zoom-controls {
   min-width: 0;
 }
 .playhead-clock {
+  background: none;
+  border: 0;
+  border-radius: 4px;
+  color: inherit;
   flex: none;
+  font: inherit;
   font-variant-numeric: tabular-nums;
   font-weight: 600;
   margin-right: 4px;
+  padding: 0 2px;
+  transition: background 0.3s;
+}
+
+.playhead-clock.copied:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 24%, transparent);
+  transition: none;
 }
 
 .play-build .icon {

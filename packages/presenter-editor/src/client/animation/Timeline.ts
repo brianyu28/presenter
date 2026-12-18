@@ -1,4 +1,4 @@
-import { Child, createElement } from "../interface/dom";
+import { Child, copyText, createElement } from "../interface/dom";
 import { createIcon } from "../interface/icons";
 import { getPartText, getTimeText } from "./animations";
 import type { Waveform } from "./AudioTrack";
@@ -156,8 +156,12 @@ export class Timeline {
     [createIcon("chevronDown")],
   );
   private readonly summary = createElement("span", { className: "summary" });
-  /** Where the playhead is in the video, in a presentation with a soundtrack */
-  private readonly clock = createElement("span", { className: "playhead-clock", hidden: true });
+  /** Where the playhead is in the video, in a presentation with a soundtrack, which copies it */
+  private readonly clock = createElement("button", {
+    className: "playhead-clock",
+    hidden: true,
+    onclick: () => this.copyClock(),
+  });
   private readonly resizer = createElement("div", {
     className: "resizer",
     role: "separator",
@@ -381,8 +385,24 @@ export class Timeline {
     this.clock.hidden = time === null || this.videoTrack.video === null;
     if (time !== null) {
       this.clock.textContent = this.getTimeText(time);
-      this.clock.title = `The playhead’s time in the video, which is ${getTimeText(time)} into this slide`;
+      this.clock.title = `The playhead’s time in the video, which is ${getTimeText(time)} into this slide. Click to copy it in milliseconds.`;
     }
+  }
+
+  /** Copies the playhead's time in the video, in milliseconds, as it's shown to a hundredth. */
+  private copyClock(): void {
+    const { clock, playheadTime } = this;
+    const video = this.videoTrack.video;
+    if (playheadTime === null || video === null) {
+      return;
+    }
+    const milliseconds = Math.max(Math.round((video.slideStart + playheadTime) / 10) * 10, 0);
+    void copyText(String(milliseconds)).then((isCopied) => {
+      if (isCopied) {
+        clock.classList.add("copied");
+        setTimeout(() => clock.classList.remove("copied"), 600);
+      }
+    });
   }
 
   /** Shows whether a video is playing, which the play button pauses. */
