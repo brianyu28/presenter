@@ -24,4 +24,13 @@ export interface ThreeModules {
 
   /** Creates soft light from all around, like in a photo studio, for environment lighting. */
   readonly RoomEnvironment: new () => Three.Scene & { dispose(): void };
+
+  /** Creates a box with rounded edges and corners. */
+  readonly RoundedBoxGeometry: new (
+    width: number,
+    height: number,
+    depth: number,
+    segments: number,
+    radius: number,
+  ) => Three.BufferGeometry;
 }

@@ -23,10 +23,22 @@ export interface ComponentSource extends Component {
 }
 
 /** A component's function that returns animations, along with how to call it. */
-export interface MethodSource extends AnimationMethod {
+export interface MethodSource extends Omit<AnimationMethod, "library"> {
   /** Whether it returns a list of animations, rather than only one */
   readonly isList: boolean;
-  createArguments(addImport: (name: string) => string): string;
+  /** Code for the arguments after any that are given, starting `delay` milliseconds in if it can */
+  createArguments(addImport: (name: string) => string, delay?: number): string;
+}
+
+/** A function exported by a module, which gives an object animations, like `Character.behavior(object)`. */
+export interface BehaviorSource extends MethodSource {
+  /** The module that exports it, as the file that uses it imports it */
+  readonly source: string;
+  readonly exportName: string;
+  /** The function, if it's part of what's exported, like `behavior` in `Character.behavior` */
+  readonly member: string | null;
+  /** The package that it comes from, or null if it's from the presentation */
+  readonly library: string | null;
 }
 
 /** Something that can be configured about a function, without how a call sets it. */

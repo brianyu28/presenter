@@ -331,9 +331,13 @@ export type AnimationPlace =
   | { readonly type: "part"; readonly build: BuildItem; readonly after: ListItem | null };
 
 /** A component's function that returns an animation, or a list of them. */
+/** An object's own animation, or a behavior that a library or the presentation has for it. */
 export interface AnimationMethod {
+  /** Like `grow` for `chart.grow()` */
   readonly name: string;
   readonly description: string;
+  /** Where it comes from, like a library name, or null if it's the object's own */
+  readonly library: string | null;
 }
 
 export interface HistoryState {
@@ -736,7 +740,8 @@ export interface Api {
     changes: Change[];
     /**
      * How long the animation waits to start, in milliseconds, which replaces any delay that it
-     * copies from another animation. Pauses and components' own animations don't have delays.
+     * copies from another animation. Pauses don't have delays, and other functions that return
+     * animations only have them if they take a `delay` option.
      */
     delay?: number;
   }): Result<HistoryState>;

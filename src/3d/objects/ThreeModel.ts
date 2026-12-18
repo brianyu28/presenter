@@ -2,6 +2,7 @@ import { Color } from "../../types/Color";
 import { SlideObject } from "../../types/SlideObject";
 import { THREE_MESH_DEFAULTS, ThreeMesh } from "./ThreeMesh";
 import { ThreeModelMaterial } from "./ThreeModelMaterial";
+import { ThreeModelMorph } from "./ThreeModelMorph";
 import { ThreeModelNode } from "./ThreeModelNode";
 import { ThreeObjectType } from "./ThreeObjectType";
 
@@ -17,6 +18,9 @@ export interface ThreeModel extends ThreeMesh {
 
   /** Animatable controls for named materials inside the imported model. */
   readonly materials: ThreeModelMaterial[];
+
+  /** Animatable weights for named morph targets (Blender's shape keys) in the imported model. */
+  readonly morphs: ThreeModelMorph[];
 
   /** The name of an animation in the model, like one made in Blender, to pose it with. */
   readonly clip: string | null;
@@ -40,6 +44,7 @@ export function ThreeModel(props: Partial<ThreeModel> | null = null): ThreeModel
     materialColor: null,
     nodes: [],
     materials: [],
+    morphs: [],
     clip: null,
     clipTime: 0,
     clipLoop: false,

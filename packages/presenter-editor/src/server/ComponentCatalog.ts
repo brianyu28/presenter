@@ -4,6 +4,7 @@ import type ts from "typescript";
 
 import { OptionType, Placement } from "../shared/protocol";
 import {
+  BehaviorSource,
   ComponentSource,
   getDefaultTexts,
   getOptionType,
@@ -25,7 +26,7 @@ import {
 import { SourceFiles } from "./SourceFiles";
 import { TypeScriptProject } from "./TypeScriptProject";
 
-export type { ComponentSource, MethodSource, Option };
+export type { BehaviorSource, ComponentSource, MethodSource, Option };
 
 /** How a call that creates a slide could have more added to it. */
 export interface SlideCall {
@@ -241,51 +242,167 @@ export class ComponentCatalog {
   /** Returns the functions of a variable that return animations, and that can be called as is. */
   getAnimationMethods(file: string, start: number, end: number): MethodSource[] {
     const project = this.getProject();
-    const { animationType, checker, program } = project;
-    const sourceFile = program.getSourceFile(file);
-    const name = sourceFile && this.findNode(sourceFile, start, end, this.ts.isIdentifier);
-    if (name === undefined) {
+    const type = this.findVariableType(project, file, start, end);
+    if (
+      type === null ||
+      !isOptionsObject(this.ts, project.checker, type) ||
+      this.isCreated(project, type)
+    ) {
       return [];
     }
-    const type = checker.getTypeAtLocation(name);
-    if (!isOptionsObject(this.ts, checker, type) || this.isCreated(project, type)) {
-      return [];
-    }
-    return type.getProperties().flatMap((property): MethodSource[] => {
+    return type.getProperties().flatMap((property) => {
       const signature = this.getTypeOf(project, property).getCallSignatures()[0];
-      const result = signature?.getReturnType();
-      if (signature === undefined || result === undefined) {
-        return [];
-      }
-      const isList = checker.isArrayLikeType(result);
-      const itemType = isList
-        ? checker.getIndexTypeOfType(result, this.ts.IndexKind.Number)
-        : result;
-      if (result.isUnion() || !itemType || !this.isAssignable(project, itemType, animationType)) {
-        return [];
-      }
-      const createArguments = (addImport: (importedName: string) => string) => {
-        const defaults = new DefaultCode(this.ts, project, null, addImport);
-        return signature.parameters
-          .filter((parameter) => !isOptionalParameter(this.ts, parameter))
-          .map((parameter) =>
-            defaults.create(
-              checker.getNonNullableType(this.getTypeOf(project, parameter)),
-              parameter.name,
-            ),
-          );
-      };
-      return createArguments((importedName) => importedName).includes(null)
-        ? []
-        : [
-            {
-              name: property.name,
-              description: this.getDescription(project, property),
-              isList,
-              createArguments: (addImport) => createArguments(addImport).join(", "),
-            },
-          ];
+      const method = signature && this.createMethod(project, property, signature, 0);
+      return method ? [{ ...method, name: property.name }] : [];
     });
+  }
+
+  /**
+   * Returns the behaviors that a file could give an object: functions from the modules it imports,
+   * and from libraries, that take the object first and return animations. They're exported with
+   * capitalized names like components, either on their own like `Behavior(object)`, or as part of a
+   * component for the kind of object they suit, like `ObjectType.behavior(object)`.
+   */
+  getBehaviors(file: string, start: number, end: number): BehaviorSource[] {
+    const project = this.getProject();
+    const { checker, mainFile, packages, program } = project;
+    const objectType = this.findVariableType(project, file, start, end);
+    const sourceFile = program.getSourceFile(file);
+    if (objectType === null || sourceFile === undefined || !this.isCreated(project, objectType)) {
+      return [];
+    }
+
+    const getModules = (statements: readonly ts.Statement[], file: ts.SourceFile) =>
+      statements.flatMap((statement) => {
+        if (!this.ts.isImportDeclaration(statement) || statement.importClause?.isTypeOnly) {
+          return [];
+        }
+        const source = (statement.moduleSpecifier as ts.StringLiteral).text;
+        const symbol = checker.getSymbolAtLocation(statement.moduleSpecifier);
+        // Presenter.js's own animations are offered already
+        const isPresenter = source === PRESENTER.package || source in PRESENTER_ENTRY_COMPONENTS;
+        return symbol === undefined ||
+          isPresenter ||
+          (file !== sourceFile && source.startsWith("."))
+          ? []
+          : [{ source, symbol }];
+      });
+    const modules = [
+      ...getModules(sourceFile.statements, sourceFile),
+      ...getModules(mainFile.statements, mainFile),
+    ].filter(
+      (module, index, all) => all.findIndex(({ symbol }) => symbol === module.symbol) === index,
+    );
+
+    const behaviors = new Map<string, BehaviorSource>();
+    for (const { source, symbol } of modules) {
+      const library = source.startsWith(".") ? null : getPackageName(source);
+      for (const exported of checker.getExportsOfModule(symbol)) {
+        if (!/^[A-Z]/.test(exported.name) || behaviors.has(exported.name)) {
+          continue;
+        }
+        const add = (property: ts.Symbol, member: string | null) => {
+          const name = member === null ? exported.name : `${exported.name}.${member}`;
+          for (const signature of this.getTypeOf(project, property).getCallSignatures()) {
+            const [first] = signature.parameters;
+            const firstType = first && checker.getNonNullableType(this.getTypeOf(project, first));
+            const accepted = firstType && (checker.getBaseConstraintOfType(firstType) ?? firstType);
+            const method =
+              accepted &&
+              this.isAssignable(project, objectType, accepted) &&
+              this.createMethod(project, property, signature, 1);
+            if (method && !behaviors.has(name)) {
+              behaviors.set(name, {
+                ...method,
+                name,
+                source,
+                exportName: exported.name,
+                member,
+                library,
+              });
+            }
+          }
+        };
+        const target = this.getTarget(project, exported);
+        add(target, null);
+        // A component's own behaviors, like `Character.behavior`
+        const type = this.getTypeOf(project, target);
+        if (type.getCallSignatures().length > 0) {
+          for (const property of type.getProperties()) {
+            add(property, property.name);
+          }
+        }
+      }
+    }
+    return [...behaviors.values()];
+  }
+
+  /** Returns the type of a variable, given where its name is. */
+  private findVariableType(
+    project: Project,
+    file: string,
+    start: number,
+    end: number,
+  ): ts.Type | null {
+    const sourceFile = project.program.getSourceFile(file);
+    const name = sourceFile && this.findNode(sourceFile, start, end, this.ts.isIdentifier);
+    return name === undefined ? null : project.checker.getTypeAtLocation(name);
+  }
+
+  /**
+   * Describes how to call a function that returns animations, or returns null if it doesn't or its
+   * arguments can't be made. The first of its parameters that are given here are skipped.
+   */
+  private createMethod(
+    project: Project,
+    symbol: ts.Symbol,
+    signature: ts.Signature,
+    givenCount: number,
+  ): Omit<MethodSource, "name"> | null {
+    const { animationType, checker } = project;
+    const result = signature.getReturnType();
+    const isList = checker.isArrayLikeType(result);
+    const itemType = isList ? checker.getIndexTypeOfType(result, this.ts.IndexKind.Number) : result;
+    if (result.isUnion() || !itemType || !this.isAssignable(project, itemType, animationType)) {
+      return null;
+    }
+    const parameters = signature.parameters.slice(givenCount).map((parameter) => ({
+      name: parameter.name,
+      type: checker.getNonNullableType(this.getTypeOf(project, parameter)),
+      isOptional: isOptionalParameter(this.ts, parameter),
+    }));
+    // Options like `{ delay }` say when it starts
+    const timingIndex = parameters.findIndex(
+      ({ isOptional, type }) =>
+        isOptional &&
+        isOptionsObject(this.ts, checker, type) &&
+        type.getProperty("delay") !== undefined,
+    );
+    const createArguments = (addImport: (name: string) => string, delay?: number) => {
+      const defaults = new DefaultCode(this.ts, project, null, addImport);
+      const codes = parameters.map(({ isOptional, name, type }, index) =>
+        index === timingIndex && delay !== undefined && delay > 0
+          ? `{ delay: ${delay} }`
+          : isOptional
+            ? undefined
+            : defaults.create(type, name),
+      );
+      const lastIndex = codes.findLastIndex((code) => code !== undefined);
+      return codes.includes(null)
+        ? null
+        : codes.slice(0, lastIndex + 1).map((code) => code ?? "undefined");
+    };
+    return createArguments((name) => name) === null
+      ? null
+      : {
+          // A function that's part of a component, like `Character.behavior`, is described where it's written
+          description:
+            this.getDescription(project, symbol) ||
+            this.ts.displayPartsToString(signature.getDocumentationComment(project.checker)),
+          isList,
+          createArguments: (addImport, delay) =>
+            (createArguments(addImport, delay) ?? []).join(", "),
+        };
   }
 
   /**
@@ -495,4 +612,10 @@ export class ComponentCatalog {
     };
     return find(sourceFile);
   }
+}
+
+/** Returns the package that a module is in, like `foo` for `foo/bar`. */
+function getPackageName(source: string): string {
+  const parts = source.split("/");
+  return parts.slice(0, source.startsWith("@") ? 2 : 1).join("/");
 }

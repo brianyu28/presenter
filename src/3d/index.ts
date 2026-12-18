@@ -9,6 +9,10 @@ export {
   type ThreeModelMaterial as ThreeModelMaterialObject,
 } from "./objects/ThreeModelMaterial";
 export {
+  ThreeModelMorph,
+  type ThreeModelMorph as ThreeModelMorphObject,
+} from "./objects/ThreeModelMorph";
+export {
   ThreeModelNode,
   type ThreeModelNode as ThreeModelNodeObject,
 } from "./objects/ThreeModelNode";

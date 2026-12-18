@@ -35,7 +35,34 @@ export function addTheme(packageManager: string, projectDirectory: string, theme
   if (name === undefined) {
     throw new Error(`Could not install ${theme}.`);
   }
-  return path.join(projectDirectory, "node_modules", name);
+  const libraryDirectory = path.join(projectDirectory, "node_modules", name);
+  addPeerDependencies(packageManager, projectDirectory, libraryDirectory);
+  return libraryDirectory;
+}
+
+/**
+ * Installs what a library needs the presentation to have, like `three` for a library of 3D
+ * objects. Package managers don't install these for a library that's linked from a directory.
+ */
+function addPeerDependencies(
+  packageManager: string,
+  projectDirectory: string,
+  libraryDirectory: string,
+): void {
+  const library = JSON.parse(fs.readFileSync(path.join(libraryDirectory, "package.json"), "utf8"));
+  const peers: Record<string, string> = library.peerDependencies ?? {};
+  const meta: Record<string, { optional?: boolean }> = library.peerDependenciesMeta ?? {};
+  const installed = getDependencyNames(projectDirectory);
+  const missing = Object.entries(peers).filter(
+    ([name]) => !installed.includes(name) && meta[name]?.optional !== true,
+  );
+  if (missing.length > 0) {
+    const packages = missing.map(([name, range]) => JSON.stringify(`${name}@${range}`));
+    execSync(`${packageManager} add ${packages.join(" ")}`, {
+      cwd: projectDirectory,
+      stdio: "inherit",
+    });
+  }
 }
 
 /** Returns the directory of a library that's on this computer, or null if it's one to download. */

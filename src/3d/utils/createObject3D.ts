@@ -6,7 +6,7 @@ import { resetCanvas } from "../../renderer/browser-canvas/utils/resetCanvas";
 import { Size } from "../../types/Size";
 import { SlideObject } from "../../types/SlideObject";
 import { getAlphaForColor } from "../../utils/color/getAlphaForColor";
-import { ThreeBox } from "../objects/ThreeBox";
+import { BOX_FRONT_DENSITY, ThreeBox } from "../objects/ThreeBox";
 import { ThreeMesh } from "../objects/ThreeMesh";
 import { ThreeModel } from "../objects/ThreeModel";
 import { ThreeObjectType } from "../objects/ThreeObjectType";
@@ -22,7 +22,11 @@ import { getMaterials } from "./isMesh";
 import { disposeModelCopy, ModelCopy, updateModelCopy } from "./modelCopies";
 
 const getGeometry = createMeshResourceCache<Three.BufferGeometry>();
+const getFrontGeometry = createMeshResourceCache<Three.PlaneGeometry>();
 const getTexture = createMeshResourceCache<Three.CanvasTexture<HTMLCanvasElement>>();
+
+/** How many segments each rounded edge of a box has. */
+const ROUNDED_BOX_SEGMENTS = 4;
 
 /**
  * What's kept for a mesh from one frame to the next and changed to match it, since making it again
@@ -31,6 +35,8 @@ const getTexture = createMeshResourceCache<Three.CanvasTexture<HTMLCanvasElement
 interface DrawnMesh {
   /** The mesh for a box, sphere, or presenter group, whose material is its own */
   shape: Three.Mesh | null;
+  /** The flat mesh in front of a box that its front objects are drawn on */
+  front: Three.Mesh<Three.PlaneGeometry, Three.MeshBasicMaterial> | null;
   /** The copy for a model */
   model: ModelCopy | null;
 }
@@ -46,12 +52,14 @@ export function getDrawnObject3D(mesh: ThreeMesh): Three.Object3D | null {
 function getDrawnMesh(originalMesh: ThreeMesh): DrawnMesh {
   let drawn = drawnByMesh.get(originalMesh);
   if (drawn === undefined) {
-    const newDrawn: DrawnMesh = { shape: null, model: null };
+    const newDrawn: DrawnMesh = { shape: null, front: null, model: null };
     drawnByMesh.set(originalMesh, newDrawn);
     disposeWhenCollected(originalMesh, {
       dispose: () => {
-        if (newDrawn.shape !== null) {
-          disposeShapeMaterials(newDrawn.shape);
+        for (const shape of [newDrawn.shape, newDrawn.front]) {
+          if (shape !== null) {
+            disposeShapeMaterials(shape);
+          }
         }
         if (newDrawn.model !== null) {
           disposeModelCopy(newDrawn.model);
@@ -93,15 +101,15 @@ function disposeShapeMaterials(shape: Three.Mesh): void {
 
 /** Returns the object for a mesh in a scene, changed to match how the mesh is now. */
 export function createObject3D(
-  THREE: typeof Three,
-  cloneModel: ThreeModules["cloneModel"],
+  modules: ThreeModules,
   mesh: ThreeMesh,
   originalMesh: ThreeMesh,
   renderArgs: BrowserCanvasObjectRendererArgs<ThreeScene>,
 ): Three.Object3D | null {
+  const { THREE, cloneModel } = modules;
   switch (mesh.objectType) {
     case ThreeObjectType.BOX:
-      return createBox(THREE, mesh as ThreeBox, originalMesh);
+      return createBox(modules, mesh as ThreeBox, originalMesh, renderArgs);
     case ThreeObjectType.SPHERE:
       return createSphere(THREE, mesh as ThreeSphere, originalMesh);
     case ThreeObjectType.MODEL:
@@ -119,14 +127,121 @@ export function createObject3D(
   }
 }
 
-function createBox(THREE: typeof Three, box: ThreeBox, originalMesh: ThreeMesh): Three.Mesh {
+function createBox(
+  { THREE, RoundedBoxGeometry }: ThreeModules,
+  box: ThreeBox,
+  originalMesh: ThreeMesh,
+  renderArgs: BrowserCanvasObjectRendererArgs<ThreeScene>,
+): Three.Mesh {
   const { width, height, depth } = box;
-  const geometry = getGeometry(
-    originalMesh,
-    [width, height, depth],
-    () => new THREE.BoxGeometry(width, height, depth),
+  // A rounded edge can't be more than half the box's smallest side
+  const radius = Math.max(0, Math.min(box.radius, width / 2, height / 2, depth / 2));
+  const geometry = getGeometry(originalMesh, [width, height, depth, radius], () =>
+    radius > 0
+      ? new RoundedBoxGeometry(width, height, depth, ROUNDED_BOX_SEGMENTS, radius)
+      : new THREE.BoxGeometry(width, height, depth),
   );
-  return updateMesh(THREE, originalMesh, geometry, box);
+  const object = updateMesh(THREE, originalMesh, geometry, box);
+  updateBoxFront(THREE, box, originalMesh, object, renderArgs);
+  return object;
+}
+
+/** Draws a box's front objects on a flat mesh just in front of its front face. */
+function updateBoxFront(
+  THREE: typeof Three,
+  box: ThreeBox,
+  originalMesh: ThreeMesh,
+  object: Three.Mesh,
+  renderArgs: BrowserCanvasObjectRendererArgs<ThreeScene>,
+): void {
+  const drawn = getDrawnMesh(originalMesh);
+  const textureSize = Size({
+    width: box.textureWidth ?? box.width * BOX_FRONT_DENSITY,
+    height: box.textureHeight ?? box.height * BOX_FRONT_DENSITY,
+  });
+  const texture =
+    box.front.length === 0 || box.width <= 0 || box.height <= 0
+      ? null
+      : drawObjectsToTexture(THREE, originalMesh, box.front, textureSize, renderArgs);
+  if (texture === null) {
+    if (drawn.front !== null) {
+      object.remove(drawn.front);
+    }
+    return;
+  }
+
+  const geometry = getFrontGeometry(
+    originalMesh,
+    [box.width, box.height],
+    () => new THREE.PlaneGeometry(box.width, box.height),
+  );
+  if (drawn.front === null) {
+    drawn.front = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ transparent: true }));
+    // What's see-through around the objects isn't drawn, so it doesn't hide what's behind it
+    drawn.front.material.alphaTest = 0.01;
+    // A flat picture of slide objects would cast a solid rectangle, whatever is see-through in it
+    drawn.front.userData.castsNoShadow = true;
+  }
+  const front = drawn.front;
+  front.geometry = geometry;
+  // Just in front of the face, so that the face doesn't show through it
+  front.position.set(0, 0, box.depth / 2 + Math.max(box.depth * 0.005, 0.0005));
+  const { material } = front;
+  material.opacity = box.opacity;
+  if (material.map !== texture) {
+    material.map = texture;
+    material.needsUpdate = true;
+  }
+  // The box's mesh is kept from one frame to the next, so this only adds it the first time
+  if (front.parent !== object) {
+    object.add(front);
+  }
+}
+
+/**
+ * Draws slide objects to a texture for a mesh, in a coordinate system of the given size, which is
+ * also the texture's size in pixels. Returns null if there's nothing to draw it at.
+ */
+function drawObjectsToTexture(
+  THREE: typeof Three,
+  originalMesh: ThreeMesh,
+  objects: readonly SlideObject[],
+  textureSize: Size,
+  renderArgs: BrowserCanvasObjectRendererArgs<ThreeScene>,
+): Three.CanvasTexture<HTMLCanvasElement> | null {
+  if (textureSize.width <= 0 || textureSize.height <= 0) {
+    return null;
+  }
+  const size = Size({
+    width: Math.ceil(textureSize.width),
+    height: Math.ceil(textureSize.height),
+  });
+  const texture = getTexture(originalMesh, [size.width, size.height], () => {
+    const texture = new THREE.CanvasTexture(document.createElement("canvas"));
+    texture.colorSpace = THREE.SRGBColorSpace;
+    return texture;
+  });
+
+  const canvas = texture.image;
+  resetCanvas(canvas, size);
+  const context = canvas.getContext("2d");
+  if (context === null) {
+    return null;
+  }
+
+  const { ctx } = renderArgs;
+  const textureContext = {
+    type: CanvasContextType.Browser,
+    context,
+    layerBudget: ctx.type === CanvasContextType.Browser ? ctx.layerBudget : undefined,
+  } as const;
+
+  for (const object of objects) {
+    renderArgs.renderObject(object, 1, textureContext);
+  }
+
+  texture.needsUpdate = true;
+  return texture;
 }
 
 function createSphere(
@@ -181,32 +296,16 @@ function createPresenterGroup(
     return null;
   }
 
-  const size = Size({ width: Math.ceil(textureWidth), height: Math.ceil(textureHeight) });
-  const texture = getTexture(originalMesh, [size.width, size.height], () => {
-    const texture = new THREE.CanvasTexture(document.createElement("canvas"));
-    texture.colorSpace = THREE.SRGBColorSpace;
-    return texture;
-  });
-
-  const canvas = texture.image;
-  resetCanvas(canvas, size);
-  const context = canvas.getContext("2d");
-  if (context === null) {
+  const texture = drawObjectsToTexture(
+    THREE,
+    originalMesh,
+    group.objects,
+    Size({ width: textureWidth, height: textureHeight }),
+    renderArgs,
+  );
+  if (texture === null) {
     return null;
   }
-
-  const { ctx } = renderArgs;
-  const textureContext = {
-    type: CanvasContextType.Browser,
-    context,
-    layerBudget: ctx.type === CanvasContextType.Browser ? ctx.layerBudget : undefined,
-  } as const;
-
-  for (const object of group.objects) {
-    renderArgs.renderObject(object, 1, textureContext);
-  }
-
-  texture.needsUpdate = true;
 
   const geometry = getGeometry(
     originalMesh,

@@ -74,7 +74,11 @@ export function isPlacedInThree(object: { readonly objectType: string }): boolea
 
 /** Whether an object is in a 3D scene, rather than drawn on the slide by itself. */
 export function isInThreeScene(object: { readonly objectType: string }): boolean {
-  return isPlacedInThree(object) || object.objectType === "ThreeModelMaterial";
+  return (
+    isPlacedInThree(object) ||
+    object.objectType === "ThreeModelMaterial" ||
+    object.objectType === "ThreeModelMorph"
+  );
 }
 
 /** Returns the 3D scenes among objects, including the ones in groups. */

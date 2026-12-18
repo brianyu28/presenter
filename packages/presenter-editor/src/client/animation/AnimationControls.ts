@@ -1,6 +1,6 @@
 import type { SlideObject } from "presenter";
 
-import type { NewAnimation } from "../../shared/protocol";
+import type { ComponentCall, ComponentOption, NewAnimation, SiteId } from "../../shared/protocol";
 import { api } from "../api";
 import type { Editor } from "../editor";
 import { Child, createElement } from "../interface/dom";
@@ -11,7 +11,7 @@ import { findItem } from "../session/lists";
 import { getHolder } from "../session/objects";
 import type { SelectedObject } from "../session/Selection";
 import { getParagraphTexts } from "../text/styledText";
-import { AnimationChoice, createChangeChoice } from "./AnimationEdits";
+import { AnimationChoice, createChangeChoice, CreatorTiming } from "./AnimationEdits";
 import {
   Animation,
   EASING_CHOICES,
@@ -53,8 +53,13 @@ export class AnimationControls {
       void this.editor.animations.movePart(this.getPartIndex(from), this.getPartIndex(to)),
     onMovePartToBuild: (index, buildIndex) =>
       void this.editor.animations.movePartToBuild(this.getPartIndex(index), buildIndex),
-    onChangeTiming: (index, timing) =>
-      void this.editor.animations.changeTiming(this.getPartIndex(index), timing),
+    onChangeTiming: (index, timing) => {
+      const partIndex = this.getPartIndex(index);
+      const creator = this.getCreatorTiming(partIndex);
+      void (creator === null
+        ? this.editor.animations.changeTiming(partIndex, timing)
+        : this.editor.animations.changeCreatorTiming(partIndex, creator, timing));
+    },
     onPlay: () =>
       this.editor.audio.isVideo
         ? this.editor.playback.togglePlaying()
@@ -73,6 +78,10 @@ export class AnimationControls {
       this.updateTimeline();
     },
   });
+
+  /** The calls that create animations and have their own options, for the session they're from */
+  private creatorCalls = new Map<SiteId, ComponentCall | null>();
+  private creatorSession: unknown = null;
 
   constructor(private readonly editor: Editor) {}
 
@@ -104,6 +113,7 @@ export class AnimationControls {
       const { animation, base } = scheduled[0]!;
       const { type } = animation;
       const canTime = count === 1 && this.editor.build.getAnimationCall(animation) !== null;
+      const creator = canTime ? null : this.getCreatorTiming(startIndex);
       const start = Math.min(...scheduled.map((part) => part.start));
       const end = Math.max(...scheduled.map((part) => part.end));
       return {
@@ -112,15 +122,19 @@ export class AnimationControls {
         start,
         end,
         kind: start === end ? "change" : count === 1 && type === "Pause" ? "pause" : "animation",
-        timings: !canTime
-          ? []
-          : type === "Animate"
-            ? ["duration", "delay"]
-            : type === "Pause"
-              ? ["duration"]
-              : type === "Update" && "delay" in animation
-                ? ["delay"]
-                : [],
+        timings: creator
+          ? creator.duration === null
+            ? ["delay"]
+            : ["duration", "delay"]
+          : !canTime
+            ? []
+            : type === "Animate"
+              ? ["duration", "delay"]
+              : type === "Pause"
+                ? ["duration"]
+                : type === "Update" && "delay" in animation
+                  ? ["delay"]
+                  : [],
         canMove: this.editor.build.getEditablePart(startIndex) !== null,
       };
     });
@@ -137,6 +151,44 @@ export class AnimationControls {
       parts,
       activeIndex === -1 ? null : activeIndex,
     );
+  }
+
+  /**
+   * Returns the call that creates part of the current build, along with anything else in its
+   * group, if it's a function with options for when its animations happen, like a library's
+   * `behavior(character, { delay, duration })`. Options are loaded the first time, and the timeline is
+   * updated once they're known.
+   */
+  private getCreatorTiming(partIndex: number): CreatorTiming | null {
+    const { build, session, source } = this.editor;
+    const animation = build.parts[partIndex];
+    if (animation === undefined || build.getAnimationCall(animation) !== null) {
+      return null;
+    }
+    const creator = source
+      .getLocations(animation)
+      .find(({ callee, library }) => library === null && !ARRAY_METHOD.test(callee));
+    if (creator === undefined || creator.callee === "Slide") {
+      return null;
+    }
+    if (this.creatorSession !== session) {
+      this.creatorSession = session;
+      this.creatorCalls = new Map();
+    }
+    const calls = this.creatorCalls;
+    if (!calls.has(creator.id)) {
+      calls.set(creator.id, null);
+      void source.loadComponentCalls([creator]).then(([call]) => {
+        if (call !== undefined && calls === this.creatorCalls) {
+          calls.set(creator.id, call);
+          this.updateTimeline();
+        }
+      });
+      return null;
+    }
+    const call = calls.get(creator.id) ?? null;
+    const delay = call && findTimingOption(call, "delay");
+    return call && delay ? { call, delay, duration: findTimingOption(call, "duration") } : null;
   }
 
   /** What the timeline shows about the slide's place in the video, if it's a video. */
@@ -288,7 +340,7 @@ export class AnimationControls {
     ];
   }
 
-  /** Adds a component's own animations to a menu. */
+  /** Adds a component's own animations to a menu, and behaviors from libraries that suit it. */
   private async addMethodChoices(
     selection: SelectedObject,
     element: HTMLElement,
@@ -301,15 +353,22 @@ export class AnimationControls {
     try {
       const object = this.editor.source.getReference(selection);
       const methods = await api.getAnimationMethods({ slide: call.id, object });
-      if (methods.length > 0) {
-        const choices = methods.map(({ description, name }) => ({
-          name,
-          title: description,
-          startKey: null,
-          create: (): NewAnimation => ({ type: "method", object, name }),
-        }));
-        element.replaceChildren(createList("From this component", choices));
-      }
+      const libraries = [...new Set(methods.map(({ library }) => library))];
+      element.replaceChildren(
+        ...libraries.map((library) =>
+          createList(
+            library === null ? "From this component" : `From ${library}`,
+            methods
+              .filter((method) => method.library === library)
+              .map(({ description, name }) => ({
+                name,
+                title: description,
+                startKey: null,
+                create: (): NewAnimation => ({ type: "method", object, name }),
+              })),
+          ),
+        ),
+      );
     } catch (error) {
       // Everything else in the menu still works
       console.warn(error);
@@ -467,4 +526,18 @@ export class AnimationControls {
     }
     return createElement("dl", {}, rows);
   }
+}
+
+/**
+ * Returns an option that says when a function's animations happen, if it's a number that the
+ * timeline can set: one that isn't set yet, or is set to a number. Code like `delay: start + 200`
+ * is left for the code.
+ */
+function findTimingOption(call: ComponentCall, key: "delay" | "duration"): ComponentOption | null {
+  const option = call.options.find(
+    ({ name, path, type }) => name === key && path.length === 2 && type.kind === "number",
+  );
+  const text = option?.text ?? null;
+  const isNumber = text === null || /^\d+(\.\d+)?$/.test(text.trim());
+  return option !== undefined && isNumber ? option : null;
 }

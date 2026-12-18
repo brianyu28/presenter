@@ -3,6 +3,8 @@ import type { SlideObject } from "presenter";
 import type {
   AnimationPlace,
   Change,
+  ComponentCall,
+  ComponentOption,
   HistoryState,
   ListItem,
   NewAnimation,
@@ -19,6 +21,17 @@ import { Animation, getBaseAfter, getParts } from "./animations";
 import type { FoundBuild } from "./CurrentBuild";
 import type { Timing } from "./Timeline";
 import { getBuildStart } from "./video";
+
+/**
+ * The call in the presentation's code that creates some animations, like a library's `behavior(character)`,
+ * and its options that say when they start and how long they last. A function that takes those
+ * is expected to start its animations `delay` after the build does, and finish `duration` later.
+ */
+export interface CreatorTiming {
+  readonly call: ComponentCall;
+  readonly delay: ComponentOption;
+  readonly duration: ComponentOption | null;
+}
 
 /** A kind of animation to choose from. */
 export interface AnimationChoice {
@@ -159,6 +172,35 @@ export class AnimationEdits {
     );
   }
 
+  /** Changes when the animations that a function creates happen, through its options. */
+  changeCreatorTiming(
+    partIndex: number,
+    { call, delay, duration }: CreatorTiming,
+    { key, value }: Timing,
+  ): Promise<void> {
+    const option = key === "delay" ? delay : duration;
+    if (option === null) {
+      return Promise.resolve();
+    }
+    return this.editor.edits.run(async () => {
+      const { build, edits, messages, playback, session } = this.editor;
+      build.selectPart(partIndex);
+      const copyCount = session!.runtime.callCounts.get(call.site) ?? 1;
+      const didSucceed = await edits.send(
+        () => api.setOption({ site: call.site, path: option.path, value }),
+        // Only the function knows what its options do, so this can only check that it still works
+        { isCorrect: () => true, partIndex },
+      );
+      if (!didSucceed) {
+        return;
+      }
+      if (copyCount > 1) {
+        messages.showNote(`Changed all ${copyCount} animations that use this code.`);
+      }
+      playback.playBuild();
+    });
+  }
+
   /** Changes an option of part of the current build, given code for its value. */
   setOption(
     partIndex: number,
@@ -247,6 +289,10 @@ export class AnimationEdits {
         },
         position: { slideIndex, buildIndex },
         partIndex,
+        // A function can return no animations, like a move to where something already is
+        ...(animation.type === "method" && {
+          failure: `${animation.name} didn’t add any animations as it is, so it was undone. Add it in the code with its options set instead.`,
+        }),
       },
     );
     if (!didSucceed) {
@@ -271,8 +317,8 @@ export class AnimationEdits {
 
   /**
    * In a video, a new part of a build starts at the playhead, so returns how long it waits after the
-   * parts before it to start there. Returns null for it to start as usual, which pauses and
-   * components' own animations always do, since they don't have delays.
+   * parts before it to start there. Returns null for it to start as usual, which pauses always do.
+   * Other functions that return animations only use it if they take a `delay` option.
    */
   private getDelayAtPlayhead(
     animation: NewAnimation,
@@ -287,8 +333,7 @@ export class AnimationEdits {
       isNewBuild ||
       cursor === null ||
       slide === null ||
-      animation.type === "Pause" ||
-      animation.type === "method"
+      animation.type === "Pause"
     ) {
       return null;
     }

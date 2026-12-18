@@ -18,7 +18,7 @@ import { insertAfterItem, insertBeforeItem, insertIntoList, removeFromList } fro
 import { getUnusedName, getVariableName } from "./names";
 import { ANIMATION_OPTIONS_INDEXES, isPresenterCall, PRESENTER } from "./presenterApi";
 import { findScope, getAncestors } from "./scopes";
-import { ComponentCatalog, MethodSource } from "./ComponentCatalog";
+import { ComponentCatalog, BehaviorSource, MethodSource } from "./ComponentCatalog";
 import { Declaration, findDeclaration, getRootIdentifier } from "./declarations";
 import { EditorError } from "./EditorError";
 import { removeUnused } from "./removeUnused";
@@ -55,10 +55,19 @@ export class AnimationEditor {
   getAnimationMethods({ object, slide }: Request<"getAnimationMethods">): AnimationMethod[] {
     const { call, module } = this.slideCode.getCall(slide);
     const found = this.findObject(module, call, object);
-    return this.getMethods(module, found?.declaration ?? null).map(({ description, name }) => ({
-      name,
-      description,
-    }));
+    const declaration = found?.declaration ?? null;
+    return [
+      ...this.getMethods(module, declaration).map(({ description, name }) => ({
+        name,
+        description,
+        library: null,
+      })),
+      ...this.getBehaviors(module, declaration).map(({ description, library, name }) => ({
+        name,
+        description,
+        library: library ?? "this presentation",
+      })),
+    ];
   }
 
   addAnimation({
@@ -224,18 +233,28 @@ export class AnimationEditor {
     }
     const object = this.findObject(module, call, animation.object);
     if (animation.type === "method") {
-      const method = this.getMethods(module, object?.declaration ?? null).find(
+      const declaration = object?.declaration ?? null;
+      const { name: variable } = declaration?.declarator.id as { name: string };
+      const addImport = (name: string) => draft.imports.add(PRESENTER.package, name);
+      const method = this.getMethods(module, declaration).find(
         ({ name }) => name === animation.name,
       );
-      if (method === undefined) {
+      const behavior = this.getBehaviors(module, declaration).find(
+        ({ name }) => name === animation.name,
+      );
+      let text: string;
+      if (method !== undefined) {
+        this.removeStartOption(draft, declaration!, method.name);
+        text = `${variable}.${method.name}(${method.createArguments(addImport)})`;
+      } else if (behavior !== undefined) {
+        const { exportName, member, source } = behavior;
+        const local = draft.imports.add(source, exportName);
+        const rest = behavior.createArguments(addImport, delay);
+        text = `${member === null ? local : `${local}.${member}`}(${variable}${rest && `, ${rest}`})`;
+      } else {
         throw new EditorError("This animation isn't available any more.");
       }
-      const { name: variable } = object!.declaration!.declarator.id as { name: string };
-      this.removeStartOption(draft, object!.declaration!, method.name);
-      const text = `${variable}.${method.name}(${method.createArguments((name) =>
-        draft.imports.add(PRESENTER.package, name),
-      )})`;
-      return [method.isList && place.type === "part" ? `...${text}` : text];
+      return [(method ?? behavior)!.isList && place.type === "part" ? `...${text}` : text];
     }
 
     const objectText = object?.text ?? this.extractObject(draft, call, animation.object);
@@ -343,6 +362,14 @@ export class AnimationEditor {
   private getMethods(module: SourceModule, declaration: Declaration | null): MethodSource[] {
     const id = declaration?.declarator.id as Located | undefined;
     return id === undefined ? [] : this.catalog.getAnimationMethods(module.file, id.start, id.end);
+  }
+
+  /** Returns the behaviors that the code in a module could give an object that's in a variable. */
+  private getBehaviors(module: SourceModule, declaration: Declaration | null): BehaviorSource[] {
+    const id = declaration?.declarator.id as Located | undefined;
+    return id?.type !== "Identifier"
+      ? []
+      : this.catalog.getBehaviors(module.file, id.start, id.end);
   }
 
   /**

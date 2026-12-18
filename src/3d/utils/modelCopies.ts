@@ -19,6 +19,8 @@ export interface ModelCopy {
     readonly quaternion: Three.Quaternion;
     readonly scale: Three.Vector3;
   }[];
+  /** Each mesh's morph target weights as loaded, for the meshes that have any */
+  readonly morphs: readonly { readonly mesh: Three.Mesh; readonly weights: readonly number[] }[];
   readonly materials: readonly {
     readonly mesh: Three.Mesh;
     readonly material: Three.Material | Three.Material[];
@@ -73,6 +75,7 @@ export function disposeModelCopy(copy: ModelCopy): void {
 function createModelCopy(root: Three.Object3D, source: Three.Object3D): ModelCopy {
   const transforms: ModelCopy["transforms"][number][] = [];
   const materials: ModelCopy["materials"][number][] = [];
+  const morphs: ModelCopy["morphs"][number][] = [];
   root.traverse((object) => {
     transforms.push({
       object,
@@ -82,13 +85,16 @@ function createModelCopy(root: Three.Object3D, source: Three.Object3D): ModelCop
     });
     if (isMesh(object)) {
       materials.push({ mesh: object, material: object.material });
+      if (object.morphTargetInfluences !== undefined) {
+        morphs.push({ mesh: object, weights: [...object.morphTargetInfluences] });
+      }
     }
   });
-  return { source, root, transforms, materials, mixer: null, action: null };
+  return { source, root, transforms, materials, morphs, mixer: null, action: null };
 }
 
 /** Puts a copy of a model back as it was loaded, before it's changed for a frame. */
-function resetModelCopy({ materials, transforms }: ModelCopy): void {
+function resetModelCopy({ materials, morphs, transforms }: ModelCopy): void {
   for (const { object, position, quaternion, scale } of transforms) {
     object.position.copy(position);
     object.quaternion.copy(quaternion);
@@ -96,6 +102,9 @@ function resetModelCopy({ materials, transforms }: ModelCopy): void {
   }
   for (const { material, mesh } of materials) {
     mesh.material = material;
+  }
+  for (const { mesh, weights } of morphs) {
+    mesh.morphTargetInfluences?.splice(0, weights.length, ...weights);
   }
 }
 

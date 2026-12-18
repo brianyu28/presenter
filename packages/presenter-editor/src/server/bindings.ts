@@ -65,8 +65,37 @@ export function findFunction(
   if (binding.type === "function") {
     return binding.fn;
   }
-  return binding.type === "constant" && binding.accesses.length === 0 && isFunction(binding.node)
-    ? binding.node
+  if (binding.type !== "constant" || binding.accesses.length > 0) {
+    return null;
+  }
+  if (isFunction(binding.node)) {
+    return binding.node;
+  }
+  // A function with others attached to it, like `Object.assign(createObject, { foo, bar })`, is
+  // still that function when it's called
+  const assigned = getAssignedFunction(binding.node);
+  return assigned === null
+    ? null
+    : isFunction(assigned)
+      ? assigned
+      : findFunction(modules, binding.module, assigned);
+}
+
+/** Returns the function in `Object.assign(fn, …)`, which is what calling the result calls. */
+function getAssignedFunction(node: Located): Located | null {
+  const value = withoutTypes(node);
+  if (value.type !== "CallExpression" || value.callee.type !== "MemberExpression") {
+    return null;
+  }
+  const { object, property } = value.callee;
+  const [target] = value.arguments;
+  return object.type === "Identifier" &&
+    object.name === "Object" &&
+    getName(property) === "assign" &&
+    target !== undefined &&
+    target.type !== "SpreadElement" &&
+    target.type !== "ArgumentPlaceholder"
+    ? (withoutTypes(target as Located) as Located)
     : null;
 }
 

@@ -8,6 +8,8 @@ import { RELOAD_TIMEOUT, Session } from "./PresentationFrame";
 interface ExpectedResult {
   /** Whether the presentation is how the edit was meant to make it */
   readonly isCorrect: (session: Session) => boolean;
+  /** Why the edit could have gone wrong, to say if it's undone because of that */
+  readonly failure?: string;
   /** What to show once the edit is finished, if it's not what was there before */
   readonly position?: { readonly slideIndex: number; readonly buildIndex: number };
   readonly selection?: readonly ObjectPath[];
@@ -252,7 +254,10 @@ export class EditQueue {
     if (pendingEdit !== null && isCorrect(pendingEdit, session)) {
       pendingEdit.finish(true);
     } else if (pendingEdit !== null) {
-      this.undoEdit("That edit didn’t have the right effect on the slide, so it was undone.");
+      this.undoEdit(
+        pendingEdit.failure ??
+          "That edit didn’t have the right effect on the slide, so it was undone.",
+      );
     }
   }
 

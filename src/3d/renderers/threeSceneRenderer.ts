@@ -185,7 +185,7 @@ function drawThreeScene(
 
 /** Puts a scene's objects in it, changed to match how they are in this draw. */
 function setUpScene(
-  { THREE, cloneModel }: ThreeModules,
+  modules: ThreeModules,
   state: SceneState,
   originalScene: ThreeScene,
   args: BrowserCanvasObjectRendererArgs<ThreeScene>,
@@ -199,7 +199,7 @@ function setUpScene(
     if (currentMesh === undefined || currentMesh.opacity === 0) {
       continue;
     }
-    const object3d = createObject3D(THREE, cloneModel, currentMesh, originalMesh, args);
+    const object3d = createObject3D(modules, currentMesh, originalMesh, args);
     if (object3d !== null) {
       applyMeshTransform(object3d, currentMesh);
       meshByObject3D.set(object3d, originalMesh);
@@ -215,7 +215,7 @@ function setUpScene(
   const view: RenderableScene = {
     state,
     sceneObject,
-    camera: createCamera(THREE, sceneObject),
+    camera: createCamera(modules.THREE, sceneObject),
     pixelWidth: Math.max(1, Math.round(sceneObject.width * pixelScale)),
     pixelHeight: Math.max(1, Math.round(sceneObject.height * pixelScale)),
   };

@@ -5,6 +5,7 @@ import { SlideObject } from "../../types/SlideObject";
 import { getAlphaForColor } from "../../utils/color/getAlphaForColor";
 import { ThreeModel } from "../objects/ThreeModel";
 import { ThreeModelMaterial } from "../objects/ThreeModelMaterial";
+import { ThreeModelMorph } from "../objects/ThreeModelMorph";
 import { ThreeModelNode } from "../objects/ThreeModelNode";
 import { ThreeModelTarget } from "../objects/ThreeModelTarget";
 import { colorToThreeHex } from "./colorToThreeHex";
@@ -49,6 +50,7 @@ export function applyModelOverrides(
   applyModelMaterialOverrides(object, model);
   applyModelMaterialTargetOverrides(object, model, originalModel, getCurrentObject);
   applyModelNodeOverrides(object, model, originalModel, getCurrentObject);
+  applyModelMorphs(object, model, originalModel, getCurrentObject);
 
   // A material's shader depends on whether it's see-through, so it's made again when that changes
   object.traverse((child) => {
@@ -136,6 +138,32 @@ function applyModelNodeOverrides(
       if (hasMaterialOverrides(node)) {
         applyNodeMaterialOverrides(match.object, node);
       }
+    }
+  }
+}
+
+/** Sets the weights of a model's morph targets, in every mesh that has one with that name. */
+function applyModelMorphs(
+  object: Three.Object3D,
+  model: ThreeModel,
+  originalModel: ThreeModel,
+  getCurrentObject: <TObject extends SlideObject>(object: TObject) => TObject | undefined,
+): void {
+  for (const originalMorph of originalModel.morphs) {
+    const morph: ThreeModelMorph = getCurrentObject(originalMorph) ?? originalMorph;
+    let matchCount = 0;
+    object.traverse((child) => {
+      const index = isMesh(child) ? child.morphTargetDictionary?.[morph.name ?? ""] : undefined;
+      if (index !== undefined && isMesh(child) && child.morphTargetInfluences !== undefined) {
+        child.morphTargetInfluences[index] = morph.weight;
+        matchCount++;
+      }
+    });
+    if (matchCount === 0) {
+      warnOnce(
+        `${model.src}:morph:${morph.name}`,
+        `ThreeModel ${model.src} did not find morph target ${JSON.stringify(morph.name)}.`,
+      );
     }
   }
 }
