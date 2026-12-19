@@ -37,6 +37,19 @@ export async function renderPage({
     }
   };
 
+  // Passes along warnings and errors in the browser, which would otherwise never be seen
+  for (const [level, label] of [
+    ["error", "Error"],
+    ["warn", "Warning"],
+  ] as const) {
+    const log = console[level];
+    console[level] = (...args: unknown[]) => {
+      log(...args);
+      const body = `${label} in the browser: ${args.map(formatLogPart).join(" ")}`;
+      void fetch(`${pagePath}/log`, { method: "POST", body }).catch(() => {});
+    };
+  }
+
   try {
     await send("loaded");
     const presentation = await loadPresentation();
@@ -64,6 +77,20 @@ export async function renderPage({
   } catch (error) {
     await send("failed", error instanceof Error ? error.message : String(error));
   }
+}
+
+function formatLogPart(part: unknown): string {
+  if (part instanceof Error) {
+    return part.message;
+  }
+  if (typeof part === "object" && part !== null) {
+    try {
+      return JSON.stringify(part);
+    } catch {
+      return String(part);
+    }
+  }
+  return String(part);
 }
 
 /** Renders an image of each 3D scene, in each build that's included in exports. */

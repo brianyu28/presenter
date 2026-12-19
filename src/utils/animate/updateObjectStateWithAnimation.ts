@@ -31,7 +31,16 @@ export function updateObjectStateWithAnimation(
   }
 
   const schedule = getAnimationSchedule(slideAnimation);
-  const build: Build = { schedule, startState: new Map(objectState), stateByIndex: new Map() };
+  // The state before the build is only needed when an object changes parent, so it's only copied then
+  const hasParentChange = schedule.some(
+    ({ animation }) =>
+      "parent" in animation.props && getParentChangeHandler(animation.object.objectType) !== null,
+  );
+  const build: Build = {
+    schedule,
+    startState: hasParentChange ? new Map(objectState) : objectState,
+    stateByIndex: new Map(),
+  };
   applySchedule(objectState, build, schedule.length, buildTime);
 }
 

@@ -83,6 +83,11 @@ function createModelCopy(root: Three.Object3D, source: Three.Object3D): ModelCop
       quaternion: object.quaternion.clone(),
       scale: object.scale.clone(),
     });
+    // A rigged mesh's bounds are where it was made, not where its bones move it, so it would be
+    // skipped as off screen when it isn't
+    if ((object as Three.SkinnedMesh).isSkinnedMesh) {
+      object.frustumCulled = false;
+    }
     if (isMesh(object)) {
       materials.push({ mesh: object, material: object.material });
       if (object.morphTargetInfluences !== undefined) {
@@ -133,8 +138,10 @@ function poseModelWithClip(THREE: typeof Three, copy: ModelCopy, model: ThreeMod
   const { action, mixer } = copy;
   action.setLoop(model.clipLoop ? THREE.LoopRepeat : THREE.LoopOnce, Infinity);
   action.clampWhenFinished = !model.clipLoop;
-  // Starting it again each frame means that it's posed the same way whichever frame came before
-  action.reset().play();
+  // Starting it again each frame means that it's posed the same way whichever frame came before.
+  // Stopping it, rather than only resetting it, also makes the mixer forget the pose it last set,
+  // which it otherwise doesn't set again, though the copy was put back as it was loaded.
+  action.stop().play();
   // Just before the end, a clip that doesn't loop is still at its last pose, rather than its first
   const time = Math.max(0, model.clipTime / 1000);
   mixer.setTime(model.clipLoop ? time : Math.min(time, Math.max(0, clip.duration - 1e-6)));

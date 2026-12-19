@@ -175,6 +175,8 @@ export function createToggleElement(
   target.style.display = checked ? visibleDisplay : "none";
   checkbox.addEventListener("change", () => {
     target.style.display = checkbox.checked ? visibleDisplay : "none";
+    // Otherwise the checkbox keeps focus, and keys are taken as typing in it rather than shortcuts
+    checkbox.blur();
   });
 
   toggle.appendChild(checkbox);

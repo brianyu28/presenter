@@ -3,6 +3,9 @@
   "version": "0.14.1",
   "description": "Create a Presenter.js presentation",
   "main": "dist/index.js",
+  "engines": {
+    "node": ">=20.12"
+  },
   "scripts": {
     "build": "tsc && vite build",
     "create": "node dist/index.js"

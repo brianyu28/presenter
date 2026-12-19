@@ -127,6 +127,9 @@ function applyModelNodeOverrides(
   originalModel: ThreeModel,
   getCurrentObject: <TObject extends SlideObject>(object: TObject) => TObject | undefined,
 ): void {
+  if (originalModel.nodes.length === 0) {
+    return;
+  }
   const objectPaths = collectObjectPaths(object);
   for (const originalNode of originalModel.nodes) {
     const node = getCurrentObject(originalNode) ?? originalNode;

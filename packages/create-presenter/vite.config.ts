@@ -9,7 +9,7 @@ export default defineConfig({
       fileName: () => "index.js",
     },
     outDir: "dist",
-    target: "node18",
+    target: "node20",
     rollupOptions: {
       external: builtinModules,
       output: {

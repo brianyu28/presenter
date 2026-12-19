@@ -18,6 +18,8 @@ let failure: Error | null = null;
 
 const layoutByKey = new Map<string, EquationLayout>();
 const loadingByKey = new Map<string, Promise<EquationLayout>>();
+/** Equations that couldn't be typeset, like when a font file they need didn't load */
+const failureByKey = new Map<string, Error>();
 /** Equations that were drawn before they were ready, so they should be drawn again once they are */
 const awaitedKeys = new Set<string>();
 const { notify, subscribe } = createListeners();
@@ -32,6 +34,10 @@ export const MATHJAX_TYPESETTER: EquationTypesetter = {
     }
     if (failure !== null) {
       return { status: "failed", error: failure };
+    }
+    const keyFailure = failureByKey.get(key);
+    if (keyFailure !== undefined) {
+      return { status: "failed", error: keyFailure };
     }
 
     if (converter !== null && !loadingByKey.has(key)) {
@@ -66,7 +72,13 @@ export const MATHJAX_TYPESETTER: EquationTypesetter = {
     if (loading === undefined) {
       loading = getConverter()
         .then((loaded) => loaded.convertAfterLoading(latex, display))
-        .then((loadedLayout) => store(key, loadedLayout))
+        .then(
+          (loadedLayout) => store(key, loadedLayout),
+          (error: Error) => {
+            failureByKey.set(key, error);
+            throw error;
+          },
+        )
         .finally(() => loadingByKey.delete(key));
       loadingByKey.set(key, loading);
     }
@@ -82,6 +94,7 @@ function getKey(latex: string, display: boolean): string {
 
 function store(key: string, layout: EquationLayout): EquationLayout {
   layoutByKey.set(key, layout);
+  failureByKey.delete(key);
   return layout;
 }
 

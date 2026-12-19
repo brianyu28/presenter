@@ -78,14 +78,18 @@ export const THREE_SCENE_RENDERER: ThreeSceneRenderer = {
     }
 
     // Scenes that are drawn before they're loaded, like ones added while editing, are drawn again
-    const scene = getOriginalScene(args);
-    if (!loadByScene.has(scene)) {
-      THREE_SCENE_RENDERER.load(scene).then(notify, notify);
-    }
+    void THREE_SCENE_RENDERER.load(getOriginalScene(args));
 
     const modules = getThreeModules();
     if (modules === null) {
       return { status: "loading" };
+    }
+    try {
+      getSharedRenderer(modules.THREE);
+    } catch (error) {
+      // Without WebGL, scenes are drawn with their fallback images
+      failure = error instanceof Error ? error : new Error(String(error));
+      return { status: "failed", error: failure };
     }
     drawThreeScene(modules, args);
     return { status: "ready" };
@@ -101,6 +105,8 @@ export const THREE_SCENE_RENDERER: ThreeSceneRenderer = {
     if (loading === undefined) {
       loading = loadThree().then(({ loader }) => loadSceneModels(loader, scene));
       loadByScene.set(scene, loading);
+      // Scenes are drawn again once they're loaded, even if a slide stopped waiting for them
+      loading.then(notify, notify);
     }
     return loading;
   },

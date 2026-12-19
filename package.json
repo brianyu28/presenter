@@ -47,7 +47,7 @@
   ],
   "scripts": {
     "build": "tsc --noEmit && vite build",
-    "bump-version": "sh scripts/bump-version.sh",
+    "bump-version": "bash scripts/bump-version.sh",
     "watch": "vite build --watch",
     "prettier": "prettier . --write --ignore-unknown",
     "prepare": "husky",

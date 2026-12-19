@@ -41,13 +41,20 @@ export async function runStoppably<T>(run: () => Promise<T>): Promise<T> {
       listener();
     }
   };
+  // Closing the terminal, or a request to stop from another program, quits straight away
+  const onHangUp = () => quit(129);
+  const onTerminate = () => quit(143);
   process.on("SIGINT", onSignal);
+  process.on("SIGHUP", onHangUp);
+  process.on("SIGTERM", onTerminate);
   // Node.js can also quit after an error that isn't caught, like when output can't be written
   process.on("exit", cleanUp);
   try {
     return await run();
   } finally {
     process.off("SIGINT", onSignal);
+    process.off("SIGHUP", onHangUp);
+    process.off("SIGTERM", onTerminate);
     process.off("exit", cleanUp);
   }
 }
@@ -108,10 +115,10 @@ export function removeOnQuit(path: string): () => void {
   return () => temporaryPaths.delete(path);
 }
 
-/** Quits straight away, which cleans up as Node.js exits. */
-function quit(): never {
+/** Quits straight away, which cleans up as Node.js exits, with the code for the signal that quit. */
+function quit(exitCode: number = 130): never {
   process.stderr.write("\n");
-  process.exit(130);
+  process.exit(exitCode);
 }
 
 /** Closes helpers, along with any programs they started, and removes temporary files. */

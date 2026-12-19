@@ -106,12 +106,27 @@ function drawText(
         break;
       }
 
-      drawUnit({ ...unit, text: unit.text.slice(0, remainingLength) }, x, baselineY, lineOpacity);
+      drawUnit({ ...unit, text: sliceText(unit.text, remainingLength) }, x, baselineY, lineOpacity);
       remainingLength -= unit.text.length;
       x += line.measurements[unitIndex]?.width ?? 0;
     }
     remainingLength -= line.trailingSpaces;
   }
+}
+
+/**
+ * Returns the start of some text, up to a length in UTF-16 code units, as `length` counts, without
+ * cutting a character like an emoji in half.
+ */
+function sliceText(text: string, length: number): string {
+  let sliced = "";
+  for (const character of text) {
+    if (sliced.length + character.length > length) {
+      break;
+    }
+    sliced += character;
+  }
+  return sliced;
 }
 
 /** Returns how far to move a line to the right, given the space left over beside it. */

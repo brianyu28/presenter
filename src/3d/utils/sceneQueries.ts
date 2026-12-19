@@ -62,6 +62,8 @@ export function pickThreeScene(scene: ThreeScene, x: number, y: number): ThreeSc
     camera,
   );
   state.scene.updateMatrixWorld(true);
+  // Rigged meshes are hit where they're posed, rather than where they were when first measured
+  state.scene.traverse(updateSkinnedBounds);
   for (const hit of raycaster.intersectObjects(state.scene.children, true)) {
     if (!isVisible(hit.object) || hit.object.userData.isShadowFloor === true) {
       continue;
@@ -119,11 +121,7 @@ export function measureThreeObject(
   };
 
   // Rigged meshes are measured as they're posed, rather than as they were made
-  target.traverse((child) => {
-    if ((child as Three.SkinnedMesh).isSkinnedMesh) {
-      (child as Three.SkinnedMesh).computeBoundingBox();
-    }
-  });
+  target.traverse(updateSkinnedBounds);
   const box = new THREE.Box3().setFromObject(target);
   const points: { x: number; y: number }[] = [];
   if (!box.isEmpty()) {
@@ -145,11 +143,20 @@ export function measureThreeObject(
   const right = Math.max(...points.map(({ x }) => x)) + padding;
   const bottom = Math.max(...points.map(({ y }) => y)) + padding;
 
-  // Its position is in what it's in, so the axes are too
+  // Its position is in what it's in, so the axes are too. Each is measured by moving it a little,
+  // since a whole unit can be far in perspective, or even behind the camera, then scaled up to one.
   const parent = target.parent ?? view.state.scene;
+  const cameraDistance = camera
+    .getWorldPosition(new THREE.Vector3())
+    .distanceTo(target.getWorldPosition(new THREE.Vector3()));
+  const worldStep = (cameraDistance || 1) * 0.001;
   const getAxis = (axis: Three.Vector3) => {
-    const moved = project(parent.localToWorld(target.position.clone().add(axis)));
-    return { x: moved.x - origin.x, y: moved.y - origin.y };
+    // The step is measured in the scene, so it's made smaller in a parent that's scaled up
+    const start = parent.localToWorld(target.position.clone());
+    const unitEnd = parent.localToWorld(target.position.clone().add(axis));
+    const step = worldStep / (start.distanceTo(unitEnd) || 1);
+    const moved = project(parent.localToWorld(target.position.clone().addScaledVector(axis, step)));
+    return { x: (moved.x - origin.x) / step, y: (moved.y - origin.y) / step };
   };
   return {
     bounds: { x: left, y: top, width: right - left, height: bottom - top },
@@ -160,6 +167,14 @@ export function measureThreeObject(
       getAxis(new THREE.Vector3(0, 0, 1)),
     ],
   };
+}
+
+/** Measures a rigged mesh again where its bones have moved it, which three doesn't do itself. */
+function updateSkinnedBounds(object: Three.Object3D): void {
+  if ((object as Three.SkinnedMesh).isSkinnedMesh) {
+    (object as Three.SkinnedMesh).computeBoundingBox();
+    (object as Three.SkinnedMesh).computeBoundingSphere();
+  }
 }
 
 /** Whether an object is in a scene, directly or in another mesh, like a hand that holds it. */

@@ -59,6 +59,11 @@ export async function renderInBrowser(
       case "failed":
         fail(new Error(body.toString()));
         break;
+      case "log":
+        // Warnings and errors in the browser, like a 3D model that couldn't be loaded
+        // The progress line is cleared first, and is shown again below it on the next frame
+        process.stderr.write(`${process.stderr.isTTY ? "\r\x1b[2K" : ""}${body.toString()}\n`);
+        break;
     }
   };
 
@@ -144,7 +149,9 @@ export async function renderInBrowser(
     clearTimeout(loadTimeout);
     await closeBrowser(browser);
     await server.close();
-    await rm(profileDirectory, { recursive: true, force: true, maxRetries: 5 });
+    // The export is done, so a profile that can't be removed yet, like one the browser still has
+    // open, is left for the system to clean up
+    await rm(profileDirectory, { recursive: true, force: true, maxRetries: 5 }).catch(() => {});
     stopRemovingOnQuit();
   }
 }
@@ -161,7 +168,11 @@ function getPage(pagePath: string): string {
         }
       });
     </script>
-    <script type="module" src="/@id/${SCRIPT_ID}"></script>
+    <script
+      type="module"
+      src="/@id/${SCRIPT_ID}"
+      onerror="fetch('${pagePath}/failed', { method: 'POST', body: 'The presentation could not be loaded in the browser. Look above for what went wrong.' })"
+    ></script>
   </body>
 </html>`;
 }

@@ -74,6 +74,14 @@ export async function startVideoEncoder({
   // Video is encoded in blocks of 2 pixels, so a row or column is cut off of odd sizes
   const evenWidth = width - (width % 2);
   const evenHeight = height - (height % 2);
+  // Colours are converted for video with the standard that players assume for HD, and labeled
+  // with it, since ffmpeg otherwise uses an older one that players like Chrome don't expect
+  const filters = [
+    ...(evenWidth === width && evenHeight === height
+      ? []
+      : [`crop=${evenWidth}:${evenHeight}:0:0`]),
+    "scale=out_color_matrix=bt709",
+  ];
   const ffmpeg = startFfmpeg(ffmpegPath, [
     "-f",
     "image2pipe",
@@ -87,12 +95,13 @@ export async function startVideoEncoder({
     "-map",
     "0:v",
     ...(audio === null ? [] : ["-map", "1:a?", "-c:a", "aac", "-b:a", "320k"]),
-    ...(evenWidth === width && evenHeight === height
-      ? []
-      : ["-vf", `crop=${evenWidth}:${evenHeight}:0:0`]),
+    "-vf",
+    filters.join(","),
     ...(await getVideoCodecArgs(ffmpegPath, evenWidth * evenHeight * framesPerSecond)),
     "-pix_fmt",
     "yuv420p",
+    "-colorspace",
+    "bt709",
     "-r",
     frameRate,
     "-t",

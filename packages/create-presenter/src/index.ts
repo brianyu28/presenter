@@ -92,10 +92,23 @@ async function main() {
     );
   }
   let starterDirectory: string | null = null;
+  let installError: unknown = null;
   if (theme === undefined) {
-    installPackages(packageManager, projectDirectory);
+    try {
+      installPackages(packageManager, projectDirectory);
+    } catch (error) {
+      // Everything else is still set up, so the install can be run again by hand
+      installError = error;
+    }
   } else {
-    starterDirectory = path.join(addTheme(packageManager, projectDirectory, theme), "starter");
+    try {
+      starterDirectory = path.join(addTheme(packageManager, projectDirectory, theme), "starter");
+    } catch (error) {
+      // Without the library, there are no starter files to use, so the directory is removed for the
+      // command to be run again
+      fs.rmSync(projectDirectory, { recursive: true, force: true });
+      throw error;
+    }
     if (!fs.existsSync(starterDirectory)) {
       console.log(`\n${theme} was installed, but it doesn't have any starter files to use.`);
       starterDirectory = null;
@@ -110,6 +123,16 @@ async function main() {
       copyTemplate(starterDirectory, projectDirectory, { projectName, projectTitle });
     }
     addEditorScript(packageManager, projectDirectory);
+  }
+
+  if (installError !== null) {
+    console.error(`\n${installError instanceof Error ? installError.message : installError}`);
+    console.log(`\nCreated ${projectType} "${projectName}" at ${projectDirectory}, but its`);
+    console.log("dependencies couldn't be installed. To try again, run:");
+    console.log(`\n  $ cd ${projectName}`);
+    console.log(`\n  $ ${packageManager} install\n`);
+    process.exitCode = 1;
+    return;
   }
 
   console.log(

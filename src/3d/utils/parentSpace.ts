@@ -86,8 +86,9 @@ function moveToParent(
       [euler.x, euler.y, euler.z].map(radiansToDegrees) as [number, number, number],
       mesh,
     ),
-    // Scaled parents scale what's in them, so a mesh in a bigger parent is made smaller to match
-    scale: (mesh.scale * (scale.x + scale.y + scale.z)) / 3,
+    // Scaled parents scale what's in them, so a mesh in a bigger parent is made smaller to match.
+    // A mirrored parent's flip shows up as a negative x scale, which isn't a change in size.
+    scale: (mesh.scale * (Math.abs(scale.x) + scale.y + scale.z)) / 3,
   };
 }
 
