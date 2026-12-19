@@ -135,6 +135,8 @@ export async function renderInBrowser(
         "--no-first-run",
         "--no-default-browser-check",
         "--mute-audio",
+        // Lets the page free the images it has sent, which otherwise pile up (see page.ts)
+        "--js-flags=--expose-gc",
         // Draw 3D scenes on computers without a GPU
         "--enable-unsafe-swiftshader",
         `http://127.0.0.1:${address.port}${pagePath}`,

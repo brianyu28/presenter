@@ -117,6 +117,14 @@ export async function startVideoEncoder({
   // If ffmpeg stops early, writing fails, and its own explanation is reported once it exits
   stdin.on("error", () => {});
 
+  // ffmpeg only stops for a signal once it's done reading what it's in the middle of, so its input
+  // is closed first, or it would wait for the next image forever
+  const killEncoding = async () => {
+    stdin.destroy();
+    ffmpeg.process.kill();
+    await ffmpeg.hasExited.catch(() => {});
+  };
+
   // Errors are reported when the video finishes, or when writing to it
   const finishEncoding = async () => {
     stdin.end();
@@ -147,8 +155,7 @@ export async function startVideoEncoder({
     },
     stop: async (frameCount) => {
       if (frameCount === 0) {
-        ffmpeg.process.kill();
-        await ffmpeg.hasExited.catch(() => {});
+        await killEncoding();
         await removeTemporaryFiles();
         return;
       }
@@ -175,8 +182,7 @@ export async function startVideoEncoder({
       }
     },
     cancel: async () => {
-      ffmpeg.process.kill();
-      await ffmpeg.hasExited.catch(() => {});
+      await killEncoding();
       await removeTemporaryFiles();
     },
   };

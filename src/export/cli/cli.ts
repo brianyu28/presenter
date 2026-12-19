@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { parseArgs } from "util";
 
-import { getDisplayPath } from "./format";
+import { getDisplayPath, getElapsedText } from "./format";
 import {
   getFramesPerSecond,
   getImageFormat,
@@ -116,8 +116,8 @@ async function main(): Promise<void> {
     ...(width !== undefined && { width: Math.round(getPositiveNumber("--width", width)) }),
   });
 
-  const seconds = ((performance.now() - start) / 1000).toFixed(1);
-  console.log(`Exported to ${getDisplayPath(filename)} in ${seconds} seconds`);
+  const elapsed = getElapsedText(performance.now() - start);
+  console.log(`Exported to ${getDisplayPath(filename)} in ${elapsed}`);
 }
 
 function isExportType(type: string | undefined): type is ExportType {

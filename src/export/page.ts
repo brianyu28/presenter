@@ -17,6 +17,14 @@ interface Args {
   readonly task: BrowserTask;
 }
 
+/**
+ * How many images to send between garbage collections. An image's data is kept outside of
+ * JavaScript until its Blob is collected, which barely happens on its own since the page uses so
+ * little memory, so a long export at a large size would otherwise fill the browser's storage for
+ * them, and sending the next one fails.
+ */
+const IMAGES_PER_COLLECTION = 20;
+
 /** Renders images for the `presenter export` command, which opens this page in a browser. */
 export async function renderPage({
   config,
@@ -24,6 +32,7 @@ export async function renderPage({
   pagePath,
   task,
 }: Args): Promise<void> {
+  let sentCount = 0;
   const send = async (
     type: string,
     body: BodyInit | null = null,
@@ -34,6 +43,10 @@ export async function renderPage({
     const response = await fetch(url, { method: "POST", body });
     if (!response.ok) {
       throw new Error("Could not save an image.");
+    }
+    if (body instanceof Blob && ++sentCount % IMAGES_PER_COLLECTION === 0) {
+      // Only there when the browser was started with --expose-gc
+      (globalThis as { gc?: () => void }).gc?.();
     }
   };
 
