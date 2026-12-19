@@ -17,6 +17,7 @@ import {
 } from "./componentTypes";
 import { DefaultCode } from "./DefaultCode";
 import { EditorError } from "./EditorError";
+import { normalizePath } from "./fileSystem";
 import {
   IGNORED_OPTIONS,
   PRESENTER,
@@ -78,9 +79,13 @@ export class ComponentCatalog {
       const library = name in PRESENTER_ENTRY_COMPONENTS ? PRESENTER.package : name;
       return symbol ? [{ symbol, source: name, isPackage: true, library }] : [];
     });
-    const fileSymbols = program.getRootFileNames().flatMap((file) => {
-      const sourceFile = this.project.isMainFile(file) ? undefined : program.getSourceFile(file);
+    const fileSymbols = program.getRootFileNames().flatMap((fileName) => {
+      const sourceFile = this.project.isMainFile(fileName)
+        ? undefined
+        : program.getSourceFile(fileName);
       const symbol = sourceFile && checker.getSymbolAtLocation(sourceFile);
+      // TypeScript's file names use forward slashes, even on Windows
+      const file = normalizePath(fileName);
       return symbol && this.files.getLibraryName(file) === null
         ? [{ symbol, source: file, isPackage: false, library: null }]
         : [];
@@ -178,7 +183,9 @@ export class ComponentCatalog {
         checker.isTypeAssignableTo(slideType, type),
     );
     const declaration = signature.declaration;
-    const declarationFile = declaration?.getSourceFile().fileName;
+    const declarationFileName = declaration?.getSourceFile().fileName;
+    const declarationFile =
+      declarationFileName === undefined ? undefined : normalizePath(declarationFileName);
     const isChangeable =
       declaration !== undefined &&
       declarationFile !== undefined &&

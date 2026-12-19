@@ -4,7 +4,13 @@
   column-gap: 8px;
   display: grid;
   grid-template-columns: calc(var(--labels) - 8px) minmax(0, 1fr);
-  margin-bottom: 4px;
+  /* Stays in view under the ruler while a long list of animations scrolls beneath it, with
+     padding rather than a margin so that the rows don't show through the gap */
+  background: var(--surface);
+  padding-bottom: 4px;
+  position: sticky;
+  top: 20px;
+  z-index: 1;
 }
 .audio-row .track {
   background: var(--surface-2);

@@ -86,8 +86,8 @@ export class SlideEdits {
     }
     const value = Math.round(duration);
     return edits.send(() => api.setOption({ site: call.site, path: option.path, value }), {
+      // What's on the screen stays, even when this is the next slide's duration
       isCorrect: ({ presentation }) => getOwnDuration(presentation.slides[slideIndex]!) === value,
-      position: { slideIndex, buildIndex: this.editor.position.buildIndex },
     });
   }
 

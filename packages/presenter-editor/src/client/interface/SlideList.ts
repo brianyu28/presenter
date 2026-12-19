@@ -61,10 +61,13 @@ export class SlideList {
     while (this.items.length < slides.length) {
       const item = this.createItem(this.items.length);
       this.items.push(item);
+      this.element.append(item.element);
       this.visibility.observe(item.element);
     }
+    // The items that stay are left where they are, so that one that has the focus keeps it
     for (const { element } of this.items.splice(slides.length)) {
       this.visibility.unobserve(element);
+      element.remove();
     }
     const states = getDrawnStates(presentation);
     for (const [index, { button, title }] of this.items.entries()) {
@@ -76,7 +79,6 @@ export class SlideList {
       }
     }
     this.drawnStates = states;
-    this.element.replaceChildren(...this.items.map(({ element }) => element));
     this.drawNext();
   }
 

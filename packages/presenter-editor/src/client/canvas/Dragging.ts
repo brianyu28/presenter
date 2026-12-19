@@ -104,7 +104,11 @@ export class Dragging {
       startBounds,
       toObject: new DOMMatrix([a, b, c, d, 0, 0]).inverse(),
       handle,
-      settings: handle === null ? DRAG_SETTINGS : RESIZE_SETTINGS,
+      // Rounded to whole units on the slide, which are smaller in a group that's scaled up
+      settings:
+        handle === null
+          ? { ...DRAG_SETTINGS, tolerance: DRAG_SETTINGS.tolerance / Math.hypot(a, b) }
+          : RESIZE_SETTINGS,
       properties: [
         ...this.getProperties(main.object, getters, centered),
         ...extras.flatMap(({ object }) =>
@@ -340,6 +344,11 @@ export class Dragging {
   /** Saves a drag, or makes copies of the objects where they were dragged to instead. */
   finish(isCopying = false): void {
     const { drag } = this;
+    // The originals that are shown while copying would be counted as part of the selection
+    drag?.removeOriginals?.();
+    if (drag !== null) {
+      drag.removeOriginals = null;
+    }
     const { edits, objectEdits, propertyEdits, selection } = this.editor;
     if (drag?.hasMoved !== true) {
       this.drag = null;

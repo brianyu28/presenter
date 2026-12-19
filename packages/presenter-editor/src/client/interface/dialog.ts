@@ -35,14 +35,31 @@ export function confirmAction({
       resolve(dialog.returnValue === "confirm");
       dialog.remove();
     });
-    // Clicks on the backdrop are outside of it
-    dialog.addEventListener("click", (event) => {
-      if (event.target === dialog) {
-        dialog.close("");
-      }
-    });
+    closeOnBackdrop(dialog, () => dialog.close(""));
     document.body.append(dialog);
     dialog.showModal();
     confirm.focus();
+  });
+}
+
+/**
+ * Closes a dialog when the backdrop around it is clicked. Its own padding is part of it, and so is a
+ * drag that starts inside it, like one that selects text, even if it ends outside.
+ */
+export function closeOnBackdrop(
+  dialog: HTMLDialogElement,
+  close: () => void = () => dialog.close(),
+): void {
+  let isFromOutside = false;
+  dialog.addEventListener("pointerdown", (event) => {
+    const { bottom, left, right, top } = dialog.getBoundingClientRect();
+    const { clientX: x, clientY: y } = event;
+    isFromOutside = event.target === dialog && (x < left || x > right || y < top || y > bottom);
+  });
+  dialog.addEventListener("click", (event) => {
+    if (isFromOutside && event.target === dialog) {
+      close();
+    }
+    isFromOutside = false;
   });
 }

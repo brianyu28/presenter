@@ -1,8 +1,10 @@
 import type {
   CallExpression,
+  Identifier,
   ImportDeclaration,
   ObjectExpression,
   ObjectProperty,
+  VariableDeclarator,
 } from "@babel/types";
 import type MagicString from "magic-string";
 
@@ -92,7 +94,22 @@ function findAnimationUses(
       const use = getPathEnd(module, node, path);
       return use === null ? [] : [use];
     });
-  const isStillShown = references.some((node) => isInProperty(module, node, SLIDE_LISTS.objects));
+  const isShown = (node: Located) => isInProperty(module, node, SLIDE_LISTS.objects);
+  // Being in a constant that's shown counts too, like a group on another slide
+  const isStillShown = references.some((node) => {
+    if (isShown(node)) {
+      return true;
+    }
+    const declarator = getAncestors(module, node).findLast(
+      (ancestor) => ancestor.type === "VariableDeclarator",
+    ) as Located<VariableDeclarator> | undefined;
+    return (
+      declarator?.id.type === "Identifier" &&
+      findReferences(module, declarator.id as Located<Identifier>).some(
+        (other) => !isRemoved(other) && isShown(other),
+      )
+    );
+  });
   if (!isStillShown) {
     return references;
   }

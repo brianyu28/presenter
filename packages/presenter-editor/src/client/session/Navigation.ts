@@ -115,6 +115,8 @@ export class Navigation {
     session?.hitTester.reset();
     overview.slideList.setCurrent(slideIndex);
     selection.select(null);
+    // The clock shows times from where the slide starts, which has to be the new slide's right away
+    animationControls.updateTimeline();
   }
 
   /** Draws a build, without changing what's selected. */

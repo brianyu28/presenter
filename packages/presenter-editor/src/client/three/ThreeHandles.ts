@@ -2,7 +2,7 @@ import type { SlideObject } from "presenter";
 
 import type { Point } from "../canvas/hitTesting";
 import type { Editor } from "../editor";
-import { measureThree } from "./measuring";
+import { measureThree, ThreeMeasurement } from "./measuring";
 import { isPlacedInThree } from "./threeApi";
 import { dragValues, FINE_FACTOR, GetDraggedValues, roundValue } from "./valueDrag";
 
@@ -42,12 +42,15 @@ export class ThreeHandles {
   }
 
   /** Shows handles for what's selected, if it's in a 3D scene, including while it's dragged. */
-  update(): void {
+  /** Places the handles for what's selected, given how it measures if that's known already. */
+  update(given?: ThreeMeasurement | null): void {
     const { playback, selection, stage } = this.editor;
     const object = selection.main?.object ?? null;
     const measured =
       object !== null && isPlacedInThree(object) && !playback.isPlaying
-        ? measureThree(this.editor, object)
+        ? given === undefined
+          ? measureThree(this.editor, object)
+          : given
         : null;
     const origin = measured && stage.getOverlayBounds({ ...measured.origin, width: 0, height: 0 });
     if (object === null || measured === null || origin == null) {

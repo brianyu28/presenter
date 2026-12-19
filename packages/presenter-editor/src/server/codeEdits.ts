@@ -22,13 +22,18 @@ export function applyChanges(
       case "import":
         imports.add(PRESENTER.package, change.name);
         break;
-      case "replace":
+      case "replace": {
+        const text = getCode(change.text);
+        // Lines inside a template literal, like a multi-line equation, are part of its text
         output.update(
           change.start,
           change.end,
-          getCode(change.text).replaceAll("\n", `\n${getIndentation(module.code, change.start)}`),
+          text.includes("`")
+            ? text
+            : text.replaceAll("\n", `\n${getIndentation(module.code, change.start)}`),
         );
         break;
+      }
       case "add-properties": {
         const properties = change.properties.map(({ key, text }) => ({ key, text: getCode(text) }));
         addProperties(output, module, { ...change, properties });

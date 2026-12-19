@@ -1049,6 +1049,7 @@ main.zoomed + .zoom-controls {
   border: 0;
   border-radius: 4px;
   color: inherit;
+  cursor: pointer;
   flex: none;
   font: inherit;
   font-variant-numeric: tabular-nums;
@@ -1173,11 +1174,18 @@ main.zoomed + .zoom-controls {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+}
+
+/* What lines across the rows are placed in, which is as tall as all of the rows */
+.tracks-content {
+  min-height: 100%;
   position: relative;
 }
 
 .ruler {
   background: var(--surface);
+  /* Covers the labels' column beside it too, so rows scrolled under it don't show there */
+  box-shadow: calc(-1 * var(--labels)) 0 var(--surface);
   color: var(--muted);
   cursor: ew-resize;
   font-size: 10px;

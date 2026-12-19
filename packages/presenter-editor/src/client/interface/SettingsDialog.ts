@@ -9,6 +9,7 @@ import {
   SettingsScope,
 } from "../../shared/settings";
 import { api } from "../api";
+import { closeOnBackdrop } from "./dialog";
 import { createElement } from "./dom";
 
 export interface Versions {
@@ -42,12 +43,7 @@ export class SettingsDialog {
   ]);
 
   constructor(private readonly props: SettingsDialogProps) {
-    // Clicks on the dialog itself, rather than its contents, are outside of it
-    this.element.addEventListener("click", (event) => {
-      if (event.target === this.element) {
-        this.element.close();
-      }
-    });
+    closeOnBackdrop(this.element);
   }
 
   open(): void {
@@ -56,8 +52,11 @@ export class SettingsDialog {
     this.element.showModal();
   }
 
-  /** Shows the settings as they are now. */
-  update(): void {
+  /**
+   * Shows the settings as they are now. If they change by themselves, like when agents have said
+   * what they are, what's being typed in a field stays.
+   */
+  update({ keepsTyping = false }: { keepsTyping?: boolean } = {}): void {
     const files = this.props.getFiles();
     const { path, settings } = files[this.scope];
     const isProject = this.scope === "project";
@@ -251,7 +250,14 @@ export class SettingsDialog {
       ),
     ];
 
-    const focused = document.activeElement?.ariaLabel;
+    const focusedElement = document.activeElement;
+    const focused = focusedElement?.ariaLabel;
+    const typing =
+      keepsTyping &&
+      focusedElement instanceof HTMLInputElement &&
+      this.contents.contains(focusedElement)
+        ? focusedElement
+        : null;
     this.contents.replaceChildren(
       createElement("div", { className: "settings-header" }, [
         createElement("h2", {}, ["Settings"]),
@@ -281,9 +287,14 @@ export class SettingsDialog {
       createElement("p", { className: "settings-path" }, [`Saved in ${path}`]),
       ...this.createVersions(),
     );
-    [...this.contents.querySelectorAll<HTMLElement>("select, input")]
-      .find(({ ariaLabel }) => ariaLabel !== null && ariaLabel === focused)
-      ?.focus();
+    const next = [...this.contents.querySelectorAll<HTMLElement>("select, input")].find(
+      ({ ariaLabel }) => ariaLabel !== null && ariaLabel === focused,
+    );
+    if (typing !== null && next instanceof HTMLInputElement) {
+      next.value = typing.value;
+      next.setSelectionRange(typing.selectionStart, typing.selectionEnd);
+    }
+    next?.focus();
   }
 
   /** Says which versions of the editor and Presenter.js are running. */

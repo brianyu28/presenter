@@ -180,7 +180,7 @@ export class PropertyEdits {
       isCorrect: this.createCheck([{ selected, edit: plan.edit }], this.getCheckedBuild()),
     });
     if (didSucceed) {
-      this.describeEdit(change, plan, users, settings === DRAG_SETTINGS, canAnimate);
+      this.describeEdit(change, plan, users, settings.isMovement === true, canAnimate);
     }
     return didSucceed;
   }

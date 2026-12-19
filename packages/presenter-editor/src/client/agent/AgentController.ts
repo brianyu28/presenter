@@ -113,7 +113,11 @@ export class AgentController {
       console.warn(error);
     }
     this.updateComposer();
-    this.editor.settings.dialog.update();
+    // Settings that are open show the agents as they are now, without losing what's being typed
+    const { dialog } = this.editor.settings;
+    if (dialog.element.open) {
+      dialog.update({ keepsTyping: true });
+    }
     if (this.all.length > 0) {
       try {
         this.conversations.restore(await api.getConversations(), this.all);
@@ -222,12 +226,11 @@ export class AgentController {
     prompt: string,
     attachments: Attachment[],
   ): Promise<void> {
-    composer.clear();
     return this.editor.edits.run(async () => {
       const { messages, playback, pointing, position, session } = this.editor;
       const agent = this.current;
+      // The prompt stays in the box until it's sent, in case the presentation doesn't load
       if (session === null || this.isLocked() || (reply === null && agent === undefined)) {
-        composer.setText(prompt);
         return;
       }
       const conversation = reply ?? this.conversations.add(getTitle(prompt), agent!);
@@ -250,6 +253,7 @@ export class AgentController {
         .join(" · ");
       pointing.setActive(false);
       pointing.setArea(null);
+      composer.clear();
       // This takes a while, and moving between slides works in the meantime
       void this.sendToAgent(conversation, prompt, place, context);
     });

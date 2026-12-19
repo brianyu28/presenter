@@ -5,7 +5,8 @@ import { createElement } from "../interface/dom";
 import { getHandles } from "./handles";
 import type { Bounds } from "./hitTesting";
 import { ThreeHandles } from "../three/ThreeHandles";
-import { measureScene, measureThree } from "../three/measuring";
+import { measureScene, measureThree, ThreeMeasurement } from "../three/measuring";
+import { isPlacedInThree } from "../three/threeApi";
 
 /** The smallest that an object can be on the screen and still have handles on every side. */
 const MINIMUM_SIZE_FOR_HANDLES = 28;
@@ -54,13 +55,17 @@ export class Overlay {
     }
     // What's selected is where it starts, if that's what changes to it go to
     const start = build.isChangingStart ? ghost.getStart() : null;
+    // An object in a 3D scene is measured once, for both its outline and its handles
+    const main = selection.main?.object ?? null;
+    const measured =
+      main !== null && isPlacedInThree(main) ? measureThree(this.editor, main) : null;
     this.outlineSelection(
-      selection.main && (start ?? this.getBounds(selection.main.object)),
+      main && (start ?? this.getBounds(main, measured)),
       selection.getExtras().map(({ object }) => this.getBounds(object)),
     );
     ghost.update();
     pointing.showArea();
-    this.threeHandles.update();
+    this.threeHandles.update(measured);
   }
 
   /** Puts outlines around boxes, for the main object and any others, like while they're dragged. */
@@ -104,13 +109,13 @@ export class Overlay {
     }
   }
 
-  private getBounds(object: SlideObject): Bounds | null {
+  private getBounds(object: SlideObject, measured?: ThreeMeasurement | null): Bounds | null {
     // Objects in 3D scenes aren't drawn on their own, so they're measured in the scene instead
     return (
       // A scene's edges matter even where nothing's drawn, since that's where its objects can go
       measureScene(this.editor, object) ??
       this.editor.session?.hitTester.getBounds(object) ??
-      measureThree(this.editor, object)?.bounds ??
+      (measured === undefined ? measureThree(this.editor, object) : measured)?.bounds ??
       null
     );
   }
@@ -126,7 +131,11 @@ export class Overlay {
     const size = Math.min(bounds.width, bounds.height) * scale;
     const isLine = "startX" in object;
     this.outline.classList.toggle("line", isLine);
+    // Sides and corners of something in a turned group aren't the outline's, so only a line's ends
+    // can be dragged then
+    const isTurned = Math.abs(transform.b) > 1e-9 || Math.abs(transform.c) > 1e-9;
     const handles = getHandles(object)
+      .filter((handle) => !isTurned || handle === "start" || handle === "end")
       // Handles would otherwise cover something small, so that it couldn't be moved
       .filter((handle) => isLine || size >= MINIMUM_SIZE_FOR_HANDLES || handle === "se")
       .map((handle) => {

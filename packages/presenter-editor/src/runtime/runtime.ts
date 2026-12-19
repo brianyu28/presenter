@@ -181,15 +181,37 @@ function getCreatedObjects(result: unknown): [string | null, object][] {
   if (!isPlain(result)) {
     return [];
   }
-  return Object.entries(result)
-    .slice(0, MAX_RESULT_SIZE)
-    .flatMap(([key, value]): [string | null, object][] => {
-      if (isCreatedObject(value)) {
-        return [[Array.isArray(result) ? null : key, value]];
-      }
-      const values: unknown[] = Array.isArray(value) ? value.slice(0, MAX_RESULT_SIZE).flat(2) : [];
-      return values.filter(isCreatedObject).map((object) => [null, object]);
-    });
+  return getFirstEntries(result).flatMap(([key, value]): [string | null, object][] => {
+    if (isCreatedObject(value)) {
+      return [[Array.isArray(result) ? null : key, value]];
+    }
+    const values: unknown[] = Array.isArray(value) ? value.slice(0, MAX_RESULT_SIZE).flat(2) : [];
+    return values.filter(isCreatedObject).map((object) => [null, object]);
+  });
+}
+
+/** Returns what `Object.entries` does, up to a limit, without going through a huge result. */
+function getFirstEntries(result: object): [string, unknown][] {
+  const entries: [string, unknown][] = [];
+  // A long list's items come first, so they're all that's needed unless it has holes
+  if (Array.isArray(result) && result.length > MAX_RESULT_SIZE) {
+    for (let index = 0; index < MAX_RESULT_SIZE && index in result; index++) {
+      entries.push([String(index), result[index]]);
+    }
+    if (entries.length === MAX_RESULT_SIZE) {
+      return entries;
+    }
+    entries.length = 0;
+  }
+  for (const key in result) {
+    if (entries.length >= MAX_RESULT_SIZE) {
+      break;
+    }
+    if (Object.hasOwn(result, key)) {
+      entries.push([key, (result as Record<string, unknown>)[key]]);
+    }
+  }
+  return entries;
 }
 
 function isPresentation(value: unknown): value is object {

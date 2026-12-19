@@ -192,8 +192,20 @@ export class Keyboard {
       void this.editor.settings.open();
       return;
     }
+    // The browser would go back or forward a page, even when there's nothing to move
+    if (isCommand && "[]{}".includes(event.key) && event.key.length === 1) {
+      event.preventDefault();
+    }
+    // Controls that aren't typed in, like a checkbox, leave keys like ⌘Z to the editor
+    const { target } = event;
+    const isControl =
+      target instanceof HTMLSelectElement ||
+      (target instanceof HTMLInputElement && ["checkbox", "radio", "range"].includes(target.type));
     // Keys go to dialogs and menus while they're open, rather than to what's behind them
-    if (isTyping(event.target) || document.querySelector("dialog[open], :popover-open") !== null) {
+    if (
+      (isTyping(target) && !(isCommand && isControl)) ||
+      document.querySelector("dialog[open], :popover-open") !== null
+    ) {
       return;
     }
     const action = this.findAction(event, isCommand);

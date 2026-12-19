@@ -1,5 +1,13 @@
 import { createHash } from "crypto";
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "fs";
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "fs";
 import { homedir } from "os";
 import path from "path";
 
@@ -30,8 +38,12 @@ export class ConversationStore {
     if (!existsSync(this.directory)) {
       return [];
     }
+    // Names start with the date, so only the newest files have to be read
     return readdirSync(this.directory)
       .filter((name) => name.endsWith(".jsonl"))
+      .sort()
+      .reverse()
+      .slice(0, MAX_CONVERSATIONS)
       .flatMap((name) => {
         try {
           return [parse(readFileSync(path.join(this.directory, name), "utf8"))];
@@ -40,8 +52,7 @@ export class ConversationStore {
           return [];
         }
       })
-      .sort((a, b) => b.created - a.created)
-      .slice(0, MAX_CONVERSATIONS);
+      .sort((a, b) => b.created - a.created);
   }
 
   save(conversation: SavedConversation): void {
@@ -54,7 +65,11 @@ export class ConversationStore {
     const lines = [{ ...header, root: path.resolve(this.root) }, ...turns].map((line) =>
       JSON.stringify(line),
     );
-    writeFileSync(this.getFile(conversation), `${lines.join("\n")}\n`);
+    // Written in full before it replaces the old file, so a crash can't leave half of it
+    const file = this.getFile(conversation);
+    const temporaryFile = `${file}.${process.pid}.tmp`;
+    writeFileSync(temporaryFile, `${lines.join("\n")}\n`);
+    renameSync(temporaryFile, file);
   }
 
   delete(id: string): void {

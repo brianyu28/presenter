@@ -167,6 +167,8 @@ export class Vim {
       };
     }
     this.change = null;
+    // The column that j and k keep is from before what was typed
+    this.column = null;
     // Like Vim, the cursor goes back onto the last character that was typed
     const lineStart = getLineStart(this.input.value, position);
     this.head = position > lineStart ? position - 1 : position;
@@ -254,9 +256,7 @@ export class Vim {
       return "done";
     }
     const isVisual = this.mode === "visual" || this.mode === "visualLine";
-    return isVisual
-      ? this.runVisual(key, rest, count ?? 1)
-      : this.runNormal(key, rest, count, keys);
+    return isVisual ? this.runVisual(key, rest, count) : this.runNormal(key, rest, count, keys);
   }
 
   private runNormal(key: string, rest: string[], count: number | null, keys: string[]): Parse {
@@ -272,7 +272,7 @@ export class Vim {
     };
 
     if (OPERATORS.includes(key)) {
-      return this.runOperator(key, rest, times, keys);
+      return this.runOperator(key, rest, count, keys);
     }
     switch (key) {
       case "i":
@@ -319,7 +319,7 @@ export class Vim {
           S: ["c", "c"],
         };
         const [operator, motion] = expansions[key]!;
-        return this.runOperator(operator!, [motion!], times, keys);
+        return this.runOperator(operator!, [motion!], count, keys);
       }
       case "p":
       case "P":
@@ -429,19 +429,27 @@ export class Vim {
     this.scrollRequest = { position: getLineOffset(text, top), place: "top" };
   }
 
-  private runOperator(operator: string, rest: string[], times: number, keys: string[]): Parse {
+  private runOperator(
+    operator: string,
+    rest: string[],
+    count: number | null,
+    keys: string[],
+  ): Parse {
     // An operator twice, like dd, is for whole lines
     const motionCount = readLeadingCount(rest);
     const motionKeys = rest.slice(motionCount.length);
     if (motionKeys.length === 0) {
       return "pending";
     }
-    const total = times * (motionCount.count ?? 1);
+    // Without a count, a motion like G means something else than with a count of 1
+    const total =
+      count === null && motionCount.count === null ? null : (count ?? 1) * (motionCount.count ?? 1);
+    const steps = total ?? 1;
     const text = this.input.value;
     const position = this.head;
     let range: { start: number; end: number; isLinewise: boolean } | null;
     if (motionKeys[0] === operator) {
-      const lastLine = moveLines(text, position, total - 1);
+      const lastLine = moveLines(text, position, steps - 1);
       range = { start: getLineStart(text, position), end: lastLine, isLinewise: true };
     } else if (motionKeys[0] === "i" || motionKeys[0] === "a") {
       if (motionKeys.length < 2) {
@@ -466,7 +474,7 @@ export class Vim {
       }
       let end = target.position;
       // dw on a line's last word stops at the end of the line
-      if (/^[wW]$/.test(motion) && end > getLineEnd(text, position) && total === 1) {
+      if (/^[wW]$/.test(motion) && end > getLineEnd(text, position) && steps === 1) {
         end = getLineEnd(text, position);
       }
       const start = Math.min(position, end);
@@ -484,11 +492,18 @@ export class Vim {
     if (operator !== "y" && !this.isReplaying) {
       this.lastChange = { keys, inserted: null };
     }
+    // Taking nothing, like x on an empty line, leaves the clipboard as it is
+    if (!range.isLinewise && range.start === range.end && "dcy".includes(operator)) {
+      if (operator === "c") {
+        this.enterInsert(range.start, keys);
+      }
+      return "done";
+    }
     this.apply(operator, range, keys);
     return "done";
   }
 
-  private runVisual(key: string, rest: string[], times: number): Parse {
+  private runVisual(key: string, rest: string[], count: number | null): Parse {
     const text = this.input.value;
     const isLinewise = this.mode === "visualLine";
     const from = Math.min(this.anchor, this.head);
@@ -578,7 +593,7 @@ export class Vim {
         return "done";
       }
     }
-    const target = this.findTarget(key, rest, times, false);
+    const target = this.findTarget(key, rest, count, false);
     if (target === "pending") {
       return "pending";
     }
@@ -883,6 +898,8 @@ export class Vim {
   }
 
   private edit(start: number, end: number, text: string): void {
+    // Lines change, so j and k start again from where the cursor is
+    this.column = null;
     this.input.setSelectionRange(start, end);
     if (text === "") {
       if (end > start) {

@@ -1,3 +1,4 @@
+import { closeOnBackdrop } from "./dialog";
 import { createElement } from "./dom";
 
 interface ShortcutOptions {
@@ -122,12 +123,6 @@ export function createShortcutsDialog(getOptions: () => ShortcutOptions): {
     {
       className: "shortcuts",
       ariaLabel: "Keyboard shortcuts",
-      // Clicks on the dialog itself, rather than its contents, are outside of it
-      onclick: (event) => {
-        if (event.target === dialog) {
-          dialog.close();
-        }
-      },
     },
     [
       createElement("div", { className: "settings-header" }, [
@@ -138,6 +133,7 @@ export function createShortcutsDialog(getOptions: () => ShortcutOptions): {
       sections,
     ],
   );
+  closeOnBackdrop(dialog);
   return {
     element: dialog,
     open: () => {

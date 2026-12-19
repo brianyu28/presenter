@@ -166,34 +166,37 @@ export class AgentRunner {
     if (this.isRunning) {
       throw new EditorError("An agent is already making changes.");
     }
-
-    const settings = combineAgentSettings(this.settings.getFiles(), agent.id);
-    const usesKey = settings.signIn === "apiKey";
-    const key = usesKey ? await this.keys.get(agent.apiKey.provider, agent.apiKey.variable) : null;
-    if (usesKey && key === null) {
-      throw new EditorError(getMissingKeyProblem(agent));
-    }
-    const canSandbox = agent.canSandboxCommands(hasCommand);
-    if (agent.needsCommands && !canSandbox) {
-      throw new EditorError(`${agent.name}’s sandbox isn’t available on this computer.`);
-    }
-    const canRunCommands = canSandbox && (agent.needsCommands || settings.canRunCommands);
-    // A conversation is only in the directory that it started with, even if another is chosen now
-    const configDirectory = request.conversation?.configDirectory ?? settings.configDirectory;
-    if (configDirectory !== "" && !existsSync(expandHome(configDirectory))) {
-      throw new EditorError(`There isn’t a folder at ${configDirectory}.`);
-    }
-
+    // Before anything that waits, so that a second run can't start in the meantime
     this.isRunning = true;
     this.wasStopped = false;
-    this.pictures.begin(onEvent);
-    const pictureToken = randomUUID();
-    this.pictureToken = pictureToken;
-    const pictureServer =
-      this.pictureUrl === null ? null : { url: this.pictureUrl, token: pictureToken };
-    const canSeeSlides = pictureServer !== null;
-    const outputDirectory = realpathSync(mkdtempSync(path.join(tmpdir(), "presenter-editor-")));
+    let outputDirectory: string | null = null;
     try {
+      const settings = combineAgentSettings(this.settings.getFiles(), agent.id);
+      const usesKey = settings.signIn === "apiKey";
+      const key = usesKey
+        ? await this.keys.get(agent.apiKey.provider, agent.apiKey.variable)
+        : null;
+      if (usesKey && key === null) {
+        throw new EditorError(getMissingKeyProblem(agent));
+      }
+      const canSandbox = agent.canSandboxCommands(hasCommand);
+      if (agent.needsCommands && !canSandbox) {
+        throw new EditorError(`${agent.name}’s sandbox isn’t available on this computer.`);
+      }
+      const canRunCommands = canSandbox && (agent.needsCommands || settings.canRunCommands);
+      // A conversation is only in the directory that it started with, even if another is chosen now
+      const configDirectory = request.conversation?.configDirectory ?? settings.configDirectory;
+      if (configDirectory !== "" && !existsSync(expandHome(configDirectory))) {
+        throw new EditorError(`There isn’t a folder at ${configDirectory}.`);
+      }
+
+      this.pictures.begin(onEvent);
+      const pictureToken = randomUUID();
+      this.pictureToken = pictureToken;
+      const pictureServer =
+        this.pictureUrl === null ? null : { url: this.pictureUrl, token: pictureToken };
+      const canSeeSlides = pictureServer !== null;
+      outputDirectory = realpathSync(mkdtempSync(path.join(tmpdir(), "presenter-editor-")));
       const libraries = this.files.getLibraries();
       const editableDirectories = libraries
         .filter(({ isEditable }) => isEditable && request.canEditSharedCode)
@@ -243,38 +246,53 @@ export class AgentRunner {
       const error = this.wasStopped
         ? "Stopped."
         : await this.runProcess(agent, command, task, key, configDirectory, onOutput);
-      const after = this.files.takeSnapshot(changedDirectories);
       const notes: string[] = [];
-      const putBack = restoreProtectedFiles(before.contents, after.contents, changedDirectories);
-      if (putBack.length > 0) {
-        notes.push(
-          `Put back ${describeFiles(this.files.root, putBack)}, since agents can’t change settings files.`,
+      try {
+        const after = this.files.takeSnapshot(changedDirectories);
+        const putBack = restoreProtectedFiles(before.contents, after.contents, changedDirectories);
+        if (putBack.length > 0) {
+          notes.push(
+            `Put back ${describeFiles(this.files.root, putBack)}, since agents can’t change settings files.`,
+          );
+        }
+        const tooLarge = findLargeChanges(before, after);
+        for (const file of tooLarge) {
+          before.contents.delete(file);
+          after.contents.delete(file);
+        }
+        if (tooLarge.length > 0) {
+          notes.push(
+            `Changed ${describeFiles(this.files.root, tooLarge)}, which ${tooLarge.length === 1 ? "is" : "are"} too large to undo here.`,
+          );
+        }
+        const { edits, files, history } = await this.editor.recordChanges(
+          before.contents,
+          after.contents,
         );
+        onEvent({
+          type: "finish",
+          history,
+          files: files.map((file) => path.relative(this.files.root, file)),
+          changes: edits.map((edit) => getTurnChange(this.files.root, edit)),
+          error,
+          notes,
+        });
+      } catch (cause) {
+        // The turn still has to finish, even though what the agent changed can't be undone here
+        const problem = `What ${agent.name} changed couldn’t be recorded, so it can’t be undone here. ${cause instanceof Error ? cause.message : String(cause)}`;
+        onEvent({
+          type: "finish",
+          history: this.editor.getHistory(),
+          files: [],
+          changes: [],
+          error: error === null ? problem : `${error} ${problem}`,
+          notes,
+        });
       }
-      const tooLarge = findLargeChanges(before, after);
-      for (const file of tooLarge) {
-        before.contents.delete(file);
-        after.contents.delete(file);
-      }
-      if (tooLarge.length > 0) {
-        notes.push(
-          `Changed ${describeFiles(this.files.root, tooLarge)}, which ${tooLarge.length === 1 ? "is" : "are"} too large to undo here.`,
-        );
-      }
-      const { edits, files, history } = await this.editor.recordChanges(
-        before.contents,
-        after.contents,
-      );
-      onEvent({
-        type: "finish",
-        history,
-        files: files.map((file) => path.relative(this.files.root, file)),
-        changes: edits.map((edit) => getTurnChange(this.files.root, edit)),
-        error,
-        notes,
-      });
     } finally {
-      rmSync(outputDirectory, { recursive: true, force: true });
+      if (outputDirectory !== null) {
+        rmSync(outputDirectory, { recursive: true, force: true });
+      }
       this.pictures.end();
       this.pictureToken = null;
       this.isRunning = false;
@@ -377,7 +395,13 @@ function talk<T>(
       // Anything that isn't JSON isn't a message
       return;
     }
-    take(exchange.read(message));
+    // A message that the exchange doesn't expect, like `null`, is left out rather than stopping
+    // the editor
+    try {
+      take(exchange.read(message));
+    } catch {
+      return;
+    }
   });
   take(exchange.start);
   return child;

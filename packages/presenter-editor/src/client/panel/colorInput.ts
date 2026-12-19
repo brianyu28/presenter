@@ -133,7 +133,10 @@ function createColorPicker(
     ariaLabel: "Hex color",
     spellcheck: false,
     onchange: () => {
-      const hex = hexInput.value.trim().replace(/^#?/, "#");
+      const typed = hexInput.value.trim().replace(/^#/, "");
+      // Short colors like #f80 have each digit twice
+      const digits = /^[0-9a-f]{3,4}$/i.test(typed) ? typed.replace(/./g, "$&$&") : typed;
+      const hex = `#${digits}`;
       if (/^#([0-9a-f]{6}|[0-9a-f]{8})$/i.test(hex)) {
         const color = getColorFromHex(hex, 1);
         hsv = getHsv(color);

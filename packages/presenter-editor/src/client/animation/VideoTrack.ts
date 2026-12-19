@@ -389,7 +389,8 @@ export class VideoTrack {
       onMove: (distance) => {
         const time = initial + distance * scale;
         const snapped = this.snap(time, [initial]);
-        value = snapped ?? Math.max(TIME_STEP, Math.round(time / TIME_STEP) * TIME_STEP);
+        // Snapping can be to the slide's start, or to something before it
+        value = Math.max(TIME_STEP, snapped ?? Math.round(time / TIME_STEP) * TIME_STEP);
         line.style.left = view.getPosition(value);
       },
       onFinish: (hasMoved) => {

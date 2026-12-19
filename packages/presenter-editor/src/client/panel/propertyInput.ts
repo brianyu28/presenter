@@ -73,10 +73,15 @@ export function createPropertyInput(
       step: "any",
       placeholder: emptyLabel,
       value: value === null ? "" : String(Number(value.toFixed(3))),
-      onchange: () =>
+      onchange: () => {
+        // Something that isn't a number yet, like "-", reads as empty, which would clear it
+        if (input.validity.badInput) {
+          return;
+        }
         submit(
           input.value === "" || !Number.isFinite(input.valueAsNumber) ? null : input.valueAsNumber,
-        ),
+        );
+      },
     });
     return input;
   }

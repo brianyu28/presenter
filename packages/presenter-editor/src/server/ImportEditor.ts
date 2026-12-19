@@ -49,7 +49,7 @@ export class ImportEditor {
       return added.localName;
     }
     const baseName = name === "default" ? getPascalCase(source.split("/").at(-1)!) : name;
-    const localName = getUnusedName(this.module, baseName);
+    const localName = getUnusedName(this.module, baseName, this.addedNames);
     names.push({ name, localName });
     return localName;
   }

@@ -1,6 +1,6 @@
 import path from "path";
 
-import type { ImportDeclaration } from "@babel/types";
+import type { ImportDeclaration, Statement } from "@babel/types";
 
 import { Clip, ClipDefinition, ClipImport, ClipName } from "../shared/protocol";
 import { isReference, Located, Node, Variable, walk, withoutTypes } from "./ast";
@@ -14,6 +14,7 @@ import {
 import {
   declaresInScope,
   getAncestors,
+  getDeclaration,
   getDeclaredNames,
   getPatternNames,
   isFunction,
@@ -147,12 +148,29 @@ export function pasteItem(
     const code = pasteItem(module, definitionClip, addImport, { addConstant, position });
     localNames.set(name, addConstant(name, code));
   }
-  const missingName = clip.localNames.find(
-    (name) =>
-      !localNames.has(name) &&
-      (!isSameFile || findTopLevelDeclaration(module, name) === null) &&
-      !clip.definitions.some((definition) => definition.name === name),
-  );
+  const missingName = clip.localNames.find((name) => {
+    if (localNames.has(name) || clip.definitions.some((definition) => definition.name === name)) {
+      return false;
+    }
+    // Anything declared at the top of the same file works, like a `function`, if it comes first
+    const statement = isSameFile
+      ? (module.ast.program.body as Located[]).find((other) =>
+          getDeclaredNames(other as Statement).includes(name),
+        )
+      : undefined;
+    if (statement === undefined) {
+      return true;
+    }
+    // Functions are hoisted, so they can be used before where they're written
+    const isFunctionDeclaration =
+      getDeclaration(statement as Statement)?.type === "FunctionDeclaration";
+    if (!isFunctionDeclaration && statement.start > position) {
+      throw new EditorError(
+        `This uses “${name}”, which is defined after this slide in the code, so it can't be pasted here.`,
+      );
+    }
+    return false;
+  });
   if (missingName !== undefined) {
     throw new EditorError(
       isSameFile

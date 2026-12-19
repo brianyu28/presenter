@@ -91,9 +91,11 @@ export interface EditSettings {
   readonly tolerance: number;
   /** Whether the edit is a movement from the current values, rather than to exact ones */
   readonly isRelative: boolean;
+  /** Whether the edit is from dragging objects to move them */
+  readonly isMovement?: boolean;
 }
 
-export const DRAG_SETTINGS: EditSettings = { tolerance: 2, isRelative: true };
+export const DRAG_SETTINGS: EditSettings = { tolerance: 2, isRelative: true, isMovement: true };
 /** Resizing already chooses values that are round. */
 export const RESIZE_SETTINGS: EditSettings = { tolerance: 0.005, isRelative: true };
 export const INPUT_SETTINGS: EditSettings = { tolerance: 0.005, isRelative: false };

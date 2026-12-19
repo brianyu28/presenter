@@ -12,18 +12,44 @@ export interface ModelPart extends InspectedPart {
   readonly uniquePath: string | null;
 }
 
+/** The parts of each model, since they're needed each time the pointer moves over it */
+const partsByModel = new WeakMap<
+  ThreeModelObject,
+  { src: string; nodes: readonly ThreeModelTarget[]; nodeCount: number; parts: ModelPart[] }
+>();
+
 /** Returns the named parts in a model's file, or null if the model hasn't loaded. */
 export function getModelParts(editor: Editor, model: ThreeModelObject): ModelPart[] | null {
+  const cached = partsByModel.get(model);
+  if (
+    cached !== undefined &&
+    cached.src === model.src &&
+    cached.nodes === model.nodes &&
+    cached.nodeCount === model.nodes.length
+  ) {
+    return cached.parts;
+  }
   const inspection = getThreeApi(editor)?.inspectModel(model.src);
   if (inspection == null) {
     return null;
   }
   const parts = inspection.nodes.filter(({ name }) => name !== "");
-  return parts.map((part) => ({
+  const nameCounts = new Map<string, number>();
+  for (const { name } of parts) {
+    nameCounts.set(name, (nameCounts.get(name) ?? 0) + 1);
+  }
+  const modelParts = parts.map((part) => ({
     ...part,
     node: model.nodes.find((node) => isNodeFor(node, part)),
-    uniquePath: getUniquePath(part, parts),
+    uniquePath: nameCounts.get(part.name) === 1 ? null : getUniquePath(part, parts),
   }));
+  partsByModel.set(model, {
+    src: model.src,
+    nodes: model.nodes,
+    nodeCount: model.nodes.length,
+    parts: modelParts,
+  });
+  return modelParts;
 }
 
 /** Whether a node changes a part, the way that Presenter.js 3D matches them. */
@@ -59,10 +85,8 @@ export function findPickedPart(
     .sort((first, second) => first.path.length - second.path.length)[0];
 }
 
+/** Returns the shortest end of a part's path that's only its own, given that its name isn't. */
 function getUniquePath(part: InspectedPart, parts: readonly InspectedPart[]): string | null {
-  if (parts.filter(({ name }) => name === part.name).length === 1) {
-    return null;
-  }
   for (let length = 2; length <= part.path.length; length++) {
     const end = part.path.slice(-length);
     // A path can't skip over parts without names

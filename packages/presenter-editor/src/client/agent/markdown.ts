@@ -37,6 +37,10 @@ const markdown = new Marked({
       const text = escapeHtml(token.text);
       return "block" in token && token.block ? `<p>${text.trim()}</p>\n` : text;
     },
+    // Text after a tag like `<code>` is passed through as it is, since marked takes it as raw HTML
+    text(token: Tokens.Text | Tokens.Escape): string | false {
+      return "escaped" in token && token.escaped ? escapeHtml(token.text) : false;
+    },
     link({ href, title, tokens }: Tokens.Link): string {
       const text = this.parser.parseInline(tokens);
       const url = getSafeUrl(href);

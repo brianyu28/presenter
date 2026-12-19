@@ -199,6 +199,14 @@ export class SourceEditor {
 
   undo(): HistoryState {
     const edits = this.undoStack.at(-1);
+    // A step that can't be undone anymore is dropped, so that the ones before it still can be
+    const changed = edits?.find(({ file, after }) => !isUnchanged(file, after));
+    if (changed !== undefined) {
+      this.undoStack.pop();
+      throw new EditorError(
+        `${path.basename(changed.file)} has been changed outside of the editor, so this can no longer be undone.`,
+      );
+    }
     if (edits !== undefined) {
       writeEdits(edits.map(({ file, before, after }) => ({ file, before: after, after: before })));
       this.undoStack.pop();

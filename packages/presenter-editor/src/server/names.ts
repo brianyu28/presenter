@@ -27,7 +27,8 @@ const RESERVED_NAMES = new Set(
   (
     "break case catch class const continue debugger default delete do else enum export extends " +
     "false finally for function if import in instanceof let new null package return static super " +
-    "switch this throw true try typeof var void while with yield"
+    "switch this throw true try typeof var void while with yield await interface public private " +
+    "protected implements"
   ).split(" "),
 );
 

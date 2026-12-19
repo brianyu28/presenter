@@ -349,7 +349,11 @@ export class CodePanel {
           const { selectionEnd, selectionStart } = input;
           input.setSelectionRange(lineStart, lineStart + INDENT.length);
           document.execCommand("delete");
-          input.setSelectionRange(selectionStart - INDENT.length, selectionEnd - INDENT.length);
+          // The cursor could have been in the indent that was removed
+          input.setSelectionRange(
+            Math.max(lineStart, selectionStart - INDENT.length),
+            Math.max(lineStart, selectionEnd - INDENT.length),
+          );
         }
       } else {
         document.execCommand("insertText", false, INDENT);
@@ -358,7 +362,8 @@ export class CodePanel {
       // Starts the new line where the last one did
       event.preventDefault();
       const lineStart = input.value.lastIndexOf("\n", input.selectionStart - 1) + 1;
-      const indent = /^[ \t]*/.exec(input.value.slice(lineStart))![0];
+      // Only the indent before the cursor, since what's after it moves to the new line
+      const indent = /^[ \t]*/.exec(input.value.slice(lineStart, input.selectionStart))![0];
       const before = input.value[input.selectionStart - 1] ?? "";
       document.execCommand(
         "insertText",

@@ -47,6 +47,8 @@ export class MotionGhost {
     if (
       selection.main === null ||
       session === null ||
+      // A reload can take away the slide that was on the screen
+      this.editor.slide === null ||
       buildIndex === 0 ||
       dragging.isActive ||
       playback.isPlaying ||

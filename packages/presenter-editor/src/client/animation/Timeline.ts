@@ -1,6 +1,6 @@
 import { Child, copyText, createElement } from "../interface/dom";
 import { createIcon } from "../interface/icons";
-import { getPartText, getTimeText } from "./animations";
+import { getClockText, getPartText, getTimeText } from "./animations";
 import type { Waveform } from "./AudioTrack";
 import {
   followPointer,
@@ -141,11 +141,15 @@ export class Timeline {
     releaseFocus: () => this.releaseFocus(),
   });
   private readonly tracks = createElement("div", { className: "tracks" }, [
-    this.ruler,
-    this.videoTrack.audioRow,
-    this.rows,
-    this.videoTrack.marks,
-    createElement("div", { className: "playhead-area" }, [this.playhead]),
+    // Lines that go across every row, like the playhead, are as tall as all of the rows, which
+    // can be taller than what's scrolled into view
+    createElement("div", { className: "tracks-content" }, [
+      this.ruler,
+      this.videoTrack.audioRow,
+      this.rows,
+      this.videoTrack.marks,
+      createElement("div", { className: "playhead-area" }, [this.playhead]),
+    ]),
   ]);
   private readonly toggle = createElement(
     "button",
@@ -156,7 +160,7 @@ export class Timeline {
     [createIcon("chevronDown")],
   );
   private readonly summary = createElement("span", { className: "summary" });
-  /** Where the playhead is in the video, in a presentation with a soundtrack, which copies it */
+  /** How far into the slide the playhead is, in a presentation with a soundtrack, which copies it */
   private readonly clock = createElement("button", {
     className: "playhead-clock",
     hidden: true,
@@ -384,19 +388,19 @@ export class Timeline {
     // The time is only worth showing in a video, where it's lined up with the soundtrack
     this.clock.hidden = time === null || this.videoTrack.video === null;
     if (time !== null) {
-      this.clock.textContent = this.getTimeText(time);
-      this.clock.title = `The playhead’s time in the video, which is ${getTimeText(time)} into this slide. Click to copy it in milliseconds.`;
+      this.clock.textContent = getClockText(time);
+      this.clock.title =
+        "The playhead’s time since the slide started. Click to copy it in milliseconds.";
     }
   }
 
-  /** Copies the playhead's time in the video, in milliseconds, as it's shown to a hundredth. */
+  /** Copies the playhead's time since the slide started, in milliseconds, as it's shown. */
   private copyClock(): void {
     const { clock, playheadTime } = this;
-    const video = this.videoTrack.video;
-    if (playheadTime === null || video === null) {
+    if (playheadTime === null || this.videoTrack.video === null) {
       return;
     }
-    const milliseconds = Math.max(Math.round((video.slideStart + playheadTime) / 10) * 10, 0);
+    const milliseconds = Math.max(Math.round(playheadTime / 10) * 10, 0);
     void copyText(String(milliseconds)).then((isCopied) => {
       if (isCopied) {
         clock.classList.add("copied");

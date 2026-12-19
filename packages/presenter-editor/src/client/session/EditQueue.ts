@@ -54,6 +54,8 @@ export class EditQueue {
   private readonly queue: QueuedAction[] = [];
   private isRunning = false;
   private pending: PendingEdit | null = null;
+  /** The edit that's being undone because it went wrong, which only has to be undone once */
+  private undoing: PendingEdit | null = null;
 
   private readonly beforeRunHooks: (() => void)[] = [];
 
@@ -272,9 +274,14 @@ export class EditQueue {
       return false;
     }
     window.setTimeout(async () => {
-      if (this.editor.session !== session || this.pendingEdit !== pendingEdit) {
+      if (
+        this.editor.session !== session ||
+        this.pendingEdit !== pendingEdit ||
+        this.undoing === pendingEdit
+      ) {
         return;
       }
+      this.undoing = pendingEdit;
       this.clear();
       try {
         this.editor.history.show(await api.undo());

@@ -144,11 +144,16 @@ export class SourceFiles {
     const contents = new Map<string, Buffer>();
     const large = new Map<string, string>();
     for (const file of new Set(directories.flatMap((directory) => findFiles(directory)))) {
-      const { mtimeMs, size } = statSync(file);
-      if (size <= MAX_FILE_SIZE) {
-        contents.set(file, readFileSync(file));
-      } else {
-        large.set(file, `${size} ${mtimeMs}`);
+      // A file that can't be read, or that's gone by now, is left out
+      try {
+        const { mtimeMs, size } = statSync(file);
+        if (size <= MAX_FILE_SIZE) {
+          contents.set(file, readFileSync(file));
+        } else {
+          large.set(file, `${size} ${mtimeMs}`);
+        }
+      } catch {
+        continue;
       }
     }
     return { contents, large };
