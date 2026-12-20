@@ -25,12 +25,12 @@
     "watch": "vite build --watch"
   },
   "devDependencies": {
-    "presenter": "^0.14.2",
+    "presenter": "^0.14.3",
     "typescript": "^6.0.2",
     "vite": "^7.3.1",
     "vite-plugin-dts": "^4.5.4"
   },
   "peerDependencies": {
-    "presenter": ">=0.14.2"
+    "presenter": ">=0.14.3"
   }
 }

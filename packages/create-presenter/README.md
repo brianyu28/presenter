@@ -20,6 +20,8 @@ You can also use `pnpm create presenter`, `yarn create presenter`, or `bun creat
 
 Add `--prettier` to set up [Prettier](https://prettier.io) for formatting code.
 
+Add `--directory <name>` to name the presentation's directory and package yourself, instead of using one made from its name.
+
 With npm, options need an extra `--` before them, as in `npm create presenter my-presentation -- --prettier`. Other package managers don't need it.
 
 The presentation has scripts to run it (`npm run serve`), export it, and open it in the [visual editor](https://www.npmjs.com/package/presenter-editor) (`npm run editor`). The editor isn't installed with the presentation: the first time you open it, it's downloaded once for all of your presentations, and after that it updates itself when there's a new version.
@@ -68,4 +70,39 @@ npm create presenter my-presentation -- --theme ./my-library
 npm create presenter my-presentation -- --theme @scope/my-library
 ```
 
-The library's peer dependencies are installed too, unless they're optional, so a library of 3D objects can list `three` as one. Files in the library's `starter` directory are added to the new presentation in place of the default starter files, which are `src/presentation.ts`, `src/size.ts`, and `src/slides/TitleSlide.ts`. A starter only gets the files it includes, so it can leave out any of these, but it needs a `src/presentation.ts` that exports `presentation`, since `src/main.ts` imports it. A starter can also replace other files, like `index.html`. `{{ projectTitle }}` and `{{ projectName }}` are replaced with the presentation's title and name. The `starter` directory is optional, and without one the presentation gets the default starter files.
+The library's peer dependencies are installed too, unless they're optional, so a library of 3D objects can list `three` as one. Files in the library's `starter` directory are added to the new presentation in place of the default starter files, which are `src/presentation.ts`, `src/size.ts`, and `src/slides/TitleSlide.ts`. A starter only gets the files it includes, so it can leave out any of these, but it needs a `src/presentation.ts` that exports `presentation`, since `src/main.ts` imports it. A starter can also replace other files, like `index.html`. A `package.json` in the starter is combined with the presentation's own instead of replacing it, so it only needs the scripts and dependencies it adds or changes. `{{ projectTitle }}` and `{{ projectName }}` are replaced with the presentation's title and name. The `starter` directory is optional, and without one the presentation gets the default starter files.
+
+## Create a Workspace of Presentations
+
+To keep a set of presentations together with a library that they share, create a workspace:
+
+```bash
+npm create presenter my-course -- --workspace
+```
+
+The workspace has a library in `common`, which shares its TypeScript source directly, and its `starter` directory has the starter files for new presentations. To create a presentation that uses `common`, run this from the workspace's directory:
+
+```bash
+npm run new "My Presentation"
+```
+
+Every package in the workspace is installed together, with a single lockfile. With pnpm and Bun, the versions of Presenter.js, Vite, and TypeScript are set once for the whole workspace, in its catalog. Every package's TypeScript settings come from `tsconfig.base.json`, and with `--prettier`, Prettier is set up once for the whole workspace.
+
+From the workspace's directory, `npm run build` builds every presentation, and `npm run clean` deletes installed and built files to save space until the next `npm install`.
+
+Any presentation or library that's created inside a workspace is added to it in the same way, so `--theme` can also start a presentation from another of the workspace's libraries.
+
+### Share Images
+
+To share an image between presentations, import it in the library:
+
+```typescript
+import { Image } from "presenter";
+import logo from "../images/logo.svg";
+
+export function Logo(props: Partial<Image> | null = null): Image {
+  return Image({ imagePath: logo, width: 600, height: 600, ...props });
+}
+```
+
+The image works when a presentation runs, is built, is exported, or is opened in the visual editor, without copying it into each presentation.

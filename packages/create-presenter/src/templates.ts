@@ -14,10 +14,28 @@ const FILENAMES: Record<string, string> = {
   prettierrc: ".prettierrc",
 };
 
+const DEPENDENCY_FIELDS = ["dependencies", "devDependencies", "peerDependencies"] as const;
+
+export interface PackageJson {
+  [field: string]: unknown;
+  name?: string;
+  scripts?: Record<string, string>;
+  dependencies?: Record<string, string>;
+  devDependencies?: Record<string, string>;
+  peerDependencies?: Record<string, string>;
+  peerDependenciesMeta?: Record<string, { optional?: boolean }>;
+}
+
 /** Adds files from a template, replacing each `{{ name }}` with the matching parameter. */
 export function writeTemplate(
   templateName:
-    "lib" | "lib-built" | "lib-source" | "presentation" | "presentation-starter" | "prettier",
+    | "lib"
+    | "lib-built"
+    | "lib-source"
+    | "presentation"
+    | "presentation-starter"
+    | "prettier"
+    | "workspace",
   projectDirectory: string,
   params: Record<string, string> = {},
 ): void {
@@ -34,7 +52,19 @@ export function writeTemplate(
   }
 }
 
-/** Adds every file in a directory in the same way as a template, replacing any existing files. */
+/** Returns one file from the templates, such as `tsconfig.json`. */
+export function readTemplate(templatePath: string): string {
+  const template = TEMPLATE_FILES[`./templates/${templatePath}`];
+  if (template === undefined) {
+    throw new Error(`There's no template file ${templatePath}.`);
+  }
+  return template;
+}
+
+/**
+ * Adds every file in a directory in the same way as a template, replacing any existing files. A
+ * package.json is combined with the project's own instead, so it only needs what it changes.
+ */
 export function copyTemplate(
   templateDirectory: string,
   projectDirectory: string,
@@ -45,24 +75,77 @@ export function copyTemplate(
       continue;
     }
     const filePath = path.join(entry.parentPath, entry.name);
+    const relativePath = path.relative(templateDirectory, filePath);
     const content = fs.readFileSync(filePath);
+    if (relativePath === "package.json") {
+      const starter = JSON.parse(replaceParams(content.toString(), params)) as PackageJson;
+      updatePackage(projectDirectory, (projectPackage) => mergePackage(projectPackage, starter));
+      continue;
+    }
     // Only text has parameters to replace, and other files such as images contain null bytes
     const isText = !content.includes(0);
     writeFile(
       projectDirectory,
-      path.relative(templateDirectory, filePath),
+      relativePath,
       isText ? replaceParams(content.toString(), params) : content,
     );
   }
 }
 
-function writeFile(projectDirectory: string, filePath: string, content: string | Buffer): void {
+export function readPackage(directory: string): PackageJson {
+  return JSON.parse(fs.readFileSync(path.join(directory, "package.json"), "utf8")) as PackageJson;
+}
+
+/** Changes a project's package.json, keeping its dependencies in order as package managers do. */
+export function updatePackage(
+  directory: string,
+  update: (projectPackage: PackageJson) => void,
+): void {
+  const projectPackage = readPackage(directory);
+  update(projectPackage);
+  for (const field of DEPENDENCY_FIELDS) {
+    const dependencies = projectPackage[field];
+    if (dependencies !== undefined) {
+      projectPackage[field] = Object.fromEntries(
+        Object.entries(dependencies).sort(([a], [b]) => (a < b ? -1 : 1)),
+      );
+    }
+  }
+  fs.writeFileSync(
+    path.join(directory, "package.json"),
+    `${JSON.stringify(projectPackage, null, 2)}\n`,
+  );
+}
+
+/** A string that changes whenever a project's dependencies do, to tell if they need installing. */
+export function getDependencyKey(directory: string): string {
+  const projectPackage = readPackage(directory);
+  return JSON.stringify(DEPENDENCY_FIELDS.map((field) => projectPackage[field]));
+}
+
+/** Adds one package.json to another, combining fields like `scripts` that have entries. */
+function mergePackage(projectPackage: PackageJson, starter: PackageJson): void {
+  for (const [field, value] of Object.entries(starter)) {
+    const current = projectPackage[field];
+    projectPackage[field] = isRecord(value) && isRecord(current) ? { ...current, ...value } : value;
+  }
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+export function writeFile(
+  projectDirectory: string,
+  filePath: string,
+  content: string | Buffer,
+): void {
   const { dir, base } = path.parse(filePath);
   const directory = path.join(projectDirectory, dir);
   fs.mkdirSync(directory, { recursive: true });
   fs.writeFileSync(path.join(directory, FILENAMES[base] ?? base), content);
 }
 
-function replaceParams(template: string, params: Record<string, string>): string {
+export function replaceParams(template: string, params: Record<string, string>): string {
   return template.replace(/{{\s*(\w+)\s*}}/g, (placeholder, name) => params[name] ?? placeholder);
 }

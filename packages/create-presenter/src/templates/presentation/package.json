@@ -18,6 +18,6 @@
     "vite": "^7.3.1"
   },
   "dependencies": {
-    "presenter": "^0.14.2"
+    "presenter": "^0.14.3"
   }
 }

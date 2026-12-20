@@ -1,0 +1,13 @@
+{
+  "name": "{{ projectName }}",
+  "private": true,
+  "description": "Presenter.js presentations that share a library",
+  "scripts": {
+    "new": "create-presenter --theme ./common",
+    "build": "{{ buildCommand }}",
+    "clean": "node -e \"const fs = require('fs'); for (const dir of ['.', ...fs.readdirSync('.')]) for (const name of ['node_modules', 'dist']) fs.rmSync(dir + '/' + name, { recursive: true, force: true })\""
+  },
+  "devDependencies": {
+    "create-presenter": "^{{ version }}"
+  }
+}

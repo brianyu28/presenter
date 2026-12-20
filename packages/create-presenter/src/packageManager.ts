@@ -2,14 +2,23 @@ import { execSync } from "child_process";
 import * as fs from "fs";
 import * as path from "path";
 
+import { readPackage } from "./templates";
+
+const USER_AGENT = process.env["npm_config_user_agent"] ?? "";
+
 /** Returns the package manager that started this command, such as `pnpm` for `pnpm create`. */
 export function getPackageManager(): string {
-  const userAgent = process.env["npm_config_user_agent"] ?? "";
-  return /^(bun|pnpm|yarn)\//.exec(userAgent)?.[1] ?? "npm";
+  return /^(bun|pnpm|yarn)\//.exec(USER_AGENT)?.[1] ?? "npm";
 }
 
-export function installPackages(packageManager: string, projectDirectory: string): void {
-  execSync(`${packageManager} install`, { cwd: projectDirectory, stdio: "inherit" });
+/** The version for a dependency on another package in the workspace. */
+export function getWorkspaceVersion(packageManager: string): string {
+  // npm and Yarn 1 link a workspace's packages by name, and don't understand `workspace:`
+  return packageManager === "npm" || USER_AGENT.startsWith("yarn/1.") ? "*" : "workspace:*";
+}
+
+export function installPackages(packageManager: string, directory: string): void {
+  execSync(`${packageManager} install`, { cwd: directory, stdio: "inherit" });
 }
 
 /**
@@ -32,37 +41,19 @@ export function addTheme(packageManager: string, projectDirectory: string, theme
   });
 
   const name = getDependencyNames(projectDirectory).find((name) => !previousNames.includes(name));
-  if (name === undefined) {
-    throw new Error(`Could not install ${theme}.`);
+  if (name !== undefined) {
+    // In a workspace, npm installs packages in the workspace's own node_modules
+    for (let directory = projectDirectory; ; directory = path.dirname(directory)) {
+      const libraryDirectory = path.join(directory, "node_modules", name);
+      if (fs.existsSync(libraryDirectory)) {
+        return libraryDirectory;
+      }
+      if (directory === path.dirname(directory)) {
+        break;
+      }
+    }
   }
-  const libraryDirectory = path.join(projectDirectory, "node_modules", name);
-  addPeerDependencies(packageManager, projectDirectory, libraryDirectory);
-  return libraryDirectory;
-}
-
-/**
- * Installs what a library needs the presentation to have, like `three` for a library of 3D
- * objects. Package managers don't install these for a library that's linked from a directory.
- */
-function addPeerDependencies(
-  packageManager: string,
-  projectDirectory: string,
-  libraryDirectory: string,
-): void {
-  const library = JSON.parse(fs.readFileSync(path.join(libraryDirectory, "package.json"), "utf8"));
-  const peers: Record<string, string> = library.peerDependencies ?? {};
-  const meta: Record<string, { optional?: boolean }> = library.peerDependenciesMeta ?? {};
-  const installed = getDependencyNames(projectDirectory);
-  const missing = Object.entries(peers).filter(
-    ([name]) => !installed.includes(name) && meta[name]?.optional !== true,
-  );
-  if (missing.length > 0) {
-    const packages = missing.map(([name, range]) => JSON.stringify(`${name}@${range}`));
-    execSync(`${packageManager} add ${packages.join(" ")}`, {
-      cwd: projectDirectory,
-      stdio: "inherit",
-    });
-  }
+  throw new Error(`Could not install ${theme}.`);
 }
 
 /** Returns the directory of a library that's on this computer, or null if it's one to download. */
@@ -78,25 +69,34 @@ export function getLocalDirectory(theme: string): string | null {
 }
 
 function getDependencyNames(projectDirectory: string): string[] {
-  const packagePath = path.join(projectDirectory, "package.json");
-  return Object.keys(JSON.parse(fs.readFileSync(packagePath, "utf8")).dependencies ?? {});
+  return Object.keys(readPackage(projectDirectory).dependencies ?? {});
 }
 
-/** Whether a project is one of the packages in a pnpm workspace that a parent directory defines. */
-export function isInPnpmWorkspace(projectDirectory: string): boolean {
-  try {
-    const packages = JSON.parse(
-      execSync("pnpm list --recursive --depth -1 --json", {
-        cwd: projectDirectory,
-        stdio: ["ignore", "pipe", "ignore"],
-      }).toString(),
-    ) as { path: string }[];
-    const directory = fs.realpathSync(projectDirectory);
-    return (
-      packages.length > 1 &&
-      packages.some((workspacePackage) => workspacePackage.path === directory)
-    );
-  } catch {
-    return false;
-  }
+/** A command that runs a script in each of a workspace's packages that have it. */
+export function getRecursiveCommand(packageManager: string, script: string): string {
+  const commands: Record<string, string> = {
+    bun: `bun run --filter '*' ${script}`,
+    npm: `npm run ${script} --workspaces --if-present`,
+    pnpm: `pnpm --recursive run ${script}`,
+    yarn: `yarn workspaces foreach --all --exclude . run ${script}`,
+  };
+  return commands[packageManager] ?? commands["npm"]!;
+}
+
+/**
+ * A command that opens the visual editor. It runs the latest version without installing it, since
+ * the editor is downloaded once for everyone's presentations and updates itself.
+ */
+export function getEditorCommand(packageManager: string): string {
+  const commands: Record<string, string> = {
+    bun: "bunx presenter-editor",
+    pnpm: "pnpm dlx presenter-editor",
+  };
+  // Without --yes, npx asks before it downloads, which is what running the script asked for
+  return commands[packageManager] ?? "npx --yes presenter-editor";
+}
+
+/** npm needs an extra `--` to pass options along to the command. */
+export function getCreateCommand(packageManager: string): string {
+  return `${packageManager} create presenter my-presentation${packageManager === "npm" ? " --" : ""}`;
 }
