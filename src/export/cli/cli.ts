@@ -12,6 +12,7 @@ import {
 } from "./parseOptions";
 import { runEdit } from "./runEdit";
 import { EXPORT_TYPES, ExportType, runExport } from "./runExport";
+import { runRelay } from "./runRelay";
 import { ExportStopped } from "./stopping";
 
 /** The exports that each option applies to. Using one with another export is an error. */
@@ -28,10 +29,12 @@ const OPTION_TYPES: Record<string, readonly ExportType[]> = {
 
 const HELP = `Usage: presenter export <type> [options]
        presenter edit [directory] [options]
+       presenter relay [options]
 
 Commands:
   export       Export the presentation in this directory
   edit         Open the visual editor, from the presenter-editor package
+  relay        Run a relay for live presentations (see presenter relay --help)
 
 Types:
   pdf          A PDF with a page for each key build
@@ -65,11 +68,18 @@ Defaults can be set in presenter.config.ts.`;
 async function main(): Promise<void> {
   // Some package managers pass along the `--` that separates their own options
   const args = process.argv.slice(2).filter((arg) => arg !== "--");
-  // The editor has its own options
+  // The editor and relay have their own options
   if (args[0] === "edit") {
+    process.env.PRESENTER_LIVE ??= "off";
     await runEdit(args.slice(1));
     return;
   }
+  if (args[0] === "relay") {
+    await runRelay(args.slice(1));
+    return;
+  }
+  // Exports draw decks without going live
+  process.env.PRESENTER_LIVE = "off";
 
   const { positionals, values } = parseArgs({
     args,

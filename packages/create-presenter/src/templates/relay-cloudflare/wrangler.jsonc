@@ -1,0 +1,21 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "{{ projectName }}",
+  "main": "src/index.ts",
+  "compatibility_date": "2025-12-01",
+  "durable_objects": {
+    "bindings": [
+      { "name": "ROOMS", "class_name": "Room" },
+      { "name": "REGISTRY", "class_name": "Registry" },
+    ],
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room", "Registry"] }],
+  // Serves the relay at your own domain, whose DNS must be on Cloudflare
+  // "routes": [{ "pattern": "live.example.com", "custom_domain": true }],
+  "vars": {
+    // "true" lets anyone open rooms, without the relay's secret or an invite
+    "RELAY_OPEN": "false",
+    // How long rooms are kept after their presenter last left, like "30d", or "never"
+    "EXPIRE_AFTER": "30d",
+  },
+}

@@ -1,3 +1,4 @@
+import { randomBytes } from "crypto";
 import * as fs from "fs";
 import * as path from "path";
 import { parseArgs } from "util";
@@ -37,6 +38,7 @@ const HELP = `Usage: create-presenter [name] [options]
 Options:
   --workspace         Create a workspace of presentations that share a library
   --lib               Create a library to share between presentations
+  --relay <platform>  Create a relay for live presentations, on cloudflare or docker
   --source            Share a library's TypeScript source directly, instead of building it
   --theme <package>   Start a presentation from a library, such as @scope/my-library or ../my-library
   --directory <name>  Name the directory and package, instead of using one made from [name]
@@ -65,6 +67,7 @@ async function main() {
       help: { type: "boolean", short: "h" },
       lib: { type: "boolean" },
       prettier: { type: "boolean" },
+      relay: { type: "string" },
       source: { type: "boolean" },
       theme: { type: "string" },
       workspace: { type: "boolean" },
@@ -72,6 +75,7 @@ async function main() {
   });
   const {
     help,
+    relay,
     lib: isLib = false,
     source: isSource = false,
     theme,
@@ -79,6 +83,18 @@ async function main() {
   } = values;
   if (help) {
     console.log(HELP);
+    return;
+  }
+  if (relay !== undefined) {
+    if (isWorkspace || isLib || isSource || theme !== undefined) {
+      throw new Error(
+        "--relay creates a relay on its own, so it can't be used with other options.",
+      );
+    }
+    if (!isRelayPlatform(relay)) {
+      throw new Error(`--relay must be one of ${RELAY_PLATFORMS.join(", ")}, not "${relay}".`);
+    }
+    await createRelay(positionals.join(" "), values.directory, relay);
     return;
   }
   if (isWorkspace && (isLib || theme !== undefined)) {
@@ -174,6 +190,45 @@ async function main() {
     console.log("To edit it in the visual editor instead, run:");
     console.log(`\n  $ ${packageManager} run editor\n`);
   }
+}
+
+const RELAY_PLATFORMS = ["cloudflare", "docker"] as const;
+type RelayPlatform = (typeof RELAY_PLATFORMS)[number];
+
+function isRelayPlatform(platform: string): platform is RelayPlatform {
+  return RELAY_PLATFORMS.some((name) => name === platform);
+}
+
+/**
+ * Creates a relay for live presentations, with a new secret. Its dependencies aren't installed
+ * here, since it's deployed on its own, often with a different package manager or none.
+ */
+async function createRelay(
+  nameArgument: string,
+  directoryName: string | undefined,
+  platform: RelayPlatform,
+): Promise<void> {
+  console.log(`This utility will help you create a relay for live Presenter.js presentations.\n`);
+  const name = nameArgument || (await input("relay name: (presenter-relay) "));
+  const projectName = getPackageName(directoryName ?? name) || "presenter-relay";
+  const projectDirectory = path.resolve(projectName);
+  if (fs.existsSync(projectDirectory)) {
+    throw new Error(`Directory '${projectName}' already exists.`);
+  }
+
+  const relaySecret = randomBytes(24).toString("base64url");
+  writeTemplate(`relay-${platform}`, projectDirectory, {
+    projectName,
+    projectTitle: name.replace(/["\\<>&]/g, "").trim() || "Presenter.js relay",
+    relaySecret,
+  });
+
+  const secretFile = platform === "cloudflare" ? ".dev.vars" : ".env";
+  console.log(`\n\x1b[32mSuccess! Created relay "${projectName}" at ${projectDirectory}\x1b[0m`);
+  console.log(
+    `\nIts secret is in ${secretFile}. Presentations use it to open rooms, so keep it private.`,
+  );
+  console.log(`\nTo deploy it, see ${projectName}/README.md.\n`);
 }
 
 /** Creates a workspace with a library, `common`, for the presentations that are added to it. */

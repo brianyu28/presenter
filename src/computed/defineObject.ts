@@ -1,6 +1,8 @@
+import { LiveProps } from "../live/values/LiveValue";
 import { Text } from "../objects/Text";
 import { BoundingBox } from "../types/BoundingBox";
 import { Interpolator } from "../types/Interpolator";
+import { ObjectLoader } from "../types/ObjectLoader";
 import { Size } from "../types/Size";
 import { SlideObject } from "../types/SlideObject";
 
@@ -86,6 +88,12 @@ export interface ObjectDefinition<P extends object> {
 
   /** Ways to blend this kind of object's properties, which are tried before the built-in ones. */
   readonly interpolators?: Interpolator<any>[];
+
+  /**
+   * What this kind of object needs to load before it can be drawn, like a package that's only
+   * imported when used. Presentations load it before they start, and redraw when it's ready.
+   */
+  readonly loader?: ObjectLoader & { readonly load: () => Promise<unknown> };
 }
 
 /** An object whose drawing comes from its definition's `draw` function. */
@@ -97,7 +105,7 @@ export type ComputedObject<P extends object> = SlideObject &
 
 /** Makes an object of a kind made with `defineObject`. */
 export type ComputedObjectConstructor<P extends object> = ((
-  props?: Partial<P & Omit<SlideObject, "objectType">> | null,
+  props?: LiveProps<P & Omit<SlideObject, "objectType">> | null,
 ) => ComputedObject<P>) & {
   /** How this kind of object is drawn. */
   readonly definition: ObjectDefinition<P>;
@@ -110,7 +118,7 @@ export type ComputedObjectConstructor<P extends object> = ((
 export function defineObject<P extends object>(
   definition: ObjectDefinition<P>,
 ): ComputedObjectConstructor<P> {
-  const create = (props: Partial<P & Omit<SlideObject, "objectType">> | null = null) =>
+  const create = (props: LiveProps<P & Omit<SlideObject, "objectType">> | null = null) =>
     SlideObject({
       ...definition.defaults,
       ...props,

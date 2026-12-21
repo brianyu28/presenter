@@ -1,0 +1,13 @@
+{
+  "name": "{{ projectName }}",
+  "version": "0.1.0",
+  "description": "A relay for live Presenter.js presentations, in a container",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "presenter relay --data ./data"
+  },
+  "dependencies": {
+    "presenter": "^0.14.3"
+  }
+}

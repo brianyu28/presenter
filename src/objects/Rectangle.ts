@@ -1,3 +1,4 @@
+import { LiveProps } from "../live/values/LiveValue";
 import { Anchor, DEFAULT_ANCHOR } from "../types/Anchor";
 import { Color, DEFAULT_COLOR } from "../types/Color";
 import { ObjectType } from "../types/ObjectType";
@@ -17,7 +18,7 @@ export interface Rectangle extends SlideObject {
   readonly y: number;
 }
 
-export function Rectangle(props: Partial<Rectangle> | null = null): Rectangle {
+export function Rectangle(props: LiveProps<Rectangle> | null = null): Rectangle {
   return SlideObject({
     objectType: ObjectType.RECTANGLE,
     anchor: DEFAULT_ANCHOR,
@@ -30,6 +31,6 @@ export function Rectangle(props: Partial<Rectangle> | null = null): Rectangle {
     width: 100,
     x: 0,
     y: 0,
-    ...props,
+    ...(props as Partial<Rectangle> | null),
   });
 }

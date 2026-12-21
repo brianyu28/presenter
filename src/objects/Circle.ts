@@ -1,3 +1,4 @@
+import { LiveProps } from "../live/values/LiveValue";
 import { Anchor } from "../types/Anchor";
 import { Color, DEFAULT_COLOR } from "../types/Color";
 import { ObjectType } from "../types/ObjectType";
@@ -18,7 +19,7 @@ export interface Circle extends SlideObject {
   readonly y: number;
 }
 
-export function Circle(props: Partial<Circle> | null = null): Circle {
+export function Circle(props: LiveProps<Circle> | null = null): Circle {
   return SlideObject({
     objectType: ObjectType.CIRCLE,
     anchor: Anchor.CENTER,
@@ -29,6 +30,6 @@ export function Circle(props: Partial<Circle> | null = null): Circle {
     radius: DEFAULT_CIRCLE_RADIUS,
     x: 0,
     y: 0,
-    ...props,
+    ...(props as Partial<Circle> | null),
   });
 }

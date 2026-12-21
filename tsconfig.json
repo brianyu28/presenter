@@ -19,6 +19,7 @@
   "exclude": [
     "./examples",
     "./packages",
+    "./scripts",
     "./dist",
     "./eslint.config.mts",
     "./jest.config.js",

@@ -1,3 +1,4 @@
+import { isLiveValue, LiveProps, LiveValue } from "../live/values/LiveValue";
 import { Alignment, DEFAULT_ALIGNMENT } from "../types/Alignment";
 import { Anchor, DEFAULT_ANCHOR } from "../types/Anchor";
 import { Animate, AnimationParams } from "../types/Animate";
@@ -100,10 +101,10 @@ export interface Text extends SlideObject, TextStyle {
  * `Text(0.85, { format: { style: "percent" } })` shows "85%".
  */
 export function Text(
-  text: TextContent | number = "",
-  props: Partial<Omit<Text, "objectType" | "text">> | null = null,
+  text: TextContent | number | LiveValue<TextContent | number> = "",
+  props: LiveProps<Omit<Text, "objectType" | "text">> | null = null,
 ): Text {
-  const content = typeof text === "number" ? { text: "", value: text } : { text, value: null };
+  const content = getContentProps(text);
   return SlideObject({
     objectType: ObjectType.TEXT,
     alignment: DEFAULT_ALIGNMENT,
@@ -125,8 +126,23 @@ export function Text(
     x: 0,
     y: 0,
     ...DEFAULT_TEXT_STYLE,
-    ...props,
+    ...(props as Partial<Text> | null),
   });
+}
+
+/** Returns the `text` and `value` for what a text object is made with. */
+function getContentProps(text: TextContent | number | LiveValue<TextContent | number>): {
+  text: TextContent;
+  value: number | null;
+} {
+  if (isLiveValue(text)) {
+    // A live value can be a number or text, so each property takes the part that applies
+    return {
+      text: text.map((content) => (typeof content === "number" ? "" : content)) as never,
+      value: text.map((content) => (typeof content === "number" ? content : null)) as never,
+    };
+  }
+  return typeof text === "number" ? { text: "", value: text } : { text, value: null };
 }
 
 /**

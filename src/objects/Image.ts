@@ -1,3 +1,4 @@
+import { LiveProps } from "../live/values/LiveValue";
 import { Anchor, DEFAULT_ANCHOR } from "../types/Anchor";
 import { ObjectType } from "../types/ObjectType";
 import { SlideObject } from "../types/SlideObject";
@@ -15,7 +16,7 @@ export interface Image extends SlideObject {
   readonly y: number;
 }
 
-export function Image(props: Partial<Image> | null = null): Image {
+export function Image(props: LiveProps<Image> | null = null): Image {
   return SlideObject({
     objectType: ObjectType.IMAGE,
     anchor: DEFAULT_ANCHOR,
@@ -27,6 +28,6 @@ export function Image(props: Partial<Image> | null = null): Image {
     width: 100,
     x: 0,
     y: 0,
-    ...props,
+    ...(props as Partial<Image> | null),
   });
 }

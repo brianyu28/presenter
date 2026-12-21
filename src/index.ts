@@ -14,6 +14,14 @@ export {
 export { progressBetween } from "./computed/progressBetween";
 export { IFrame } from "./extras/IFrame";
 export { ScreenCapture } from "./extras/ScreenCapture";
+export type { LiveOptions } from "./live/client/LiveOptions";
+export {
+  isLiveValue,
+  type Live,
+  type LiveData,
+  type LiveProps,
+  LiveValue,
+} from "./live/values/LiveValue";
 export { Arrow } from "./objects/Arrow";
 export { Circle } from "./objects/Circle";
 export { Grid, type GridCellSize, type GridCellsProps, type GridProps } from "./objects/Grid";
@@ -23,6 +31,7 @@ export { Line } from "./objects/Line";
 export { Mask } from "./objects/Mask";
 export { Path } from "./objects/Path";
 export { Polygon } from "./objects/Polygon";
+export { QRCode, type QRCodeProps } from "./objects/QRCode";
 export { Rectangle } from "./objects/Rectangle";
 export { Spotlight } from "./objects/Spotlight";
 export { SVG } from "./objects/SVG";
@@ -76,6 +85,7 @@ export { interpolateNumber } from "./utils/interpolate/interpolateNumber";
 export { retypeText, switchText } from "./utils/interpolate/textInterpolators";
 export { getBoundingBox } from "./utils/layout/getBoundingBox";
 export { getSizingFunctions } from "./utils/layout/getSizingFunctions";
+export type { QRErrorCorrection } from "./utils/objects/qr/qrEncoder";
 export { formatNumber } from "./utils/objects/text/formatNumber";
 export { getTextContent } from "./utils/objects/text/getTextContent";
 export { getTextContentLength } from "./utils/objects/text/getTextContentLength";

@@ -1,7 +1,11 @@
+import { resolveObjectState } from "../../live/values/resolveLiveValues";
 import { AnimationType } from "../../types/AnimationType";
 import { Slide } from "../../types/Slide";
 import { SlideObject } from "../../types/SlideObject";
-import { updateObjectStateWithAnimation } from "../animate/updateObjectStateWithAnimation";
+import {
+  animateObject,
+  updateObjectStateWithAnimation,
+} from "../animate/updateObjectStateWithAnimation";
 import { getObjectChildren } from "./getObjectChildren";
 
 interface Args {
@@ -33,6 +37,9 @@ export function getObjectState({
     updateObjectStateWithAnimation(objectState, animation, buildTime);
   }
 
+  // Live values, like audience responses, are read last, once animations have set them
+  resolveObjectState(objectState, animateObject);
+
   return objectState;
 }
 
@@ -56,7 +63,7 @@ export function getInitialObjectState(slide: Slide): Map<SlideObject, SlideObjec
   addObjects(slide.objects);
   for (const animation of slide.animations.flat()) {
     if (animation.type !== AnimationType.PAUSE) {
-      addObjects(getObjectChildren(animation.props));
+      addObjects(getObjectChildren(animation.props as Partial<SlideObject>));
     }
   }
 

@@ -1,0 +1,557 @@
+import { DeckHost, getDeckChannel, runDeckCommand } from "../../navigator/NavigatorBridge";
+import { getSpeakerNotes } from "../../utils/slide/getSpeakerNotes";
+import { LiveInput } from "../inputs/LiveInput";
+import {
+  BuildPosition,
+  CHANNELS,
+  CommandChannel,
+  PointerChannel,
+  PreviewChannel,
+  RemoteChannel,
+  RemoteInput,
+} from "../protocol/channels";
+import {
+  AudienceState,
+  ClientMessage,
+  HelloMessage,
+  LIVE_PROTOCOL_VERSION,
+  LiveAudience,
+  LiveCredential,
+  Presence,
+  RELAY_PATHS,
+  ServerMessage,
+} from "../protocol/messages";
+import { liveStore } from "../values/liveStore";
+import { ResolvedLiveConfig } from "./LiveOptions";
+import {
+  getPageUrl,
+  getSocketUrl,
+  LiveSocket,
+  LiveSocketError,
+  LiveSocketStatus,
+} from "./LiveSocket";
+
+/** What a live session needs from the renderer that's presenting the deck. */
+export interface LiveHost extends DeckHost {
+  /** Returns a small image of a build, as a data URL. */
+  renderImage(position: BuildPosition, width: number): string | null;
+  /** Called when the session's status or details change, to update what shows them. */
+  onChange(): void;
+  /** Shows a reaction over the slides. */
+  showReaction(emoji: string): void;
+  /** Shows the remote's pointer over the slides, or hides it with `null`. */
+  showPointer(pointer: PointerChannel): void;
+  /** Called with what the relay says about responses, presence and reactions. */
+  onRelayMessage(message: ServerMessage): void;
+}
+
+/** What the navigator's live panel shows. */
+export interface LiveSessionStatus {
+  /** Whether the deck is connected to its relay, or set not to be, like while rehearsing. */
+  readonly live: boolean;
+  readonly status: LiveSocketStatus;
+  readonly error: LiveSocketError | null;
+  readonly room: string;
+  readonly audienceUrl: string | null;
+  readonly remoteUrl: string | null;
+  readonly presence: Presence;
+  readonly sampleData: boolean;
+  /** Whether this relay needs a secret or invite from the presenter. */
+  readonly needsCredential: boolean;
+  readonly canStartTunnel: boolean;
+  readonly tunnelStatus: "off" | "starting" | "on" | "stopping" | "failed";
+}
+
+const PREVIEW_WIDTH = 640;
+const PREVIEW_DELAY = 150;
+/** How often to update previews while live values change them, in milliseconds. */
+const PREVIEW_REFRESH = 2000;
+const NO_PRESENCE: Presence = { presenter: true, remotes: 0, viewers: 0 };
+
+/**
+ * The presenter's side of a live talk: keeps the relay up to date with the slide that's showing
+ * and which inputs are open, takes commands from phone remotes, and passes responses to live
+ * values.
+ */
+export class LiveSession {
+  private readonly host: LiveHost;
+  private readonly config: ResolvedLiveConfig;
+  private readonly socket: LiveSocket;
+  private status: LiveSocketStatus = "connecting";
+  private error: LiveSocketError | null = null;
+  private key: string | null = null;
+  private epoch: string | null = null;
+  private publicUrl: string | null = null;
+  private presence = NO_PRESENCE;
+  private credential: LiveCredential | null;
+  private tunnelStatus: LiveSessionStatus["tunnelStatus"] = "off";
+  private isLive: boolean;
+
+  /** Inputs the remote opened or closed, overriding the slide. */
+  private readonly overrides = new Map<string, boolean>();
+  private overrideSlide: number | null = null;
+  private lastAudience = "";
+  private lastRemote = "";
+  private previewTimer: ReturnType<typeof setTimeout> | null = null;
+  private lastPreview = 0;
+  private readonly unsubscribe: () => void;
+
+  constructor(host: LiveHost, config: ResolvedLiveConfig) {
+    this.host = host;
+    this.config = config;
+    this.credential = config.credential ?? loadStoredCredential(config);
+    liveStore.setSampleData(config.sampleData);
+    this.isLive = loadIsLive(config);
+
+    this.socket = new LiveSocket({
+      url: getSocketUrl(config.url, config.room),
+      paused: !this.isLive,
+      join: () => ({
+        type: "join",
+        protocol: LIVE_PROTOCOL_VERSION,
+        role: "presenter",
+        credential: this.getCredential(),
+        ...(config.maxResponses === null ? {} : { maxEntries: config.maxResponses }),
+      }),
+      onMessage: (message) => this.handleMessage(message),
+      onStatus: (status, error) => {
+        this.status = status;
+        this.error = error;
+        if (status === "refused" && error?.code === "not-allowed") {
+          // A stored key may be out of date, like after the relay's secret changed
+          writeStorage(storageKey(config, "key"), null);
+        }
+        host.onChange();
+      },
+    });
+
+    // Live values changing can change what's on the slide, so previews update too
+    this.unsubscribe = liveStore.subscribe(() => this.schedulePreview());
+
+    if (config.tunnel) {
+      // The dev server opened one by itself; this waits for it
+      void this.startTunnel();
+    }
+  }
+
+  close(): void {
+    this.unsubscribe();
+    this.socket.close();
+    if (this.previewTimer !== null) {
+      clearTimeout(this.previewTimer);
+    }
+    liveStore.reset();
+  }
+
+  getStatus(): LiveSessionStatus {
+    const { config } = this;
+    return {
+      live: this.isLive,
+      status: this.status,
+      error: this.error,
+      room: config.room,
+      audienceUrl: this.getAudienceUrl(),
+      remoteUrl:
+        this.key === null || !this.isLive
+          ? null
+          : `${this.getPageUrl(RELAY_PATHS.remote(config.room))}#key=${encodeURIComponent(this.key)}`,
+      presence: this.presence,
+      sampleData: liveStore.isSampleData,
+      needsCredential:
+        this.status === "refused" &&
+        this.error?.code === "not-allowed" &&
+        !config.hasProvidedCredential,
+      canStartTunnel: config.tunnelPath !== null,
+      tunnelStatus: this.tunnelStatus,
+    };
+  }
+
+  /**
+   * Connects to the relay, or disconnects from it, like while rehearsing. Going off closes every
+   * input on the audience's phones first. This lasts through reloads of this tab.
+   */
+  setLive(live: boolean): void {
+    if (live === this.isLive) {
+      return;
+    }
+    this.isLive = live;
+    storeIsLive(this.config, live);
+    if (live) {
+      this.socket.resume();
+    } else {
+      this.send({ type: "audience", audience: { ...this.getAudience(), inputs: [] } });
+      this.lastAudience = "";
+      this.socket.pause();
+      this.presence = NO_PRESENCE;
+      liveStore.setViewers(0);
+      liveStore.setAudienceUrl(null);
+    }
+    this.host.onChange();
+  }
+
+  /** Shows sample data instead of real responses, or stops, until the deck reloads. */
+  setSampleData(sampleData: boolean): void {
+    liveStore.setSampleData(sampleData);
+    this.update();
+    this.host.onChange();
+  }
+
+  /** Tries again with a relay secret or invite from the presenter. */
+  useCredential(text: string): void {
+    const trimmed = text.trim();
+    if (trimmed.length === 0) {
+      return;
+    }
+    // Invites are two parts with a dot between; anything else is taken as the relay's secret
+    this.credential = /^[\w-]+\.[\w-]+$/.test(trimmed) ? { invite: trimmed } : { secret: trimmed };
+    storeCredential(this.config, this.credential);
+    this.socket.retry();
+  }
+
+  /** Asks the Vite plugin to start or stop a tunnel, so phones on any network can join. */
+  setTunnel(on: boolean): void {
+    void (on ? this.startTunnel() : this.stopTunnel());
+  }
+
+  private async startTunnel(): Promise<void> {
+    const { tunnelPath } = this.config;
+    if (tunnelPath === null || this.tunnelStatus === "starting" || this.tunnelStatus === "on") {
+      return;
+    }
+    this.tunnelStatus = "starting";
+    this.host.onChange();
+    try {
+      const response = await fetch(tunnelPath, { method: "POST" });
+      const result = (await response.json()) as { url?: string; error?: string };
+      if (!response.ok || result.url === undefined) {
+        throw new Error(result.error ?? "The tunnel didn't start.");
+      }
+      this.tunnelStatus = "on";
+      // The relay tells every client its new address; reconnect so this session hears it
+      this.socket.retry();
+    } catch (error) {
+      console.error("Live: couldn't start a tunnel:", error);
+      this.tunnelStatus = "failed";
+    }
+    this.host.onChange();
+  }
+
+  private async stopTunnel(): Promise<void> {
+    const { tunnelPath } = this.config;
+    if (tunnelPath === null || this.tunnelStatus === "off" || this.tunnelStatus === "stopping") {
+      return;
+    }
+    this.tunnelStatus = "stopping";
+    this.host.onChange();
+    try {
+      await fetch(tunnelPath, { method: "DELETE" });
+    } catch (error) {
+      console.error("Live: couldn't close the tunnel:", error);
+    }
+    this.tunnelStatus = "off";
+    // Hear the relay's address on this network again
+    this.socket.retry();
+    this.host.onChange();
+  }
+
+  /** Tells the relay what's showing, after a build settles or inputs change. */
+  update(): void {
+    if (!this.socket.isConnected) {
+      return;
+    }
+    const position = this.host.position();
+    if (this.overrideSlide !== position.slide) {
+      // Opening or closing a slide's input on the remote lasts until the slide changes
+      for (const id of Array.from(this.overrides.keys())) {
+        if (!this.config.inputs.some((input) => input.id === id)) {
+          this.overrides.delete(id);
+        }
+      }
+      this.overrideSlide = position.slide;
+    }
+
+    this.publish(CHANNELS.state, "all", position, true);
+
+    const remoteInputs = this.getRemoteInputs(position);
+    const audience: AudienceState = {
+      ...this.getAudience(),
+      inputs: remoteInputs.filter((input) => input.open).map((input) => input.spec),
+    };
+    const audienceText = JSON.stringify(audience);
+    if (audienceText !== this.lastAudience) {
+      this.lastAudience = audienceText;
+      this.send({ type: "audience", audience });
+    }
+
+    const remote = this.getRemoteChannel(position, remoteInputs);
+    const remoteText = JSON.stringify(remote);
+    if (remoteText !== this.lastRemote) {
+      this.lastRemote = remoteText;
+      this.publish(CHANNELS.remote, "remotes", remote, true);
+    }
+    this.schedulePreview(true);
+  }
+
+  private getAudience(): AudienceState {
+    return { title: this.host.presentation.title || null, names: this.config.names, inputs: [] };
+  }
+
+  /** What remotes show for a build. */
+  getRemoteChannel(
+    position: BuildPosition,
+    inputs: readonly RemoteInput[] = this.getRemoteInputs(position),
+  ): RemoteChannel {
+    const slide = this.host.presentation.slides[position.slide];
+    return {
+      ...position,
+      next: this.host.next(position),
+      notes: slide === undefined ? null : getSpeakerNotes(slide, position.build),
+      inputs,
+      sampleData: liveStore.isSampleData,
+      audienceUrl: this.getAudienceUrl(),
+    };
+  }
+
+  /** Follows a command from a phone remote or the navigator. */
+  handleCommand(command: CommandChannel): void {
+    if (typeof command !== "object" || command === null) {
+      return;
+    }
+    switch (command.action) {
+      case "input":
+        if (typeof command.id === "string" && typeof command.open === "boolean") {
+          this.overrides.set(command.id, command.open);
+          this.update();
+          this.host.onChange();
+        }
+        return;
+      case "sample-data":
+        if (typeof command.on === "boolean") {
+          this.setSampleData(command.on);
+        }
+        return;
+      default:
+        runDeckCommand(this.host, command);
+    }
+  }
+
+  /** Sends the relay a message, like a navigator's review of a response. */
+  sendToRelay(message: ClientMessage): void {
+    this.send(message);
+  }
+
+  /** Whether reactions to an input float over the slides. */
+  private shouldShowReaction(inputId: string): boolean {
+    const position = this.host.position();
+    const input =
+      this.config.inputs.find((candidate) => candidate.id === inputId) ??
+      this.host.inputsAt(position).find((candidate) => candidate.id === inputId);
+    return input?.overlay ?? false;
+  }
+
+  /** Returns the inputs on the current build and for the whole talk, and whether each is open. */
+  private getRemoteInputs(position: BuildPosition): RemoteInput[] {
+    const result: RemoteInput[] = [];
+    const seen = new Set<string>();
+    const add = (input: LiveInput, scope: RemoteInput["scope"]) => {
+      if (seen.has(input.id)) {
+        return;
+      }
+      seen.add(input.id);
+      const isOpen = this.overrides.get(input.id) ?? input.open;
+      result.push({ spec: input.spec, open: isOpen, scope });
+    };
+    for (const input of this.host.inputsAt(position)) {
+      add(input, "slide");
+    }
+    // Inputs for the whole talk are open unless the remote closes them
+    for (const input of this.config.inputs) {
+      add({ ...input, open: true }, "talk");
+    }
+    return result;
+  }
+
+  private handleMessage(message: ServerMessage): void {
+    switch (message.type) {
+      case "hello":
+        this.handleHello(message);
+        return;
+      case "log":
+        liveStore.addEntries(message.entries, message.reset);
+        this.host.onRelayMessage(message);
+        return;
+      case "presence": {
+        const hadRemotes = this.presence.remotes > 0;
+        this.presence = message.presence;
+        liveStore.setViewers(message.presence.viewers);
+        if (!hadRemotes && message.presence.remotes > 0) {
+          this.schedulePreview(true);
+        }
+        this.host.onRelayMessage(message);
+        this.host.onChange();
+        return;
+      }
+      case "reaction":
+        liveStore.addReaction(message.reaction);
+        if (this.shouldShowReaction(message.reaction.input)) {
+          this.host.showReaction(message.reaction.emoji);
+        }
+        this.host.onRelayMessage(message);
+        return;
+      case "message":
+        if (message.channel === CHANNELS.command) {
+          this.handleCommand(message.data as CommandChannel);
+        } else if (message.channel === CHANNELS.pointer) {
+          this.host.showPointer(sanitizePointer(message.data));
+        }
+        return;
+      default:
+        return;
+    }
+  }
+
+  private handleHello(hello: HelloMessage): void {
+    if (hello.key !== undefined) {
+      this.key = hello.key;
+      writeStorage(storageKey(this.config, "key"), hello.key);
+    }
+    this.publicUrl = hello.publicUrl;
+
+    // The relay lost the room, like after a restart, so give it back the responses so far
+    if (this.epoch !== null && this.epoch !== hello.epoch && liveStore.entries.length > 0) {
+      this.send({ type: "restore", entries: liveStore.entries });
+    }
+    this.epoch = hello.epoch;
+
+    liveStore.setAudienceUrl(this.getAudienceUrl());
+    this.lastAudience = "";
+    this.lastRemote = "";
+    this.publishDeck();
+    this.update();
+    this.host.onChange();
+  }
+
+  private publishDeck(): void {
+    this.publish(CHANNELS.deck, "remotes", getDeckChannel(this.host.presentation), true);
+  }
+
+  /** Sends images of the current and next builds to remotes, soon. */
+  private schedulePreview(isPositionChange: boolean = false): void {
+    if (this.presence.remotes === 0 || !this.socket.isConnected) {
+      return;
+    }
+    if (this.previewTimer !== null) {
+      if (!isPositionChange) {
+        return;
+      }
+      clearTimeout(this.previewTimer);
+    }
+    // Live values can change often, so their previews are sent at most every few seconds
+    const delay = isPositionChange
+      ? PREVIEW_DELAY
+      : Math.max(PREVIEW_DELAY, this.lastPreview + PREVIEW_REFRESH - Date.now());
+    this.previewTimer = setTimeout(() => {
+      this.previewTimer = null;
+      this.lastPreview = Date.now();
+      const position = this.host.position();
+      const next = this.host.next(position);
+      const preview: PreviewChannel = {
+        ...position,
+        current: this.host.renderImage(position, PREVIEW_WIDTH),
+        next: next === null ? null : this.host.renderImage(next, PREVIEW_WIDTH),
+      };
+      this.publish(CHANNELS.preview, "remotes", preview, true);
+    }, delay);
+  }
+
+  private getCredential(): LiveCredential {
+    return this.credential ?? { key: readStorage(storageKey(this.config, "key")) ?? "" };
+  }
+
+  private getPageUrl(path: string): string {
+    return getPageUrl(this.publicUrl ?? this.config.url, path);
+  }
+
+  private getAudienceUrl(): string | null {
+    return this.isLive ? this.getPageUrl(RELAY_PATHS.audience(this.config.room)) : null;
+  }
+
+  private publish(channel: string, to: LiveAudience, data: unknown, keep: boolean): void {
+    this.send({ type: "publish", channel, to, data, keep });
+  }
+
+  private send(message: ClientMessage): void {
+    this.socket.send(message);
+  }
+}
+
+function sanitizePointer(data: unknown): PointerChannel {
+  if (typeof data !== "object" || data === null) {
+    return null;
+  }
+  const { x, y } = data as { x?: unknown; y?: unknown };
+  if (
+    typeof x !== "number" ||
+    typeof y !== "number" ||
+    !Number.isFinite(x) ||
+    !Number.isFinite(y)
+  ) {
+    return null;
+  }
+  return { x: Math.min(1, Math.max(0, x)), y: Math.min(1, Math.max(0, y)) };
+}
+
+// What the presenter's browser remembers: the room's key and whether it's live, by relay and room,
+// and the relay's credential, by relay. Whether it's live lasts only as long as the tab.
+
+function storageKey(config: ResolvedLiveConfig, kind: "key" | "enabled"): string {
+  return `presenter.live.${kind}:${config.url}|${config.room}`;
+}
+
+function credentialKey(config: ResolvedLiveConfig): string {
+  return `presenter.live.credential:${config.url}`;
+}
+
+function loadStoredCredential(config: ResolvedLiveConfig): LiveCredential | null {
+  try {
+    return JSON.parse(readStorage(credentialKey(config)) ?? "null") as LiveCredential | null;
+  } catch {
+    return null;
+  }
+}
+
+function storeCredential(config: ResolvedLiveConfig, credential: LiveCredential): void {
+  writeStorage(credentialKey(config), JSON.stringify(credential));
+}
+
+/** Whether the talk is live in this tab: what the Live switch last chose, or `startEnabled`. */
+function loadIsLive(config: ResolvedLiveConfig): boolean {
+  const stored = readStorage(storageKey(config, "enabled"), true);
+  return stored === null ? config.startEnabled : stored === "true";
+}
+
+function storeIsLive(config: ResolvedLiveConfig, live: boolean): void {
+  writeStorage(storageKey(config, "enabled"), String(live), true);
+}
+
+// Storage can be unavailable, like in some private windows
+function readStorage(key: string, isSession: boolean = false): string | null {
+  try {
+    return (isSession ? sessionStorage : localStorage).getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function writeStorage(key: string, value: string | null, isSession: boolean = false): void {
+  try {
+    const storage = isSession ? sessionStorage : localStorage;
+    if (value === null) {
+      storage.removeItem(key);
+    } else {
+      storage.setItem(key, value);
+    }
+  } catch {
+    // Ignored, as above
+  }
+}

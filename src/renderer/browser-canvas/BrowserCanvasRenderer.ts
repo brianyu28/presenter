@@ -1,10 +1,21 @@
-import { shouldRestoreNavigatorAfterHotReload } from "../../navigator/navigatorHotReload";
-import { NavigatorApi, openNavigator } from "../../navigator/openNavigator";
+import { resolveLiveConfig } from "../../live/client/LiveOptions";
+import type { LiveOverlay } from "../../live/client/liveOverlay";
+import type { LiveHost, LiveSession } from "../../live/client/LiveSession";
+import { isLiveInput } from "../../live/inputs/LiveInput";
+import type { BuildPosition } from "../../live/protocol/channels";
+import { liveStore } from "../../live/values/liveStore";
+import { isLiveChangeRunning } from "../../live/values/resolveLiveValues";
+import type { NavigatorView } from "../../navigator/app/startNavigator";
+import { isNavigatorPage } from "../../navigator/link";
+import { DeckHost, NavigatorBridge } from "../../navigator/NavigatorBridge";
+import { openNavigatorWindow } from "../../navigator/openNavigatorWindow";
 import { Presentation } from "../../types/Presentation";
 import { Size } from "../../types/Size";
 import { SlideObject } from "../../types/SlideObject";
 import { getSlideAnimationDuration } from "../../utils/animate/getSlideAnimationDuration";
 import { waitAtMost } from "../../utils/core/waitAtMost";
+import { warnOnce } from "../../utils/core/warnOnce";
+import { isInteractiveElement } from "../../utils/dom/isInteractiveElement";
 import { createPresentationContainer } from "../../utils/presentation/createPresentationContainer";
 import { getImageUrlById } from "../../utils/presentation/getImageUrlById";
 import { getObjectState } from "../../utils/presentation/getObjectState";
@@ -25,6 +36,17 @@ import {
   getAccessibleDescription,
   updateAccessibleDescription,
 } from "./utils/accessibility/accessibleDescription";
+import { ControlStrip, createControlStrip } from "./utils/controls/createControlStrip";
+import { createShortcutHelp, ShortcutHelp } from "./utils/controls/createShortcutHelp";
+import {
+  fullscreenOnOtherScreen,
+  getFullscreenElement,
+  hasExtendedScreen,
+  isFullscreenSupported,
+  keepScreenOnWhileFullscreen,
+  toggleFullscreen,
+} from "./utils/controls/fullscreen";
+import { setupTouchNavigation } from "./utils/controls/setupTouchNavigation";
 import { createCanvasElement } from "./utils/createCanvasElement";
 import { createPath2D } from "./utils/createPath2D";
 import { DEFAULT_OBJECT_RENDERERS } from "./utils/defaultObjectRenderers";
@@ -50,11 +72,23 @@ const MAX_ANIMATED_LAYERS = 8;
 export class BrowserCanvasRenderer {
   props: BrowserCanvasRendererProps;
   state: BrowserCanvasRendererState;
-  navigator: NavigatorApi | null = null;
 
   /** Objects that have thrown while rendering, tracked to avoid logging an error every frame. */
   private readonly failedObjects = new WeakSet<SlideObject>();
-  private readonly previewCanvas = document.createElement("canvas");
+
+  /** The deck's live talk, once it has connected to a relay. */
+  private live: LiveSession | null = null;
+  private liveOverlay: LiveOverlay | null = null;
+  private liveFrameId: number | null = null;
+  /** Where the deck was before Q went to its join slide, to go back to. */
+  private beforeJoinSlide: BuildPosition | null = null;
+
+  /** The deck's side of its navigator windows, for decks that fill their page. */
+  private bridge: NavigatorBridge | null = null;
+  /** The navigator, when this page is one. */
+  private navigatorView: NavigatorView | null = null;
+  private controls: ControlStrip | null = null;
+  private help: ShortcutHelp | null = null;
 
   /** Removes the current presentation's event listeners when aborted. */
   private abortController = new AbortController();
@@ -122,6 +156,20 @@ export class BrowserCanvasRenderer {
       return;
     }
 
+    // Redraw text once its font is available, and while live values animate to new data
+    document.fonts?.addEventListener("loadingdone", () => this.refresh(), { signal });
+    signal.addEventListener(
+      "abort",
+      liveStore.subscribe(() => this.animateLiveChange()),
+    );
+
+    const isFullBody = isFullBodyPresentation(element);
+    if (isFullBody && isNavigatorPage()) {
+      this.state = { ...createBrowserCanvasRendererState(), imageById };
+      await this.presentNavigator(signal);
+      return;
+    }
+
     const container = createPresentationContainer(presentation, element, signal);
     this.state = {
       ...createBrowserCanvasRendererState(),
@@ -132,7 +180,6 @@ export class BrowserCanvasRenderer {
       extrasContainer,
     };
 
-    const isFullBody = isFullBodyPresentation(element);
     const renderSlideFromShortcut = (slideIndex: number | null, buildIndex: number) => {
       // Remember this slide/build so that a shortcut can go back to it
       this.state.shortcutState.previousPosition = {
@@ -143,33 +190,24 @@ export class BrowserCanvasRenderer {
       this.renderSlide(slideIndex ?? this.state.slideIndex, buildIndex);
     };
 
-    const showNavigator = (forceRefresh: boolean = false) => {
-      if (!isFullBody) {
-        return;
-      }
-
-      this.navigator = openNavigator({
-        presentation,
-        shortcutState: this.state.shortcutState,
-        onNavigateToSlide: (slideIndex) => this.renderSlide(slideIndex),
-        onRenderSlide: renderSlideFromShortcut,
-        onNext: (skipIntermediateBuilds) => this.next(skipIntermediateBuilds),
-        onPrevious: (skipIntermediateBuilds) => this.previous(skipIntermediateBuilds),
-        onResizePreview: () => this.updateNavigatorPreviews(),
-        forceRefresh,
-      });
-      this.updateNavigator();
-    };
+    const showNavigator = isFullBody ? () => openNavigatorWindow(presentation) : null;
+    const fullscreenElement = isFullBody ? document.documentElement : container;
 
     setupKeyEventListeners(
       presentation,
       container,
       this.state.shortcutState,
       {
-        onNext: (skipIntermediateBuilds: boolean) => this.next(skipIntermediateBuilds),
-        onPrevious: (skipIntermediateBuilds: boolean) => this.previous(skipIntermediateBuilds),
+        onNext: (skipIntermediateBuilds: boolean) => {
+          this.controls?.hide();
+          this.next(skipIntermediateBuilds);
+        },
+        onPrevious: (skipIntermediateBuilds: boolean) => {
+          this.controls?.hide();
+          this.previous(skipIntermediateBuilds);
+        },
         onRenderSlide: renderSlideFromShortcut,
-        onShowNavigator: () => showNavigator(),
+        onShowNavigator: () => showNavigator?.(),
       },
       {
         focusOnPointerDown: !isFullBody,
@@ -182,8 +220,18 @@ export class BrowserCanvasRenderer {
       "mousemove",
       () => {
         element.style.cursor = "auto";
+        this.controls?.show();
       },
       { signal },
+    );
+    setupTouchNavigation(
+      container,
+      {
+        onNext: () => this.next(),
+        onPrevious: () => this.previous(),
+        onTouch: () => this.controls?.show(),
+      },
+      signal,
     );
 
     element.replaceChildren();
@@ -196,19 +244,159 @@ export class BrowserCanvasRenderer {
     });
     element.appendChild(container);
 
+    const canFullscreen = isFullscreenSupported();
+    if (this.props.controls !== false) {
+      this.controls = createControlStrip(container, {
+        onPrevious: () => this.previous(),
+        onNext: () => this.next(),
+        onNavigator: showNavigator,
+        onFullscreen: canFullscreen ? () => void toggleFullscreen(fullscreenElement) : null,
+        onPresent: () => void this.presentOnTwoScreens(fullscreenElement),
+        onHelp: () => this.help?.toggle(),
+      });
+      const updateControls = () => this.updateControls();
+      for (const type of ["fullscreenchange", "webkitfullscreenchange"]) {
+        document.addEventListener(type, updateControls, { signal });
+      }
+      // Screens change when a projector is plugged in, which changes whether the deck can present
+      (window.screen as Screen & Partial<EventTarget>).addEventListener?.(
+        "change",
+        updateControls,
+        {
+          signal,
+        },
+      );
+    }
+    this.help = createShortcutHelp(container, {
+      hasNavigator: isFullBody,
+      isLive: () => this.live !== null,
+      shortcutKeys: Object.keys(this.state.shortcutState.shortcuts),
+    });
+    keepScreenOnWhileFullscreen(signal);
+    if (isFullBody) {
+      this.bridge = new NavigatorBridge(this.createDeckHost());
+    }
+
+    this.setupKeys(isFullBody ? window : container, fullscreenElement, signal);
+    void this.startLive(signal);
+
     const loadedState = loadPresentationState(presentation, this.props.cacheDurationMinutes);
     if (loadedState !== null) {
       this.renderSlide(loadedState.slideIndex, loadedState.buildIndex);
     } else {
       this.renderSlide(0);
     }
+  }
 
-    // Redraw text once its font is available, for any fonts that weren't loaded before starting
-    document.fonts?.addEventListener("loadingdone", () => this.refresh(), { signal });
-
-    if (shouldRestoreNavigatorAfterHotReload()) {
-      showNavigator(true);
+  /** Shows this page as the deck's navigator, which controls the deck in another window. */
+  private async presentNavigator(signal: AbortSignal): Promise<void> {
+    const { presentation, element } = this.props;
+    const { startNavigator } = await import("../../navigator/app/startNavigator");
+    if (signal.aborted) {
+      return;
     }
+    element.replaceChildren();
+    element.style.cursor = "";
+    this.navigatorView = startNavigator({
+      presentation,
+      shortcutState: this.state.shortcutState,
+      draw: (canvas, position) => this.drawPreview(canvas, position),
+    });
+  }
+
+  /** Draws a build into a preview at the size it's shown, or the end of the deck for `null`. */
+  private drawPreview(canvas: HTMLCanvasElement, position: BuildPosition | null): void {
+    const pixelWidth = Math.round(canvas.clientWidth * (window.devicePixelRatio || 1));
+    if (pixelWidth === 0) {
+      return;
+    }
+    const { size } = this.props.presentation;
+    if (position === null) {
+      canvas.width = pixelWidth;
+      canvas.height = Math.round((pixelWidth * size.height) / size.width);
+      const context = canvas.getContext("2d");
+      if (context !== null) {
+        context.fillStyle = "#000000";
+        context.fillRect(0, 0, canvas.width, canvas.height);
+      }
+      return;
+    }
+    const resolution = Math.min(1, pixelWidth / size.width);
+    this.renderCanvas(canvas, position.slide, position.build, null, 1, resolution);
+  }
+
+  /** Shows the join screen, or the deck's own join slide, while the deck is live. */
+  private toggleJoinScreen(): void {
+    const { live, presentation } = this.props;
+    if (this.liveOverlay === null || this.live === null) {
+      return;
+    }
+    const options = typeof live === "object" ? (live.joinScreen ?? {}) : {};
+    const slideIndex = options.slide ? presentation.slides.indexOf(options.slide) : -1;
+    if (slideIndex === -1) {
+      this.liveOverlay.toggleJoinCode(this.live.getStatus().audienceUrl, options);
+      return;
+    }
+    if (this.state.slideIndex === slideIndex && this.beforeJoinSlide !== null) {
+      const { slide, build } = this.beforeJoinSlide;
+      this.beforeJoinSlide = null;
+      this.renderSlide(slide, build);
+    } else {
+      this.beforeJoinSlide = { slide: this.state.slideIndex, build: this.state.buildIndex };
+      this.renderSlide(slideIndex, 0);
+    }
+  }
+
+  /** Commands from a navigator or phone remote, and what they need to know about the deck. */
+  private createDeckHost(): DeckHost {
+    const { presentation } = this.props;
+    return {
+      presentation,
+      position: () => ({ slide: this.state.slideIndex, build: this.state.buildIndex }),
+      next: (position) => {
+        const next = this.getNextSlideBuild(position.slide, position.build);
+        return next.slideIndex === null ? null : { slide: next.slideIndex, build: next.buildIndex };
+      },
+      goNext: (skipBuilds) => this.next(skipBuilds),
+      goPrevious: (skipBuilds) => this.previous(skipBuilds),
+      goTo: ({ slide, build }) => {
+        const target = presentation.slides[slide];
+        if (target !== undefined) {
+          this.renderSlide(slide, Math.max(0, Math.min(build, target.animations.length)));
+        }
+      },
+      inputsAt: ({ slide, build }) => {
+        const target = presentation.slides[slide];
+        if (target === undefined) {
+          return [];
+        }
+        const objectState = getObjectState({ slide: target, buildIndex: build, buildTime: null });
+        return Array.from(objectState.values()).filter(isLiveInput);
+      },
+    };
+  }
+
+  /** Puts the deck full screen on the other screen and the navigator on this one, if it can. */
+  private async presentOnTwoScreens(fullscreenElement: Element): Promise<void> {
+    const bounds = await fullscreenOnOtherScreen(fullscreenElement);
+    if (bounds === null) {
+      await toggleFullscreen(fullscreenElement);
+    }
+    if (isFullBodyPresentation(this.props.element)) {
+      openNavigatorWindow(this.props.presentation, bounds);
+    }
+  }
+
+  private updateControls(): void {
+    const { slideIndex } = this.state;
+    this.controls?.update({
+      slide: slideIndex,
+      slideCount: this.props.presentation.slides.length,
+      hasPrevious: this.hasPrevious(),
+      hasNext: this.hasNext(),
+      isFullscreen: getFullscreenElement() !== null,
+      canPresent: hasExtendedScreen(),
+    });
   }
 
   /**
@@ -218,9 +406,23 @@ export class BrowserCanvasRenderer {
   destroy(): void {
     this.cancelAnimation();
     this.abortController.abort();
+    this.live?.close();
+    this.live = null;
+    this.liveOverlay?.destroy();
+    this.liveOverlay = null;
+    this.bridge?.close();
+    this.bridge = null;
+    this.navigatorView?.destroy();
+    this.navigatorView = null;
+    this.controls?.destroy();
+    this.controls = null;
+    this.help?.destroy();
+    this.help = null;
+    if (this.liveFrameId !== null) {
+      cancelAnimationFrame(this.liveFrameId);
+      this.liveFrameId = null;
+    }
     this.unmountExtras();
-    this.navigator?.close();
-    this.navigator = null;
     this.state.container?.remove();
     this.state = createBrowserCanvasRendererState();
     this.props.element.style.cursor = "";
@@ -293,13 +495,20 @@ export class BrowserCanvasRenderer {
           getAccessibleDescription(slide, objectState),
         );
       }
-      this.updateNavigator();
+      this.bridge?.update();
+      this.live?.update();
     }
+    this.updateControls();
   }
 
   /** Redraws the current build, e.g. after an image or font finishes loading. */
   private refresh(): void {
     const { buildIndex, canvas, currentAnimationId, slideIndex } = this.state;
+
+    if (this.navigatorView !== null) {
+      this.navigatorView.redraw();
+      return;
+    }
 
     // A running animation will redraw on its next frame
     if (canvas === null || currentAnimationId !== null) {
@@ -307,7 +516,6 @@ export class BrowserCanvasRenderer {
     }
 
     this.renderCanvas(canvas, slideIndex, buildIndex, null, this.props.scale);
-    this.updateNavigator();
   }
 
   private unmountExtras(): void {
@@ -388,58 +596,6 @@ export class BrowserCanvasRenderer {
         }
       }
     }
-  }
-
-  updateNavigator(): void {
-    const { navigator } = this;
-    if (navigator === null) {
-      return;
-    }
-    if (!navigator.isOpen()) {
-      this.navigator = null;
-      return;
-    }
-
-    const { slideIndex, buildIndex } = this.state;
-    const next = this.getNextSlideBuild(slideIndex, buildIndex);
-    navigator.update(slideIndex, buildIndex, next.slideIndex, next.buildIndex);
-    this.updateNavigatorPreviews();
-  }
-
-  private updateNavigatorPreviews(): void {
-    const { navigator } = this;
-    if (navigator === null) {
-      return;
-    }
-
-    const { slideIndex, buildIndex } = this.state;
-    const next = this.getNextSlideBuild(slideIndex, buildIndex);
-    this.renderPreview(navigator.currentCanvas, slideIndex, buildIndex);
-    if (next.slideIndex === null) {
-      this.renderEndCanvas(navigator.nextCanvas);
-    } else {
-      this.renderPreview(navigator.nextCanvas, next.slideIndex, next.buildIndex);
-    }
-  }
-
-  /**
-   * Renders to a canvas in the navigator window. A canvas can only use web fonts from its own
-   * window, so this renders to a canvas in the presentation's window and then copies the result.
-   */
-  private renderPreview(canvas: HTMLCanvasElement, slideIndex: number, buildIndex: number): void {
-    // A hidden preview, or one that hasn't been laid out yet, is drawn once it has a size
-    const { clientWidth, ownerDocument } = canvas;
-    if (clientWidth === 0) {
-      return;
-    }
-
-    // Draw at the size that the preview is shown
-    const pixelWidth = clientWidth * (ownerDocument.defaultView?.devicePixelRatio ?? 1);
-    const resolution = Math.min(1, pixelWidth / this.props.presentation.size.width);
-    this.renderCanvas(this.previewCanvas, slideIndex, buildIndex, null, 1, resolution);
-    canvas.width = this.previewCanvas.width;
-    canvas.height = this.previewCanvas.height;
-    canvas.getContext("2d")?.drawImage(this.previewCanvas, 0, 0);
   }
 
   getNextSlideBuild(
@@ -565,6 +721,118 @@ export class BrowserCanvasRenderer {
   hideCursor(): void {
     this.props.element.style.cursor = "none";
   }
+
+  /** Connects the deck to its relay, if it has one, loading the code for live talks only then. */
+  private async startLive(signal: AbortSignal): Promise<void> {
+    const { presentation, live } = this.props;
+    if (live === undefined) {
+      warnAboutInputs(presentation);
+      return;
+    }
+    const config = await resolveLiveConfig(live, presentation.title);
+    if (config === null || signal.aborted) {
+      return;
+    }
+    const { LiveSession, createLiveOverlay } = await import("../../live/client/startLive");
+    const { container } = this.state;
+    if (signal.aborted || container === null) {
+      return;
+    }
+
+    const overlay = createLiveOverlay(container);
+    const host: LiveHost = {
+      ...this.createDeckHost(),
+      renderImage: ({ slide, build }, width) => {
+        const canvas = document.createElement("canvas");
+        this.renderCanvas(canvas, slide, build, null, 1, width / presentation.size.width);
+        try {
+          return canvas.toDataURL("image/jpeg", 0.8);
+        } catch {
+          return null;
+        }
+      },
+      onChange: () => this.bridge?.update(),
+      showReaction: (emoji) => overlay.showReaction(emoji),
+      showPointer: (pointer) => overlay.showPointer(pointer),
+      onRelayMessage: (message) => this.bridge?.forward(message),
+    };
+
+    const session = new LiveSession(host, config);
+    this.live = session;
+    this.liveOverlay = overlay;
+    this.bridge?.setLive(session);
+  }
+
+  /**
+   * Keys beyond changing slides: `?` lists the shortcuts, F goes full screen, and Q shows the
+   * audience page's QR code over the slides, for joining a live talk.
+   */
+  private setupKeys(
+    target: HTMLElement | Window,
+    fullscreenElement: Element,
+    signal: AbortSignal,
+  ): void {
+    target.addEventListener(
+      "keyup",
+      (event) => {
+        const keyEvent = event as KeyboardEvent;
+        if (
+          isInteractiveElement(keyEvent.target) ||
+          keyEvent.ctrlKey ||
+          keyEvent.metaKey ||
+          keyEvent.altKey ||
+          this.state.shortcutState.textCommand !== null
+        ) {
+          return;
+        }
+        switch (keyEvent.key) {
+          case "f":
+          case "F":
+            if (isFullscreenSupported()) {
+              void toggleFullscreen(fullscreenElement);
+            }
+            return;
+          case "q":
+          case "Q":
+            this.toggleJoinScreen();
+            return;
+          case "Escape":
+            this.help?.hide();
+            this.liveOverlay?.hideJoinCode();
+            return;
+          default:
+            return;
+        }
+      },
+      { signal },
+    );
+    // Shift is often let go before the key, so `?` is only certain when the key goes down
+    target.addEventListener(
+      "keydown",
+      (event) => {
+        const keyEvent = event as KeyboardEvent;
+        if (keyEvent.key === "?" && !keyEvent.repeat && !isInteractiveElement(keyEvent.target)) {
+          this.help?.toggle();
+        }
+      },
+      { signal },
+    );
+  }
+
+  /** Redraws while live values animate to new data. */
+  private animateLiveChange(): void {
+    if (this.liveFrameId !== null) {
+      return;
+    }
+    const frame = () => {
+      this.liveFrameId = null;
+      this.refresh();
+      if (isLiveChangeRunning()) {
+        this.liveFrameId = requestAnimationFrame(frame);
+      }
+    };
+    this.liveFrameId = requestAnimationFrame(frame);
+  }
 }
 
 function getValidScale(scale: number): number {
@@ -576,4 +844,15 @@ function getValidScale(scale: number): number {
   }
 
   return scale;
+}
+
+/** Points out that a deck's inputs can't be answered, since the deck isn't live. */
+function warnAboutInputs(presentation: Presentation): void {
+  const hasInputs = presentation.slides.some((slide) => slide.objects.some(isLiveInput));
+  if (hasInputs) {
+    warnOnce(
+      "This deck has inputs for the audience, but isn't live, so nobody can answer them. Set " +
+        "`live: true` on the renderer to go live.",
+    );
+  }
 }

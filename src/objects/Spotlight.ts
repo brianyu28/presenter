@@ -1,3 +1,4 @@
+import { LiveProps } from "../live/values/LiveValue";
 import { Anchor, DEFAULT_ANCHOR } from "../types/Anchor";
 import { Color } from "../types/Color";
 import { ObjectType } from "../types/ObjectType";
@@ -20,7 +21,7 @@ export interface Spotlight extends SlideObject {
 /**
  * Dims the full slide while leaving this rectangle-shaped region clear.
  */
-export function Spotlight(props: Partial<Spotlight> | null = null): Spotlight {
+export function Spotlight(props: LiveProps<Spotlight> | null = null): Spotlight {
   return SlideObject({
     objectType: ObjectType.SPOTLIGHT,
     anchor: DEFAULT_ANCHOR,
@@ -30,6 +31,6 @@ export function Spotlight(props: Partial<Spotlight> | null = null): Spotlight {
     width: 200,
     x: 0,
     y: 0,
-    ...props,
+    ...(props as Partial<Spotlight> | null),
   });
 }

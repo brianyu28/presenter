@@ -1,3 +1,4 @@
+import { LiveProps } from "../live/values/LiveValue";
 import { Anchor, DEFAULT_ANCHOR } from "../types/Anchor";
 import { ObjectType } from "../types/ObjectType";
 import { SlideObject } from "../types/SlideObject";
@@ -12,7 +13,7 @@ export interface SVG extends SlideObject {
   readonly y: number;
 }
 
-export function SVG(props: Partial<SVG> | null = null): SVG {
+export function SVG(props: LiveProps<SVG> | null = null): SVG {
   return SlideObject({
     objectType: ObjectType.SVG,
     anchor: DEFAULT_ANCHOR,
@@ -21,6 +22,6 @@ export function SVG(props: Partial<SVG> | null = null): SVG {
     width: 100,
     x: 0,
     y: 0,
-    ...props,
+    ...(props as Partial<SVG> | null),
   });
 }

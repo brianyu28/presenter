@@ -1,3 +1,4 @@
+import type { LiveOptions } from "../../../live/client/LiveOptions";
 import { Presentation } from "../../../types/Presentation";
 import { SlideObject } from "../../../types/SlideObject";
 import { BrowserCanvasObjectRenderer } from "./BrowserCanvasObjectRenderer";
@@ -9,4 +10,16 @@ export interface BrowserCanvasRendererProps {
 
   readonly cacheDurationMinutes: number;
   readonly scale: number;
+
+  /**
+   * Makes the deck live, for a phone remote and audience responses: `true`, or options such as a
+   * relay's `url`. Decks aren't live unless this is set.
+   */
+  readonly live?: LiveOptions | boolean;
+
+  /**
+   * Whether buttons for changing slides, the navigator and full screen appear over the deck when
+   * the pointer moves. Defaults to `true`.
+   */
+  readonly controls?: boolean;
 }

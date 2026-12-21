@@ -30,6 +30,7 @@ export const DEFAULT_OBJECT_RENDERERS: ObjectRendererMap = {
   [ObjectType.GROUP]: renderGroup,
   [ObjectType.IMAGE]: renderImage,
   [ObjectType.LINE]: renderLine,
+  [ObjectType.LIVE_INPUT]: () => {},
   [ObjectType.MASK]: renderMask,
   [ObjectType.PATH]: renderPath,
   [ObjectType.POLYGON]: renderPolygon,

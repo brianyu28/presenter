@@ -1,0 +1,463 @@
+/* The phone remote */
+
+html,
+body {
+  height: 100%;
+  overflow: hidden;
+}
+
+body {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  height: 100vh;
+  height: 100dvh;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.top {
+  flex: none;
+  padding: max(8px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) 0
+    max(16px, env(safe-area-inset-left));
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+}
+
+.top-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 40px;
+}
+
+.where {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  min-width: 0;
+}
+
+.counter {
+  flex: none;
+  font-size: 17px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.slide-title {
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 15px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.presence {
+  display: flex;
+  margin-left: auto;
+  align-items: center;
+  flex: none;
+  gap: 12px;
+}
+
+.viewers {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.viewers .icon {
+  width: 18px;
+  height: 18px;
+}
+
+.tabs {
+  display: flex;
+  gap: 4px;
+  margin: 6px -4px 0;
+}
+
+.tab {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 1;
+  gap: 8px;
+  min-height: 46px;
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.tab[aria-selected="true"] {
+  color: var(--text);
+}
+
+.tab[aria-selected="true"]::after {
+  content: "";
+  position: absolute;
+  right: 20%;
+  bottom: 0;
+  left: 20%;
+  height: 3px;
+  border-radius: 3px 3px 0 0;
+  background: var(--accent);
+}
+
+.refused .clock,
+.refused .viewers,
+.refused .where,
+.refused .tabs,
+.refused .controls {
+  display: none;
+}
+
+/* Banners */
+
+.banner {
+  padding: 10px max(16px, env(safe-area-inset-right)) 10px max(16px, env(safe-area-inset-left));
+  font-size: 15px;
+}
+
+/* Panels */
+
+.content {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+.panel {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  max-width: 720px;
+  margin: 0 auto;
+  padding: 16px max(16px, env(safe-area-inset-right)) 24px max(16px, env(safe-area-inset-left));
+}
+
+body[data-tab="slides"] .audience-panel,
+body[data-tab="audience"] .slides-panel {
+  display: none;
+}
+
+/* Slides */
+
+.stage {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.preview {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  aspect-ratio: 16 / 9;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-small);
+  background: var(--surface-2);
+}
+
+.preview img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  pointer-events: none;
+  -webkit-user-drag: none;
+}
+
+.preview.current {
+  touch-action: none;
+  cursor: crosshair;
+  box-shadow: var(--shadow);
+}
+
+.preview.current.pointing {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.preview.text {
+  padding: 16px;
+  text-align: center;
+}
+
+.preview-title {
+  font-size: 22px;
+  font-weight: 650;
+  line-height: 1.25;
+}
+
+.preview.next .preview-title {
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.pointer-dot {
+  position: absolute;
+  width: 22px;
+  height: 22px;
+  margin: -11px 0 0 -11px;
+  border: 3px solid #fff;
+  border-radius: 50%;
+  background: #ff3b30;
+  box-shadow:
+    0 0 0 6px rgba(255, 59, 48, 0.3),
+    0 1px 4px rgba(0, 0, 0, 0.4);
+  pointer-events: none;
+}
+
+.hint {
+  color: var(--faint);
+  font-size: 13px;
+  text-align: center;
+}
+
+.up-next {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.preview.next {
+  flex: none;
+  width: 42%;
+  max-width: 220px;
+}
+
+.next-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.next-title {
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+/* Previous and Next */
+
+.controls {
+  display: flex;
+  flex: none;
+  gap: 10px;
+  padding: 10px max(12px, env(safe-area-inset-right)) calc(10px + env(safe-area-inset-bottom))
+    max(12px, env(safe-area-inset-left));
+  background: var(--surface);
+  border-top: 1px solid var(--border);
+}
+
+.nav-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 1;
+  gap: 8px;
+  min-height: 56px;
+  padding: 0 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  font-size: 17px;
+  font-weight: 650;
+  white-space: nowrap;
+  transition:
+    transform 0.1s,
+    background-color 0.15s;
+}
+
+.nav-button .icon {
+  width: 24px;
+  height: 24px;
+  stroke-width: 2.5;
+}
+
+.nav-button.next {
+  flex: 1.3;
+  border-color: transparent;
+  background: var(--accent);
+  color: var(--accent-text);
+}
+
+.nav-button.list {
+  flex: none;
+  width: 56px;
+}
+
+.nav-button:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.nav-button:disabled {
+  opacity: 0.4;
+}
+
+.slide-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.slide-item {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  min-height: 44px;
+  padding: 6px 10px;
+  border: none;
+  border-radius: var(--radius-small);
+  background: transparent;
+  text-align: left;
+}
+
+.slide-item:active {
+  background: var(--surface-2);
+}
+
+.slide-item[aria-current="true"] {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.slide-number {
+  flex: none;
+  min-width: 2ch;
+  color: var(--muted);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.slide-item[aria-current="true"] .slide-number {
+  color: inherit;
+}
+
+.slide-name {
+  flex: 1;
+  min-width: 0;
+  font-weight: 550;
+}
+
+.slide-builds {
+  flex: none;
+  color: var(--faint);
+  font-size: 13px;
+}
+
+/* A wide screen, like a tablet's: the slides and the audience side by side, as in the navigator */
+
+@media (min-width: 900px) {
+  .tabs {
+    display: none;
+  }
+
+  .top {
+    padding-bottom: 4px;
+  }
+
+  .content {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(300px, 32%);
+    overflow: hidden;
+  }
+
+  .refused .content {
+    display: block;
+  }
+
+  /* Both panels show, whichever tab was chosen */
+  body[data-tab] .audience-panel {
+    display: flex;
+  }
+
+  .panel {
+    max-width: none;
+    min-height: 0;
+    margin: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .audience-panel {
+    padding-left: 0;
+  }
+
+  body[data-tab] .slides-panel {
+    display: grid;
+    grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    align-content: start;
+    gap: 12px;
+  }
+
+  .slides-panel .notes {
+    grid-column: 1 / -1;
+    min-height: 0;
+    overflow-y: auto;
+  }
+
+  .slides-panel .hint {
+    display: none;
+  }
+
+  .up-next {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 4px;
+  }
+
+  .up-next .preview.next {
+    width: 100%;
+    max-width: none;
+  }
+
+  .next-text {
+    order: -1;
+    flex-direction: row;
+    align-items: baseline;
+    gap: 8px;
+    font-size: 14px;
+  }
+
+  .next-text .muted {
+    display: none;
+  }
+
+  .controls {
+    justify-content: center;
+  }
+
+  .nav-button {
+    flex: none;
+    width: 180px;
+    min-height: 48px;
+    font-size: 16px;
+  }
+
+  .nav-button.next {
+    flex: none;
+    width: 240px;
+  }
+}

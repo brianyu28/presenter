@@ -9,6 +9,9 @@ const TEMPLATE_FILES = import.meta.glob("./templates/**/*", {
 
 /** Files that npm, git, or Prettier would treat differently if a template used their actual name. */
 const FILENAMES: Record<string, string> = {
+  "dev.vars": ".dev.vars",
+  dockerignore: ".dockerignore",
+  env: ".env",
   gitignore: ".gitignore",
   prettierignore: ".prettierignore",
   prettierrc: ".prettierrc",
@@ -35,6 +38,8 @@ export function writeTemplate(
     | "presentation"
     | "presentation-starter"
     | "prettier"
+    | "relay-cloudflare"
+    | "relay-docker"
     | "workspace",
   projectDirectory: string,
   params: Record<string, string> = {},

@@ -37,6 +37,21 @@
       "types": "./dist/markdown/index.d.ts",
       "import": "./dist/markdown.mjs",
       "require": "./dist/markdown.js"
+    },
+    "./live": {
+      "types": "./dist/live/index.d.ts",
+      "import": "./dist/live.mjs",
+      "require": "./dist/live.js"
+    },
+    "./relay": {
+      "types": "./dist/live/relay/index.d.ts",
+      "import": "./dist/relay.mjs",
+      "require": "./dist/relay.js"
+    },
+    "./vite": {
+      "types": "./dist/vite/index.d.ts",
+      "import": "./dist/vite.mjs",
+      "require": "./dist/vite.js"
     }
   },
   "bin": {
@@ -99,6 +114,7 @@
     "@types/node": "^25.5.2",
     "@types/three": "^0.187.0",
     "d3-ease": "^3.0.1",
+    "esbuild": "0.25.12",
     "eslint": "^9.35.0",
     "eslint-plugin-simple-import-sort": "^12.1.1",
     "flubber": "^0.4.2",
@@ -118,6 +134,7 @@
     "typescript": "^6.0.2",
     "typescript-eslint": "^8.58.0",
     "unplugin-dts": "^1.1.2",
+    "uqr": "0.1.3",
     "vite": "^6.4.3"
   },
   "lint-staged": {

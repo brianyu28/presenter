@@ -1,0 +1,20 @@
+{
+  "name": "{{ projectName }}",
+  "version": "0.1.0",
+  "description": "A relay for live Presenter.js presentations, on Cloudflare",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy-relay": "wrangler deploy",
+    "secret": "wrangler secret put PRESENTER_RELAY_SECRET"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^4.20251201.0",
+    "typescript": "^6.0.2",
+    "wrangler": "^4.50.0"
+  },
+  "dependencies": {
+    "presenter": "^0.14.3"
+  }
+}

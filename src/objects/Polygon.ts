@@ -1,3 +1,4 @@
+import { LiveProps } from "../live/values/LiveValue";
 import { Color, DEFAULT_COLOR } from "../types/Color";
 import { ObjectType } from "../types/ObjectType";
 import { Position } from "../types/Position";
@@ -12,7 +13,7 @@ export interface Polygon extends SlideObject {
   readonly fillColor: Color;
 }
 
-export function Polygon(props: Partial<Polygon> | null = null): Polygon {
+export function Polygon(props: LiveProps<Polygon> | null = null): Polygon {
   return SlideObject({
     objectType: ObjectType.POLYGON,
     strokeColor: DEFAULT_COLOR,
@@ -24,6 +25,6 @@ export function Polygon(props: Partial<Polygon> | null = null): Polygon {
       { x: 100, y: 100 },
     ],
     fillColor: DEFAULT_COLOR,
-    ...props,
+    ...(props as Partial<Polygon> | null),
   });
 }

@@ -1,5 +1,6 @@
 import { ThreeObjectType } from "../../3d/objects/ThreeObjectType";
 import type { ThreeScene } from "../../3d/objects/ThreeScene";
+import { getObjectDefinition, isComputedObject } from "../../computed/defineObject";
 import type { Equation } from "../../equation/Equation";
 import { ObjectLoader } from "../../types/ObjectLoader";
 import { ObjectType } from "../../types/ObjectType";
@@ -23,8 +24,10 @@ function getObjectLoad(object: SlideObject): ObjectLoad | null {
       const scene = object as ThreeScene;
       return { loader: scene.renderer, load: () => scene.renderer.load(scene) };
     }
-    default:
-      return null;
+    default: {
+      const loader = isComputedObject(object) ? getObjectDefinition(object).loader : undefined;
+      return loader === undefined ? null : { loader, load: () => loader.load() };
+    }
   }
 }
 

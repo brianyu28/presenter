@@ -5,6 +5,8 @@ export const ObjectType = {
   GROUP: "Group",
   IMAGE: "Image",
   LINE: "Line",
+  /** An input for the live audience, which draws nothing. */
+  LIVE_INPUT: "LiveInput",
   MASK: "Mask",
   PATH: "Path",
   POLYGON: "Polygon",

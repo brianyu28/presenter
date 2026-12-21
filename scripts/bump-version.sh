@@ -27,9 +27,12 @@ jq --arg v "$VERSION" '.version = $v' "$REPO_ROOT/packages/create-presenter/pack
 echo "  Updated packages/create-presenter/package.json"
 
 # Update presenter dependency in templates
-tmp=$(mktemp)
-jq --arg v "^$VERSION" '.dependencies.presenter = $v' "$REPO_ROOT/packages/create-presenter/src/templates/presentation/package.json" > "$tmp" && mv "$tmp" "$REPO_ROOT/packages/create-presenter/src/templates/presentation/package.json"
-echo "  Updated packages/create-presenter/src/templates/presentation/package.json"
+for TEMPLATE in presentation relay-cloudflare relay-docker; do
+  TEMPLATE_PACKAGE="packages/create-presenter/src/templates/$TEMPLATE/package.json"
+  tmp=$(mktemp)
+  jq --arg v "^$VERSION" '.dependencies.presenter = $v' "$REPO_ROOT/$TEMPLATE_PACKAGE" > "$tmp" && mv "$tmp" "$REPO_ROOT/$TEMPLATE_PACKAGE"
+  echo "  Updated $TEMPLATE_PACKAGE"
+done
 
 for TEMPLATE in lib-built lib-source; do
   TEMPLATE_PACKAGE="packages/create-presenter/src/templates/$TEMPLATE/package.json"

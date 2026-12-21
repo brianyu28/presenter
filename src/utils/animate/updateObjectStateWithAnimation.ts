@@ -1,5 +1,6 @@
 import { isComputedObject } from "../../computed/defineObject";
 import { animateComputedObject } from "../../computed/transitions";
+import { getLiveProps, resolveLiveProps } from "../../live/values/resolveLiveValues";
 import { Text } from "../../objects/Text";
 import { Animate } from "../../types/Animate";
 import { AnimationType } from "../../types/AnimationType";
@@ -84,7 +85,8 @@ function applySchedule(
     }
 
     if (animation.type === AnimationType.UPDATE) {
-      objectState.set(animation.object, { ...currentObject, ...animation.props });
+      // Live values in an update stay live, and are read when the slide is drawn
+      objectState.set(animation.object, { ...currentObject, ...animation.props } as SlideObject);
       continue;
     }
 
@@ -92,7 +94,7 @@ function applySchedule(
       buildTime !== null ? getAnimationProportion(buildTime - changeTime, animation.duration) : 1;
     objectState.set(
       animation.object,
-      animateObject(currentObject, animation, animation.easing(proportion)),
+      animateWithLiveValues(currentObject, animation, animation.easing(proportion), proportion),
     );
   }
 }
@@ -129,18 +131,49 @@ function getStateBefore(build: Build, index: number): ReadonlyMap<SlideObject, S
   return state;
 }
 
+/**
+ * Returns the state of an object partway through an animation, reading any live values first so
+ * that they animate like plain ones. Once the animation finishes, live values are put back, so the
+ * object keeps following them.
+ */
+function animateWithLiveValues(
+  object: SlideObject,
+  animation: Animate<SlideObject>,
+  easedProportion: number,
+  proportion: number,
+): SlideObject {
+  const liveProps = getLiveProps(animation.props);
+  const liveObjectProps = getLiveProps(object);
+  if (liveProps === null && liveObjectProps === null) {
+    return animateObject(object, animation, easedProportion);
+  }
+
+  const animated = animateObject(
+    resolveLiveProps(object),
+    { ...animation, props: resolveLiveProps(animation.props) },
+    easedProportion,
+  );
+  if (proportion < 1) {
+    return animated;
+  }
+  const kept = Object.fromEntries(
+    Object.entries(liveObjectProps ?? {}).filter(([key]) => !(key in animation.props)),
+  );
+  return { ...animated, ...kept, ...liveProps } as SlideObject;
+}
+
 /** Returns the state of an object partway through an animation. */
-function animateObject(
+export function animateObject(
   object: SlideObject,
   { interpolators, props }: Animate<SlideObject>,
   proportion: number,
 ): SlideObject {
   if (isComputedObject(object)) {
-    return animateComputedObject(object, props, proportion, interpolators);
+    return animateComputedObject(object, props as Partial<SlideObject>, proportion, interpolators);
   }
 
   if (!isText(object)) {
-    return interpolate(object, props, proportion, interpolators);
+    return interpolate(object, props as Partial<SlideObject>, proportion, interpolators);
   }
   return animateText(object, props as Partial<Text>, proportion, interpolators);
 }

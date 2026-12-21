@@ -1,3 +1,4 @@
+import { LiveProps } from "../live/values/LiveValue";
 import { Color, DEFAULT_COLOR } from "../types/Color";
 import { ObjectType } from "../types/ObjectType";
 import { SlideObject } from "../types/SlideObject";
@@ -15,7 +16,7 @@ export interface Line extends SlideObject {
   readonly width: number;
 }
 
-export function Line(props: Partial<Line> | null = null): Line {
+export function Line(props: LiveProps<Line> | null = null): Line {
   return SlideObject({
     objectType: ObjectType.LINE,
     color: DEFAULT_COLOR,
@@ -27,6 +28,6 @@ export function Line(props: Partial<Line> | null = null): Line {
     startX: 0,
     startY: 0,
     width: 10,
-    ...props,
+    ...(props as Partial<Line> | null),
   });
 }

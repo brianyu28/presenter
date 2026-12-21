@@ -1,3 +1,4 @@
+import { LiveProps } from "../live/values/LiveValue";
 import { Anchor, DEFAULT_ANCHOR } from "../types/Anchor";
 import { Color, DEFAULT_COLOR } from "../types/Color";
 import { ObjectType } from "../types/ObjectType";
@@ -30,7 +31,7 @@ export interface Equation extends SlideObject {
   readonly y: number;
 }
 
-export type EquationProps = Partial<Omit<Equation, "objectType" | "latex" | "typesetter">>;
+export type EquationProps = LiveProps<Omit<Equation, "objectType" | "latex" | "typesetter">>;
 
 /**
  * Creates an equation from LaTeX, which is typeset with MathJax. Write LaTeX in a raw string, like
@@ -47,6 +48,6 @@ export function Equation(latex: string, props: EquationProps | null = null): Equ
     typesetter: MATHJAX_TYPESETTER,
     x: 0,
     y: 0,
-    ...props,
+    ...(props as Partial<Equation> | null),
   });
 }

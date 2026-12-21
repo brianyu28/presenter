@@ -1,3 +1,4 @@
+import { LiveProps } from "../live/values/LiveValue";
 import { AnimationType } from "./AnimationType";
 import { BaseUnitSlideAnimation } from "./BaseUnitSlideAnimation";
 import { DEFAULT_EASING } from "./Easing";
@@ -8,7 +9,7 @@ import { SlideObject } from "./SlideObject";
 export interface Animate<T extends SlideObject> extends BaseUnitSlideAnimation {
   readonly type: typeof AnimationType.ANIMATE;
   readonly object: T;
-  readonly props: Partial<Omit<T, "objectType">>;
+  readonly props: LiveProps<Omit<T, "objectType">>;
   readonly delay: number;
   readonly duration: number;
   readonly easing: EasingFunction;
@@ -24,7 +25,7 @@ export type AnimationParams<T extends SlideObject> = Partial<Omit<Animate<T>, "o
 
 export function Animate<T extends SlideObject>(
   object: T,
-  props: Partial<Omit<T, "objectType">>,
+  props: LiveProps<Omit<T, "objectType">>,
   animationParams: AnimationParams<T> | number = {},
 ): Animate<T> {
   return {

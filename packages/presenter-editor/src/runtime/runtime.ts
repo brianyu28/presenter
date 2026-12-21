@@ -131,7 +131,8 @@ export class Runtime {
         (args: DrawArgs) => this.drawObject(draw, args),
       ]),
     );
-    renderer.props = { ...renderer.props, objectRenderers };
+    // The editor has its own ways to change slides, so the deck's controls would be in the way
+    renderer.props = { ...renderer.props, objectRenderers, controls: false };
 
     const renderCanvas = renderer.renderCanvas.bind(renderer);
     renderer.renderCanvas = (canvas, ...args) => {

@@ -1,3 +1,4 @@
+import { isLiveValue, LiveProps } from "../live/values/LiveValue";
 import { Color, DEFAULT_COLOR } from "../types/Color";
 import { ObjectType } from "../types/ObjectType";
 import { SlideObject } from "../types/SlideObject";
@@ -17,9 +18,10 @@ export interface Arrow extends SlideObject {
   readonly width: number;
 }
 
-export function Arrow(props: Partial<Arrow> | null = null): Arrow {
+export function Arrow(props: LiveProps<Arrow> | null = null): Arrow {
   const { arrowheadSize: inputArrowheadSize, width = 10, ...rest } = props || {};
-  const arrowheadSize = inputArrowheadSize ?? width * 4;
+  const arrowheadSize =
+    inputArrowheadSize ?? (isLiveValue(width) ? width.map((value) => value * 4) : width * 4);
 
   return SlideObject({
     objectType: ObjectType.ARROW,
@@ -34,6 +36,6 @@ export function Arrow(props: Partial<Arrow> | null = null): Arrow {
     startX: 0,
     startY: 0,
     width,
-    ...rest,
-  });
+    ...(rest as Partial<Arrow>),
+  }) as Arrow;
 }

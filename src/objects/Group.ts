@@ -1,3 +1,4 @@
+import { LiveProps } from "../live/values/LiveValue";
 import { Anchor, DEFAULT_ANCHOR } from "../types/Anchor";
 import { Color } from "../types/Color";
 import { ObjectType } from "../types/ObjectType";
@@ -28,7 +29,7 @@ export interface Group extends SlideObject {
 
 export function Group(
   objects: SlideObject[],
-  props: Partial<Omit<Group, "objects">> | null = null,
+  props: LiveProps<Omit<Group, "objects">> | null = null,
 ): Group {
   return SlideObject({
     objectType: ObjectType.GROUP,
@@ -51,6 +52,6 @@ export function Group(
     width: 0,
     x: 0,
     y: 0,
-    ...props,
+    ...(props as Partial<Group> | null),
   });
 }
