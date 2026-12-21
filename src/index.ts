@@ -2,11 +2,21 @@ export { FadeIn } from "./animations/FadeIn";
 export { FadeOut } from "./animations/FadeOut";
 export { Hide } from "./animations/Hide";
 export { Show } from "./animations/Show";
+export {
+  type ComputedObject,
+  type ComputedObjectConstructor,
+  type ComputedObjectContext,
+  defineObject,
+  isComputedObject,
+  type ObjectDefinition,
+  type Transition,
+} from "./computed/defineObject";
+export { progressBetween } from "./computed/progressBetween";
 export { IFrame } from "./extras/IFrame";
 export { ScreenCapture } from "./extras/ScreenCapture";
 export { Arrow } from "./objects/Arrow";
 export { Circle } from "./objects/Circle";
-export { Grid } from "./objects/Grid";
+export { Grid, type GridCellSize, type GridCellsProps, type GridProps } from "./objects/Grid";
 export { Group } from "./objects/Group";
 export { Image } from "./objects/Image";
 export { Line } from "./objects/Line";
@@ -32,6 +42,7 @@ export {
 export { Alignment } from "./types/Alignment";
 export { Anchor } from "./types/Anchor";
 export { Animate, type AnimationParams } from "./types/Animate";
+export { BoundingBox } from "./types/BoundingBox";
 export { Color } from "./types/Color";
 export { Easing } from "./types/Easing";
 export type { EasingFunction } from "./types/EasingFunction";
@@ -61,6 +72,7 @@ export { Transparent } from "./utils/color/Transparent";
 export { getSmoothPathInterpolator } from "./utils/interpolate/getSmoothPathInterpolator";
 export { interpolateColor } from "./utils/interpolate/interpolateColor";
 export { interpolateNumber } from "./utils/interpolate/interpolateNumber";
+export { getBoundingBox } from "./utils/layout/getBoundingBox";
 export { getSizingFunctions } from "./utils/layout/getSizingFunctions";
 export { getTextContentLength } from "./utils/objects/text/getTextContentLength";
 export { extendSlide } from "./utils/slide/extendSlide";

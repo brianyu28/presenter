@@ -1,3 +1,4 @@
+import { COMPUTED_OBJECT_RENDERER, isComputedObject } from "../../../computed/defineObject";
 import { SlideObject } from "../../../types/SlideObject";
 import { warnOnce } from "../../../utils/core/warnOnce";
 import {
@@ -31,22 +32,33 @@ export function createObjectRenderer({
   skippedObjects,
   ...sharedArgs
 }: ObjectRendererOptions) {
+  // How many computed objects are being drawn, whose `draw` makes objects that aren't on the slide
+  let computedDepth = 0;
+
   return function renderObject(
     originalObject: SlideObject,
     opacity: number,
     ctx: UnifiedCanvasContext,
   ): void {
-    const object = sharedArgs.getCurrentObject(originalObject);
+    const object =
+      sharedArgs.getCurrentObject(originalObject) ??
+      (computedDepth > 0 ? originalObject : undefined);
     if (object === undefined || skippedObjects?.has(originalObject)) {
       return;
     }
 
-    const objectRenderer = objectRenderers[originalObject.objectType];
+    const isComputed = isComputedObject(originalObject);
+    const objectRenderer =
+      objectRenderers[originalObject.objectType] ??
+      (isComputed ? objectRenderers[COMPUTED_OBJECT_RENDERER] : undefined);
     if (objectRenderer === undefined) {
       warnOnce(`No renderer for objects of type "${originalObject.objectType}"`);
       return;
     }
 
+    if (isComputed) {
+      computedDepth++;
+    }
     try {
       objectRenderer({
         ...sharedArgs,
@@ -62,6 +74,10 @@ export function createObjectRenderer({
       throw error instanceof RenderObjectError
         ? error
         : new RenderObjectError(originalObject, error);
+    } finally {
+      if (isComputed) {
+        computedDepth--;
+      }
     }
   };
 }

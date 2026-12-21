@@ -1,0 +1,129 @@
+import { UnifiedCanvasContext } from "../renderer/browser-canvas/types/UnifiedCanvasContext";
+import { getTextBox } from "../renderer/browser-canvas/utils/text/getTextBox";
+import { Size } from "../types/Size";
+import { SlideObject } from "../types/SlideObject";
+import { getObjectBounds } from "../utils/layout/getObjectBounds";
+import { ComputedObject, ComputedObjectContext, getObjectDefinition } from "./defineObject";
+import { getSettledObject, separateTransitions } from "./transitions";
+
+/** What's needed to draw computed objects, which comes from whatever is drawing the slide. */
+export interface ExpandOptions {
+  readonly ctx: UnifiedCanvasContext;
+  readonly slideSize: Size;
+  /** Returns how an object on the slide is now, or `undefined` for objects that aren't on it. */
+  readonly getCurrentObject: <T extends SlideObject>(object: T) => T | undefined;
+}
+
+interface Expansion {
+  /** The object's state that `draw` was given */
+  readonly state: SlideObject;
+  /** Objects on the slide that `draw` looked at, and how they were */
+  readonly dependencies: ReadonlyMap<SlideObject, SlideObject>;
+  readonly objects: SlideObject[];
+}
+
+interface MemoEntry {
+  readonly deps: readonly unknown[];
+  readonly value: unknown;
+}
+
+/** How many results `memo` keeps for each key, such as for each change of code in a build. */
+const MEMO_ENTRIES_PER_KEY = 8;
+
+const expansions = new WeakMap<SlideObject, Expansion>();
+const memos = new WeakMap<SlideObject, Map<string, MemoEntry[]>>();
+
+/**
+ * Returns the objects to draw for a computed object as it is now. Reuses the last result while the
+ * object, and the objects that its `draw` looked at, are unchanged.
+ */
+export function expandComputedObject(
+  originalObject: SlideObject,
+  object: ComputedObject<object>,
+  options: ExpandOptions,
+): SlideObject[] {
+  const previous = expansions.get(originalObject);
+  if (previous !== undefined && isUnchanged(previous, object, options)) {
+    return previous.objects;
+  }
+
+  const dependencies = new Map<SlideObject, SlideObject>();
+  const { props, transitions } = separateTransitions(object);
+  const memo = getMemo(originalObject);
+
+  // How an object on the slide is now, including any transitions, noting that `draw` depends on it
+  const getState = <T extends SlideObject>(other: T): T => {
+    const state = options.getCurrentObject(other);
+    if (state === undefined) {
+      return other;
+    }
+    dependencies.set(other, state);
+    return state;
+  };
+
+  const ctx: ComputedObjectContext<object> = {
+    slideSize: options.slideSize,
+    transition: (key) => (transitions.get(key as string) as never) ?? null,
+    measureText: (text) => getTextBox(text, options.ctx).bounds.size,
+    boundsOf: (other) =>
+      getObjectBounds(getState(other), { ...options, getCurrentObject: getState }, other),
+    stateOf: (other) => getSettledObject(getState(other)),
+    memo: <T>(key: string, deps: readonly unknown[], calculate: () => T): T => {
+      const entries = memo.get(key) ?? [];
+      const entry = entries.find((candidate) => areSame(candidate.deps, deps));
+      if (entry !== undefined) {
+        return entry.value as T;
+      }
+      const value = calculate();
+      memo.set(key, [{ deps, value }, ...entries].slice(0, MEMO_ENTRIES_PER_KEY));
+      return value;
+    },
+  };
+
+  const objects = getObjectDefinition(object).draw(props, ctx);
+  expansions.set(originalObject, { state: object, dependencies, objects });
+  return objects;
+}
+
+function isUnchanged(
+  expansion: Expansion,
+  object: SlideObject,
+  { getCurrentObject }: ExpandOptions,
+): boolean {
+  if (!isShallowEqual(expansion.state, object)) {
+    return false;
+  }
+  for (const [dependency, state] of expansion.dependencies) {
+    const current = getCurrentObject(dependency);
+    if (current === undefined || !isShallowEqual(state, current)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function getMemo(object: SlideObject): Map<string, MemoEntry[]> {
+  let memo = memos.get(object);
+  if (memo === undefined) {
+    memo = new Map();
+    memos.set(object, memo);
+  }
+  return memo;
+}
+
+function isShallowEqual(a: object, b: object): boolean {
+  if (a === b) {
+    return true;
+  }
+  const aKeys = Reflect.ownKeys(a);
+  if (aKeys.length !== Reflect.ownKeys(b).length) {
+    return false;
+  }
+  return aKeys.every(
+    (key) => (a as Record<PropertyKey, unknown>)[key] === (b as Record<PropertyKey, unknown>)[key],
+  );
+}
+
+function areSame(a: readonly unknown[], b: readonly unknown[]): boolean {
+  return a.length === b.length && a.every((value, index) => Object.is(value, b[index]));
+}

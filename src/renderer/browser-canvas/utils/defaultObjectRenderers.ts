@@ -1,7 +1,9 @@
 import { ThreeObjectType } from "../../../3d/objects/ThreeObjectType";
+import { COMPUTED_OBJECT_RENDERER } from "../../../computed/defineObject";
 import { ObjectType } from "../../../types/ObjectType";
 import { renderArrow } from "../objects/renderArrow";
 import { renderCircle } from "../objects/renderCircle";
+import { renderComputed } from "../objects/renderComputed";
 import { renderEquation } from "../objects/renderEquation";
 import { renderGroup } from "../objects/renderGroup";
 import { renderImage } from "../objects/renderImage";
@@ -17,7 +19,7 @@ import { renderThreeScene } from "../objects/renderThreeScene";
 import { BrowserCanvasObjectRenderer } from "../types/BrowserCanvasObjectRenderer";
 
 type ObjectRendererMap = Record<
-  ObjectType | typeof ThreeObjectType.SCENE,
+  ObjectType | typeof ThreeObjectType.SCENE | typeof COMPUTED_OBJECT_RENDERER,
   BrowserCanvasObjectRenderer<any>
 >;
 
@@ -37,4 +39,5 @@ export const DEFAULT_OBJECT_RENDERERS: ObjectRendererMap = {
   [ObjectType.SVG]: renderSvg,
   [ObjectType.TEXT]: renderText,
   [ThreeObjectType.SCENE]: renderThreeScene,
+  [COMPUTED_OBJECT_RENDERER]: renderComputed,
 };

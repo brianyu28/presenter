@@ -2,6 +2,7 @@ import { mkdir } from "fs/promises";
 import path from "path";
 import type pptxgen from "pptxgenjs";
 
+import { COMPUTED_OBJECT_RENDERER, isComputedObject } from "../../computed/defineObject";
 import { UnifiedCanvasContext } from "../../renderer/browser-canvas/types/UnifiedCanvasContext";
 import { createObjectRenderer } from "../../renderer/browser-canvas/utils/createObjectRenderer";
 import { DEFAULT_OBJECT_RENDERERS as DEFAULT_CANVAS_OBJECT_RENDERERS } from "../../renderer/browser-canvas/utils/defaultObjectRenderers";
@@ -22,6 +23,7 @@ import { getImagePath } from "../utils/getImagePath";
 import { getUnifiedContext } from "../utils/getUnifiedContext";
 import { loadPresentationImages } from "../utils/loadPresentationImages";
 import { DEFAULT_OBJECT_TRANSFORM, ObjectTransform } from "./types/ObjectTransform";
+import { PowerPointObjectRenderer } from "./types/PowerPointObjectRenderer";
 import { PowerPointRendererProps } from "./types/PowerPointRendererProps";
 import {
   POWERPOINT_RENDERER_DEFAULT_STATE,
@@ -193,15 +195,44 @@ export class PowerPointRenderer {
       });
     }
 
+    // How many computed objects are being added, whose `draw` makes objects that aren't on the slide
+    let computedDepth = 0;
+    const getCurrentObject = <T extends SlideObject>(object: T) =>
+      objectState.get(object) as T | undefined;
+
     function renderObject(object: SlideObject, transform: ObjectTransform, opacity: number) {
-      const currentObject = objectState.get(object);
+      const currentObject = objectState.get(object) ?? (computedDepth > 0 ? object : undefined);
       if (currentObject === undefined) {
         return;
       }
 
-      const objectRenderer = objectRenderers[object.objectType] ?? renderObjectAsImage;
+      const isComputed = isComputedObject(object);
+      const objectRenderer =
+        objectRenderers[object.objectType] ??
+        (isComputed ? objectRenderers[COMPUTED_OBJECT_RENDERER] : undefined) ??
+        renderObjectAsImage;
+      if (isComputed) {
+        computedDepth++;
+      }
+      try {
+        renderWith(objectRenderer, object, currentObject, transform, opacity);
+      } finally {
+        if (isComputed) {
+          computedDepth--;
+        }
+      }
+    }
+
+    function renderWith(
+      objectRenderer: PowerPointObjectRenderer<SlideObject>,
+      object: SlideObject,
+      currentObject: SlideObject,
+      transform: ObjectTransform,
+      opacity: number,
+    ) {
       objectRenderer({
         ctx: context,
+        getCurrentObject,
         imagePathById,
         object: currentObject,
         originalObject: object,

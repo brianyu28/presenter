@@ -1,0 +1,133 @@
+import { Text } from "../objects/Text";
+import { BoundingBox } from "../types/BoundingBox";
+import { Interpolator } from "../types/Interpolator";
+import { Size } from "../types/Size";
+import { SlideObject } from "../types/SlideObject";
+
+/** Where an object keeps its definition. Shared between copies of Presenter.js, and kept by spreads. */
+export const OBJECT_DEFINITION = Symbol.for("presenter.objectDefinition");
+
+/** The key that renderers draw computed objects with, in their maps of object renderers. */
+export const COMPUTED_OBJECT_RENDERER = "ComputedObject";
+
+/** A property that's partway through changing from one value to another. */
+export interface Transition<T> {
+  readonly from: T;
+  readonly to: T;
+  /** How far the change is, from 0 to 1, after easing. */
+  readonly progress: number;
+}
+
+/** What a computed object's `draw` function can use, besides the object itself. */
+export interface ComputedObjectContext<P> {
+  /** The size of the slide. */
+  readonly slideSize: Size;
+
+  /**
+   * While a property is changing, returns where it's changing from and to, and how far along it
+   * is. Returns `null` when it isn't changing. Works for every property, whether or not it's
+   * listed in `discrete`.
+   */
+  transition<K extends keyof P>(key: K): Transition<P[K]> | null;
+
+  /** Measures the size of a text object's box, as it would be drawn. */
+  measureText(text: Text): Size;
+
+  /**
+   * Returns where an object is drawn, in the coordinates of the object it's in. For an object on
+   * the slide, like one passed in as a property, this is where it is now, partway through any
+   * animations. Returns `null` for objects whose size isn't known, like an equation that's loading.
+   */
+  boundsOf(object: SlideObject): BoundingBox | null;
+
+  /** Returns how an object on the slide is now, partway through any animations. */
+  stateOf<T extends SlideObject>(object: T): T;
+
+  /**
+   * Remembers what an expensive calculation returns, like highlighting code, until any of `deps`
+   * change. `key` tells apart the calculations in one object.
+   */
+  memo<T>(key: string, deps: readonly unknown[], calculate: () => T): T;
+}
+
+/** How to make and draw a kind of computed object. */
+export interface ObjectDefinition<P extends object> {
+  /** The name of this kind of object, which is its `objectType`. */
+  readonly type: string;
+
+  /** Values for the properties that aren't given when an object is made. */
+  readonly defaults: P;
+
+  /**
+   * Returns the objects to draw for an object as it is now, which Presenter.js calls whenever it
+   * draws the object. The objects are drawn in the coordinates that the object is in.
+   *
+   * It should return the same objects for the same object, since exports can draw any moment of a
+   * presentation in any order.
+   */
+  readonly draw: (object: ComputedObject<P>, ctx: ComputedObjectContext<P>) => SlideObject[];
+
+  /**
+   * An optional shortcut: number and color properties that `draw` should see at
+   * the value they're changing to, rather than blended partway.
+   *
+   * While an object animates, its number and color properties are blended,
+   * along with any that `interpolators` blends, and every other property is
+   * already at its new value. That suits most properties, but not numbers that
+   * only make sense whole. Listing them here means `draw` can read them plainly
+   * and still find where they're changing from with `ctx.transition`.
+   *
+   * Leaving them out works too: `draw` then reads the value they're changing to
+   * itself, as `ctx.transition("value")?.to ?? obj.value`. Listing other
+   * properties, like text or arrays, changes nothing, since they're never
+   * blended.
+   */
+  readonly discrete?: readonly (keyof P & string)[];
+
+  /** Ways to blend this kind of object's properties, which are tried before the built-in ones. */
+  readonly interpolators?: Interpolator<any>[];
+}
+
+/** An object whose drawing comes from its definition's `draw` function. */
+export type ComputedObject<P extends object> = SlideObject &
+  P & {
+    readonly objectType: string;
+    readonly [OBJECT_DEFINITION]: ObjectDefinition<P>;
+  };
+
+/** Makes an object of a kind made with `defineObject`. */
+export type ComputedObjectConstructor<P extends object> = ((
+  props?: Partial<P & Omit<SlideObject, "objectType">> | null,
+) => ComputedObject<P>) & {
+  /** How this kind of object is drawn. */
+  readonly definition: ObjectDefinition<P>;
+};
+
+/**
+ * Defines a new kind of object, drawn by a function of its properties. Animations change the
+ * object's properties like any other object's, and `draw` turns them into the objects to show.
+ */
+export function defineObject<P extends object>(
+  definition: ObjectDefinition<P>,
+): ComputedObjectConstructor<P> {
+  const create = (props: Partial<P & Omit<SlideObject, "objectType">> | null = null) =>
+    SlideObject({
+      ...definition.defaults,
+      ...props,
+      objectType: definition.type,
+      [OBJECT_DEFINITION]: definition,
+    }) as unknown as ComputedObject<P>;
+  return Object.assign(create, { definition });
+}
+
+/** Whether an object is drawn by a definition made with `defineObject`. */
+export function isComputedObject(object: unknown): object is ComputedObject<object> {
+  return typeof object === "object" && object !== null && OBJECT_DEFINITION in object;
+}
+
+/** Returns the definition of a computed object. */
+export function getObjectDefinition<P extends object>(
+  object: ComputedObject<P>,
+): ObjectDefinition<P> {
+  return object[OBJECT_DEFINITION];
+}

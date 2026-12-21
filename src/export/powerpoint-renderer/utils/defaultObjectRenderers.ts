@@ -1,7 +1,9 @@
+import { COMPUTED_OBJECT_RENDERER } from "../../../computed/defineObject";
 import { ObjectType } from "../../../types/ObjectType";
 import { SlideObject } from "../../../types/SlideObject";
 import { renderArrow } from "../objects/renderArrow";
 import { renderCircle } from "../objects/renderCircle";
+import { renderComputed } from "../objects/renderComputed";
 import { renderGroup } from "../objects/renderGroup";
 import { renderImage } from "../objects/renderImage";
 import { renderLine } from "../objects/renderLine";
@@ -9,7 +11,10 @@ import { renderRectangle } from "../objects/renderRectangle";
 import { renderText } from "../objects/renderText";
 import { PowerPointObjectRenderer } from "../types/PowerPointObjectRenderer";
 
-type ObjectRendererMap = Record<ObjectType, PowerPointObjectRenderer<any>>;
+type ObjectRendererMap = Record<
+  ObjectType | typeof COMPUTED_OBJECT_RENDERER,
+  PowerPointObjectRenderer<any>
+>;
 
 /** For objects that PowerPoint doesn't have its own version of. */
 export const renderObjectAsImage: PowerPointObjectRenderer<SlideObject> = ({
@@ -34,4 +39,5 @@ export const DEFAULT_OBJECT_RENDERERS: ObjectRendererMap = {
   [ObjectType.SPOTLIGHT]: renderObjectAsImage,
   [ObjectType.SVG]: renderObjectAsImage,
   [ObjectType.TEXT]: renderText,
+  [COMPUTED_OBJECT_RENDERER]: renderComputed,
 };

@@ -1,3 +1,5 @@
+import { isComputedObject } from "../../computed/defineObject";
+import { animateComputedObject } from "../../computed/transitions";
 import { Text } from "../../objects/Text";
 import { Animate } from "../../types/Animate";
 import { AnimationType } from "../../types/AnimationType";
@@ -130,6 +132,10 @@ function animateObject(
   { interpolators, props }: Animate<SlideObject>,
   proportion: number,
 ): SlideObject {
+  if (isComputedObject(object)) {
+    return animateComputedObject(object, props, proportion, interpolators);
+  }
+
   const isCounted = "length" in props || "paragraphs" in props;
   if (!isText(object) || !isCounted || proportion === 0 || proportion === 1) {
     return interpolate(object, props, proportion, interpolators);

@@ -18,6 +18,9 @@ export interface PowerPointObjectRendererArgs<T extends SlideObject> {
   readonly slideSize: Size;
   readonly transform: ObjectTransform;
 
+  /** Returns how an object on the slide is now, or `undefined` for objects that aren't on it. */
+  readonly getCurrentObject: <T extends SlideObject>(object: T) => T | undefined;
+
   readonly renderObject: (
     object: SlideObject,
     transform: ObjectTransform,
