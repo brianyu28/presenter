@@ -10,9 +10,9 @@ import {
   NewAnimation,
   ObjectReference,
 } from "../shared/protocol";
+import { setAnimationOption } from "./animationOptions";
 import { getVariables, Located, walk, withoutTypes } from "./ast";
 import { findBinding, getName } from "./bindings";
-import { addProperties } from "./codeEdits";
 import { getStartWithComments } from "./comments";
 import { insertAfterItem, insertBeforeItem, insertIntoList, removeFromList } from "./listEdits";
 import { getUnusedName, getVariableName } from "./names";
@@ -155,61 +155,16 @@ export class AnimationEditor {
     text: newText,
   }: Request<"setAnimationOption">): Promise<HistoryState> {
     const { call, module } = this.slideCode.getCall(site);
-    const name = getCalleeName(call.callee) ?? "";
-    const index = OPTIONS_INDEXES[name];
-    if (index === undefined) {
-      throw new EditorError("This can only be changed in the code.");
-    }
     const draft = this.slideCode.createDraft(module);
     const text = draft.imports.addCode(imports, newText);
     const args = call.arguments as Located[];
-
-    if (name === "Pause" && key === "duration") {
-      if (args[0] === undefined) {
-        draft.output.appendLeft(call.end - 1, text);
-      } else {
-        draft.output.update(args[0].start, args[0].end, text);
-      }
-      return this.slideCode.apply(draft);
+    if (getCalleeName(call.callee) !== "Pause" || key !== "duration") {
+      setAnimationOption(draft, this.modules, call, key, text);
+    } else if (args[0] === undefined) {
+      draft.output.appendLeft(call.end - 1, text);
+    } else {
+      draft.output.update(args[0].start, args[0].end, text);
     }
-    const options = args[index];
-    if (options === undefined) {
-      if (args.length < index) {
-        throw new EditorError("This can only be changed in the code.");
-      }
-      draft.output.appendLeft(args.at(-1)!.end, `, { ${key}: ${text} }`);
-      return this.slideCode.apply(draft);
-    }
-
-    const value = withoutTypes(options);
-    const { end, start } = value;
-    if (value.type === "ObjectExpression") {
-      const property = value.properties.findLast(
-        (candidate) => candidate.type === "ObjectProperty" && getName(candidate.key) === key,
-      ) as Located | undefined;
-      if (property !== undefined) {
-        draft.output.update(property.start, property.end, `${key}: ${text}`);
-        return this.slideCode.apply(draft);
-      }
-    } else if (this.isNumber(module, value)) {
-      // Options can be only a duration, like `FadeIn(title, 800)`
-      const duration = module.code.slice(start, end);
-      draft.output.update(
-        options.start,
-        options.end,
-        key === "duration" ? text : `{ duration: ${duration}, ${key}: ${text} }`,
-      );
-      return this.slideCode.apply(draft);
-    }
-    addProperties(draft.output, module, {
-      type: "add-properties",
-      module: module.key,
-      target: value.type === "ObjectExpression" ? "object" : "expression",
-      start,
-      end,
-      path: [],
-      properties: [{ key, text }],
-    });
     return this.slideCode.apply(draft);
   }
 
@@ -219,7 +174,7 @@ export class AnimationEditor {
   }: Request<"setTextInterpolator">): Promise<HistoryState> {
     const { call, module } = this.slideCode.getCall(site);
     const draft = this.slideCode.createDraft(module);
-    setTextInterpolator(draft, call, interpolator);
+    setTextInterpolator(draft, this.modules, call, interpolator);
     return this.slideCode.apply(draft);
   }
 
@@ -515,18 +470,6 @@ export class AnimationEditor {
     return (
       this.findVisible(module, slideCall, name) !== null ||
       findBinding(this.modules, module, slideCall, name).type !== "unknown"
-    );
-  }
-
-  private isNumber(module: SourceModule, node: Located): boolean {
-    if (node.type !== "Identifier") {
-      return typeof getStaticValue(node) === "number";
-    }
-    const binding = findBinding(this.modules, module, node, node.name);
-    return (
-      binding.type === "constant" &&
-      binding.accesses.length === 0 &&
-      typeof getStaticValue(binding.node) === "number"
     );
   }
 

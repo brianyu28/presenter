@@ -1,5 +1,6 @@
 import type { WindowBounds } from "../renderer/browser-canvas/utils/controls/fullscreen";
 import { Presentation } from "../types/Presentation";
+import { getDeckId } from "./deckId";
 import { getNavigatorUrl, NAVIGATOR_BOUNDS_KEY } from "./link";
 
 const DEFAULT_BOUNDS: WindowBounds = { left: 40, top: 60, width: 1200, height: 760 };
@@ -15,7 +16,7 @@ export function openNavigatorWindow(
   const { left, top, width, height } = bounds ?? loadBounds() ?? DEFAULT_BOUNDS;
   const features = `popup,left=${left},top=${top},width=${width},height=${height}`;
   // Opening by name without an address finds a navigator that's already open, without reloading
-  const name = `presenter-navigator:${presentation.title}`;
+  const name = `presenter-navigator:${presentation.title}:${getDeckId()}`;
   const navigatorWindow = window.open("", name, features);
   if (navigatorWindow === null) {
     console.warn("Couldn't open the navigator. Allow pop-ups for this page and try again.");

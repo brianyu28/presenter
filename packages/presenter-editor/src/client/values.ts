@@ -61,6 +61,25 @@ export function simplifyNumber(value: number, tolerance: number): number {
   return value;
 }
 
+/** Returns the number that was meant, without the tiny errors that calculating it added. */
+export function removeNoise(value: number, magnitude: number): number {
+  const tolerance = 1e-14 * Math.max(Math.abs(value), Math.abs(magnitude));
+  for (let places = 0; places <= 15; places++) {
+    const rounded = Number(value.toFixed(places));
+    if (Math.abs(rounded - value) <= tolerance) {
+      return rounded + 0;
+    }
+  }
+  return value;
+}
+
+/** Moves a number's decimal point to the right, or to the left if `places` is negative. */
+export function shiftDecimal(value: number, places: number): number {
+  // Multiplying would add tiny errors, like 0.07 * 100
+  const [digits, exponent = "0"] = String(value).split("e");
+  return Number(`${digits}e${Number(exponent) + places}`);
+}
+
 /** Whether two values are the same, including everything in lists and objects. */
 export function areEqual(a: unknown, b: unknown, tolerance = 1e-6): boolean {
   if (typeof a === "number" && typeof b === "number") {

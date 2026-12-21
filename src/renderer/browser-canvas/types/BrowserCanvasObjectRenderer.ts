@@ -19,6 +19,11 @@ export interface BrowserCanvasObjectRendererArgs<T extends SlideObject> {
   readonly buildIndex: number;
 
   readonly imageById: Record<string, UnifiedImage>;
+  /**
+   * Starts loading an image that wasn't known about before, like one that a live value chose, and
+   * draws the slide again once it's ready. Exports can't wait for one, so they don't have this.
+   */
+  readonly loadMissingImage?: ((path: string) => void) | undefined;
   readonly createPath2D: (path?: string) => UnifiedPath2D;
   /**
    * Returns the current animated state for an original slide object reference.

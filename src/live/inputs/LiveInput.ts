@@ -1,6 +1,6 @@
 import { ObjectType } from "../../types/ObjectType";
 import { SlideObject } from "../../types/SlideObject";
-import { InputKindSpec, InputSpec, isValidInputId } from "../protocol/inputs";
+import { findInputProblem, InputKindSpec, InputSpec } from "../protocol/inputs";
 import { LiveResponse } from "../protocol/log";
 import { LiveData, LiveDataSource, LiveValue } from "../values/LiveValue";
 
@@ -13,8 +13,11 @@ export interface LiveInput extends SlideObject {
   readonly objectType: typeof ObjectType.LIVE_INPUT;
   /** A stable name for the input, under which the response log keeps its answers. */
   readonly id: string;
-  /** Whether the audience can answer it now. `Open` and `Close` animations change this. */
-  readonly open: boolean;
+  /**
+   * Whether the audience can answer it now, which `Open` and `Close` animations change. If `null`,
+   * it's open if it's one of the `live` option's inputs for the whole talk, and closed otherwise.
+   */
+  readonly open: boolean | null;
   /** What the audience is asked, as sent to the relay. */
   readonly spec: InputSpec;
   /** For reactions: whether they float up over the slides on the presenter's screen. */
@@ -27,7 +30,10 @@ export interface InputOptions {
   readonly prompt?: string;
   /** Keep every answer from each viewer, rather than only their latest. */
   readonly allowMultiple?: boolean;
-  /** Whether it's open before any animation opens it. */
+  /**
+   * Whether it's open before any animation opens or closes it. By default, inputs in the `live`
+   * option are open, and others are closed.
+   */
   readonly open?: boolean;
   /** A screen-reader description, like other objects have. */
   readonly description?: string;
@@ -53,17 +59,16 @@ export function createInput<V extends object>(
   values: (responses: (data: LiveData) => readonly LiveResponse[]) => V,
   overlay: boolean = false,
 ): LiveInput & V {
-  if (!isValidInputId(id)) {
-    throw new Error(
-      `"${id}" can't be an input's id: use up to 64 letters, digits, dashes, dots, colons and underscores.`,
-    );
-  }
   const spec = {
     ...kindSpec,
     id,
     prompt: options.prompt ?? null,
     allowMultiple: kindSpec.kind === "questions" ? true : (options.allowMultiple ?? false),
   } as InputSpec;
+  const problem = findInputProblem(spec);
+  if (problem !== null) {
+    throw new Error(`The input "${id}" can't be used: ${problem}.`);
+  }
 
   let sampleResponses: LiveResponse[] | null = null;
   const source: LiveDataSource = {
@@ -76,7 +81,7 @@ export function createInput<V extends object>(
     objectType: ObjectType.LIVE_INPUT,
     description: options.description ?? null,
     id,
-    open: options.open ?? false,
+    open: options.open ?? null,
     spec,
     overlay,
   });

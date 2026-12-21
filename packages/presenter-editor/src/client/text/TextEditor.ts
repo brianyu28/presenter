@@ -71,7 +71,7 @@ export class TextEditor {
     const drawing = stage.getDrawing(object);
     const bounds = session?.hitTester.getBounds(object);
     const canvasRect = session?.renderer.state.canvas?.getBoundingClientRect();
-    const state = source.getCurrentState(object);
+    const state = source.getEditedState(object);
     if (getTextValue(state) !== null) {
       this.numbers.open(object);
       return;
@@ -228,7 +228,7 @@ export class TextEditor {
   private isStillSelected(initialContent: unknown, typed: string): boolean {
     const { messages, selection, source } = this.editor;
     const main = selection.getAll().length === 1 ? selection.main : null;
-    if (main !== null && areEqual(source.getCurrentState(main.object)["text"], initialContent)) {
+    if (main !== null && areEqual(source.getEditedState(main.object)["text"], initialContent)) {
       return true;
     }
     void navigator.clipboard.writeText(typed).catch(() => {});

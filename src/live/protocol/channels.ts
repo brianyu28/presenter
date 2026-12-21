@@ -2,8 +2,12 @@ import { InputSpec } from "./inputs";
 
 /**
  * What the presenter and remotes send each other on channels (see `PublishMessage`). Relays pass
- * these on without reading them, so they can change without updating relays.
+ * these on without reading them, but a relay also serves the remote's page, which can be older
+ * than the deck. Add optional fields and actions rather than changing these, and raise
+ * `CHANNELS_VERSION` for changes that an older remote would get wrong.
  */
+export const CHANNELS_VERSION = 1;
+
 export const CHANNELS = {
   /** Presenter → remotes, kept: the deck's outline. */
   deck: "deck",
@@ -20,6 +24,8 @@ export const CHANNELS = {
 } as const;
 
 export interface DeckChannel {
+  /** The deck's `CHANNELS_VERSION`, so that an older remote can say that its relay needs updating. */
+  readonly version: number;
   readonly title: string | null;
   readonly slides: readonly { readonly title: string | null; readonly builds: number }[];
 }
@@ -47,6 +53,8 @@ export interface RemoteChannel extends BuildPosition {
   readonly sampleData: boolean;
   /** The audience page's address, if known. */
   readonly audienceUrl: string | null;
+  /** Whether the deck is showing the join screen, with the audience page's QR code. */
+  readonly joinScreen: boolean;
 }
 
 export interface PreviewChannel extends BuildPosition {
@@ -62,7 +70,8 @@ export type CommandChannel =
   | { readonly action: "goto"; readonly slide: number; readonly build: number }
   /** Opens or closes an input, overriding the slide until the slide changes. */
   | { readonly action: "input"; readonly id: string; readonly open: boolean }
-  | { readonly action: "sample-data"; readonly on: boolean };
+  | { readonly action: "sample-data"; readonly on: boolean }
+  | { readonly action: "join-screen"; readonly on: boolean };
 
 /** Where the pointer is, as fractions of the slide's width and height, or `null` to hide it. */
 export type PointerChannel = { readonly x: number; readonly y: number } | null;

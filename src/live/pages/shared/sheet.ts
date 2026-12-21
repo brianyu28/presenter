@@ -1,10 +1,17 @@
 import { Child, h, icon } from "./dom";
 
-/** Opens a sheet that slides up from the bottom, with content that's given a way to close it. */
+/**
+ * Opens a sheet that slides up from the bottom, with content that's given a way to close it. The
+ * page behind it is inert until then, which keeps focus in the sheet.
+ */
 export function openSheet(title: string, content: (close: () => void) => Child): void {
   const previousFocus = document.activeElement as HTMLElement | null;
+  const behind = Array.from(document.body.children).filter(
+    (element) => !element.hasAttribute("inert") && !element.classList.contains("announcer"),
+  );
   const close = () => {
     backdrop.remove();
+    behind.forEach((element) => element.removeAttribute("inert"));
     document.removeEventListener("keydown", onKey);
     previousFocus?.focus?.();
   };
@@ -42,6 +49,7 @@ export function openSheet(title: string, content: (close: () => void) => Child):
   );
   document.addEventListener("keydown", onKey);
   document.body.appendChild(backdrop);
+  behind.forEach((element) => element.setAttribute("inert", ""));
   const focusable = sheet.querySelector<HTMLElement>("input, textarea, .sheet-focus");
   (focusable ?? sheet.querySelector<HTMLElement>("button"))?.focus();
 }

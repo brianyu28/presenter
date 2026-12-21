@@ -1,30 +1,35 @@
 import { InputKind, InputSpec, MAX_TEXT_LENGTH, normalizeResponse } from "../../protocol/inputs";
-import { BoardItem } from "../../protocol/log";
+import { announce } from "../shared/announce";
 import { Child, h, icon, plural, replace } from "../shared/dom";
+import { update } from "../shared/update";
+import { formatForTyping, parseNumber } from "./parseNumber";
+import { QuestionBoard, ShownQuestion } from "./QuestionBoard";
 
 /** What a card needs from the page. */
 export interface CardContext {
   /** Sends an answer, returning whether it was sent. */
   respond(input: InputSpec, value: unknown): boolean;
-  vote(input: InputSpec, entry: number, up: boolean): boolean;
+  vote(entry: number, up: boolean): boolean;
   /** This viewer's answers to an input so far, oldest first. */
   answers(id: string): readonly unknown[];
   /** Whether an answer to an input was sent and not yet confirmed. */
   isPending(id: string): boolean;
+  /** An input's public list of questions. */
+  board(id: string): QuestionBoard;
 }
 
 /** One open input, as a card on the audience page. */
 export interface Card {
   readonly element: HTMLElement;
   readonly spec: InputSpec;
-  /** Redraws after this viewer's answers change, like when they're restored. */
+  /** The input's prompt, or what stands in for it. */
+  readonly title: string;
+  /** Redraws after this viewer's answers change, like when they're restored, or its questions do. */
   update(): void;
   /** Shows that an answer was accepted. */
   received(): void;
   /** Shows that an answer was refused, or couldn't be sent. */
   error(message: string): void;
-  /** Shows a new public list of questions. */
-  board?(items: readonly BoardItem[]): void;
 }
 
 /** An input of one kind. */
@@ -56,36 +61,44 @@ export function createCard(context: CardContext, spec: InputSpec): Card | null {
   }
 }
 
+type Tone = "error" | "success" | "info";
+
 /** The parts every card has: a heading, a body and a line for notes and errors. */
 function shell(spec: InputSpec, eyebrow: string, fallbackPrompt: string) {
+  const title = spec.prompt ?? fallbackPrompt;
   const body = h("div", { class: "card-body" });
-  const note = h("p", { class: "card-note", "aria-live": "polite" });
+  const note = h("p", { class: "card-note" });
   const titleId = `prompt-${spec.id.replace(/[^A-Za-z0-9_-]/g, "-")}`;
   const element = h(
     "section",
-    { class: "card input-card", "aria-labelledby": titleId },
+    { class: "card input-card", "aria-labelledby": titleId, keep: true },
     h(
       "header",
       { class: "card-head" },
       h("p", { class: "eyebrow" }, eyebrow),
-      h("h2", { class: "prompt", id: titleId }, spec.prompt ?? fallbackPrompt),
+      h("h2", { class: "prompt", id: titleId }, title),
     ),
     body,
     note,
   );
-  const setNote = (text: string | null, tone: "error" | "success" | "info" = "info") => {
+  const setNote = (text: string | null, tone: Tone = "info") => {
     note.dataset.tone = tone;
     replace(note, text === null ? null : [tone === "success" ? icon("check") : null, text]);
     note.hidden = text === null;
   };
+  /** Shows a note about something that just happened, which screen readers say too. */
+  const tell = (text: string, tone: Tone) => {
+    setNote(text, tone);
+    announce(text);
+  };
   setNote(null);
-  return { element, body, setNote };
+  return { element, title, body, setNote, tell };
 }
 
 // Single choice: tapping an option answers straight away
 
 function choiceCard(context: CardContext, spec: Of<"choice">): Card {
-  const { element, body, setNote } = shell(spec, "Choose one", "Choose an answer");
+  const { element, title, body, setNote, tell } = shell(spec, "Choose one", "Choose an answer");
   let chosen: string | null = null;
   const buttons = spec.options.map((option) =>
     h(
@@ -102,7 +115,7 @@ function choiceCard(context: CardContext, spec: Of<"choice">): Card {
             setNote("Sending…");
             draw();
           } else {
-            setNote(NOT_SENT, "error");
+            tell(NOT_SENT, "error");
           }
         },
       },
@@ -138,11 +151,15 @@ function choiceCard(context: CardContext, spec: Of<"choice">): Card {
   return {
     element,
     spec,
+    title,
     update: refresh,
-    received: refresh,
+    received() {
+      refresh();
+      announce("Answer sent.");
+    },
     error(message) {
       draw();
-      setNote(message, "error");
+      tell(message, "error");
     },
   };
 }
@@ -160,6 +177,8 @@ interface Form {
    * yet, which needs none.
    */
   read(): { value: unknown } | { error: string | null };
+  /** Empties the form for another answer, for inputs that take several. */
+  clear(): void;
   /** Shows an answer once it's sent. */
   show(value: unknown): Child;
   /** Whether to list earlier answers under the form, when more than one is allowed. */
@@ -167,10 +186,24 @@ interface Form {
 }
 
 function formCard(context: CardContext, spec: InputSpec, form: Form): Card {
-  const { element, body, setNote } = shell(spec, form.eyebrow, form.fallbackPrompt);
+  const { element, title, body, setNote, tell } = shell(spec, form.eyebrow, form.fallbackPrompt);
   let editing = false;
   let fields: HTMLElement | null = null;
   const submit = h("button", { class: "button wide", type: "submit" }, form.submitLabel);
+  const cancel = h(
+    "button",
+    {
+      class: "button ghost wide",
+      type: "button",
+      onclick: () => {
+        editing = false;
+        setNote(null);
+        draw();
+        body.querySelector("button")?.focus();
+      },
+    },
+    "Cancel",
+  );
   const history = h("div", { class: "history" });
 
   const latest = () => {
@@ -199,7 +232,7 @@ function formCard(context: CardContext, spec: InputSpec, form: Form): Card {
     const result = check();
     submit.disabled = context.isPending(spec.id) || "error" in result;
     if ("error" in result && result.error !== null && event?.type === "change") {
-      setNote(result.error, "error");
+      tell(result.error, "error");
       isCheckNote = true;
     } else if (isCheckNote && !("error" in result && result.error !== null)) {
       setNote(null);
@@ -217,7 +250,7 @@ function formCard(context: CardContext, spec: InputSpec, form: Form): Card {
       return;
     }
     if (!context.respond(spec, result.value)) {
-      setNote(NOT_SENT, "error");
+      tell(NOT_SENT, "error");
       return;
     }
     setNote("Sending…");
@@ -239,6 +272,7 @@ function formCard(context: CardContext, spec: InputSpec, form: Form): Card {
         },
         fields,
         submit,
+        cancel,
       ),
       spec.allowMultiple && form.listAnswers ? history : null,
     );
@@ -248,11 +282,11 @@ function formCard(context: CardContext, spec: InputSpec, form: Form): Card {
 
   const showAnswer = (value: unknown) => {
     fields = null;
-    replace(
+    update(
       body,
       h(
         "div",
-        { class: "answer" },
+        { class: "answer", tabindex: "-1" },
         h("p", { class: "answer-label" }, "Your answer"),
         h("div", { class: "answer-value" }, form.show(value)),
         h(
@@ -264,6 +298,7 @@ function formCard(context: CardContext, spec: InputSpec, form: Form): Card {
               editing = true;
               setNote(null);
               showForm(value);
+              draw();
               body.querySelector<HTMLElement>("input, textarea, button")?.focus();
             },
           },
@@ -276,7 +311,7 @@ function formCard(context: CardContext, spec: InputSpec, form: Form): Card {
 
   const drawHistory = () => {
     const answers = context.answers(spec.id);
-    replace(
+    update(
       history,
       answers.length === 0
         ? null
@@ -310,6 +345,7 @@ function formCard(context: CardContext, spec: InputSpec, form: Form): Card {
       showForm(answer?.value);
     }
     submit.disabled = pending || (fields !== null && "error" in check());
+    cancel.hidden = !editing || pending;
   };
 
   const answeredNote = () => {
@@ -327,6 +363,7 @@ function formCard(context: CardContext, spec: InputSpec, form: Form): Card {
   return {
     element,
     spec,
+    title,
     update() {
       if (latest() === null) {
         // Cleared by the presenter, so start over
@@ -338,25 +375,42 @@ function formCard(context: CardContext, spec: InputSpec, form: Form): Card {
     received() {
       editing = false;
       if (spec.allowMultiple) {
-        // Start again, for the next answer
-        showForm(undefined);
+        // Ready for the next answer, unless it's already being typed
+        const current = check();
+        if ("value" in current && isSame(current.value, latest()?.value)) {
+          form.clear();
+        }
       }
+      // Disabling Submit while sending can take its focus
+      const focused = document.activeElement;
+      const hadFocus = body.contains(focused) || focused === document.body;
       draw();
       if (spec.allowMultiple) {
         answeredNote();
+        announce("Answer sent.");
       } else {
-        setNote("Submitted", "success");
+        tell("Submitted", "success");
+        if (hadFocus) {
+          body.querySelector<HTMLElement>(".answer")?.focus({ preventScroll: true });
+        }
       }
     },
     error(message) {
       draw();
-      setNote(message, "error");
+      tell(message, "error");
     },
   };
 }
 
+function isSame(a: unknown, b: unknown): boolean {
+  return JSON.stringify(a) === JSON.stringify(b);
+}
+
 function multipleChoiceForm(spec: Of<"choice">): Form {
   let boxes: HTMLInputElement[] = [];
+  // Labels show whether they're checked, for browsers without :has()
+  const mark = (box: HTMLInputElement) =>
+    box.parentElement?.toggleAttribute("data-checked", box.checked);
   return {
     eyebrow: "Choose any",
     fallbackPrompt: "Choose your answers",
@@ -370,10 +424,8 @@ function multipleChoiceForm(spec: Of<"choice">): Form {
           value: option,
           checked: chosen.has(option),
         });
-        // Labels show whether they're checked, for browsers without :has()
-        const mark = () => box.parentElement?.toggleAttribute("data-checked", box.checked);
-        box.addEventListener("change", mark);
-        queueMicrotask(mark);
+        box.addEventListener("change", () => mark(box));
+        queueMicrotask(() => mark(box));
         return box;
       });
       return h(
@@ -393,6 +445,12 @@ function multipleChoiceForm(spec: Of<"choice">): Form {
     read() {
       const value = boxes.filter((box) => box.checked).map((box) => box.value);
       return value.length === 0 ? { error: null } : { value };
+    },
+    clear() {
+      for (const box of boxes) {
+        box.checked = false;
+        mark(box);
+      }
     },
     show: (value) => (Array.isArray(value) ? value.join(", ") : ""),
   };
@@ -420,11 +478,16 @@ function numberForm(spec: Of<"number">): Form {
         inputmode: "decimal",
         autocomplete: "off",
         enterkeyhint: "send",
-        placeholder: spec.placeholder ?? (range === null ? "Your answer" : range),
-        value: typeof previous === "number" ? String(previous) : "",
+        placeholder: spec.placeholder ?? "Your answer",
+        value: typeof previous === "number" ? formatForTyping(previous) : "",
         "aria-label": spec.prompt ?? "Your answer",
       });
-      return field;
+      return h(
+        "div",
+        { class: "number-row" },
+        field,
+        spec.min === null || spec.min < 0 ? signButton(field) : null,
+      );
     },
     read() {
       const text = field?.value.trim() ?? "";
@@ -440,8 +503,38 @@ function numberForm(spec: Of<"number">): Form {
       }
       return { value };
     },
+    clear: () => setValue(field, ""),
     show: (value) => (typeof value === "number" ? format(value) : ""),
   };
+}
+
+/** Makes a number negative or positive, since phones' number pads may not have a minus sign. */
+function signButton(field: HTMLInputElement): HTMLElement {
+  return h(
+    "button",
+    {
+      class: "button secondary sign",
+      type: "button",
+      "aria-label": "Change the sign",
+      // Keeps the field focused, and so the keypad open
+      onpointerdown: (event: Event) => event.preventDefault(),
+      onmousedown: (event: Event) => event.preventDefault(),
+      onclick: () => {
+        const text = field.value.trim();
+        setValue(field, /^[-−]/.test(text) ? text.slice(1) : `-${text}`);
+        field.focus();
+      },
+    },
+    "±",
+  );
+}
+
+/** Changes what's in a field, as if it was typed. */
+function setValue(field: HTMLInputElement | HTMLTextAreaElement | null, value: string): void {
+  if (field !== null) {
+    field.value = value;
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  }
 }
 
 function scaleForm(spec: Of<"scale">): Form {
@@ -486,6 +579,8 @@ function scaleForm(spec: Of<"scale">): Form {
       );
     },
     read: () => ({ value: Number(slider?.value ?? NaN) }),
+    // Every place on the slider is an answer, so it stays where it is
+    clear: () => {},
     show: (value) => (typeof value === "number" ? format(value) : ""),
   };
 }
@@ -519,6 +614,7 @@ function textForm(spec: Of<"text">): Form {
       const text = (field?.value ?? "").trim();
       return text.length === 0 ? { error: null } : { value: text };
     },
+    clear: () => setValue(field, ""),
     show: (value) => (typeof value === "string" ? value : ""),
   };
 }
@@ -551,9 +647,11 @@ function textField(options: {
   };
   input.addEventListener("input", count);
   if (input instanceof HTMLTextAreaElement) {
-    // Enter sends, as on the single-line field; Shift+Enter adds a line
+    // Enter sends, as on the single-line field
     input.addEventListener("keydown", (event) => {
-      if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
+      // Safari ends composing before the Enter that chose a word, which has this key code
+      const isComposing = event.isComposing || event.keyCode === 229;
+      if (event.key === "Enter" && !event.shiftKey && !isComposing) {
         event.preventDefault();
         input.form?.requestSubmit();
       }
@@ -566,7 +664,7 @@ function textField(options: {
 // Questions: an Ask box, with a public list to upvote or the viewer's own questions
 
 function questionsCard(context: CardContext, spec: Of<"questions">): Card {
-  const { element, body, setNote } = shell(
+  const { element, title, body, setNote, tell } = shell(
     spec,
     spec.public ? "Q&A" : "Q&A · Only the presenter sees questions",
     "Ask a question",
@@ -584,9 +682,7 @@ function questionsCard(context: CardContext, spec: Of<"questions">): Card {
   });
   const list = h("ul", { class: "questions" });
   const listHead = h("p", { class: "answer-label" });
-  let items: readonly BoardItem[] | null = null;
-  /** Votes this viewer just cast, shown until the next list arrives. */
-  const votes = new Map<number, boolean>();
+  const more = h("p", { class: "hint", hidden: true });
 
   const form = h(
     "form",
@@ -600,11 +696,11 @@ function questionsCard(context: CardContext, spec: Of<"questions">): Card {
         }
         const value = normalizeResponse(spec, input.value);
         if (value === null) {
-          setNote("Type a question first.", "error");
+          tell("Type a question first.", "error");
           return;
         }
         if (!context.respond(spec, value)) {
-          setNote(NOT_SENT, "error");
+          tell(NOT_SENT, "error");
           return;
         }
         setNote("Sending…");
@@ -617,36 +713,39 @@ function questionsCard(context: CardContext, spec: Of<"questions">): Card {
       : null,
     submit,
   );
-  body.append(form, listHead, list);
+  body.append(form, listHead, list, more);
 
-  const question = (item: BoardItem) => {
+  const vote = (item: ShownQuestion) => {
+    if (context.vote(item.id, !item.voted)) {
+      context.board(spec.id).vote(item.id, !item.voted);
+      drawBoard();
+    } else {
+      tell(NOT_SENT, "error");
+    }
+  };
+
+  const question = (item: ShownQuestion) => {
+    const votes = plural(item.votes, "vote", "votes");
     const count = [icon("up"), h("span", null, String(item.votes))];
     return h(
       "li",
       {
         class: "question",
+        key: String(item.id),
         "data-answered": item.answered ? "" : null,
         "data-pending": item.pending ? "" : null,
       },
       item.mine
-        ? h("span", { class: "vote", "data-own": "", "aria-label": `${item.votes} votes` }, count)
+        ? h("span", { class: "vote", role: "img", "data-own": "", "aria-label": votes }, count)
         : h(
             "button",
             {
               class: "vote",
               type: "button",
               "aria-pressed": String(item.voted),
-              "aria-label": `${item.voted ? "Remove your vote" : "Upvote"}, ${item.votes} votes`,
+              "aria-label": `Upvote, ${votes}`,
               disabled: item.answered,
-              onclick: () => {
-                const up = !item.voted;
-                if (context.vote(spec, item.id, up)) {
-                  votes.set(item.id, up);
-                  drawBoard();
-                } else {
-                  setNote(NOT_SENT, "error");
-                }
-              },
+              onclick: () => vote(item),
             },
             count,
           ),
@@ -668,18 +767,16 @@ function questionsCard(context: CardContext, spec: Of<"questions">): Card {
   };
 
   const drawBoard = () => {
-    const shown = (items ?? []).map((item) => {
-      const voted = votes.get(item.id);
-      return voted === undefined || voted === item.voted
-        ? item
-        : { ...item, voted, votes: item.votes + (voted ? 1 : -1) };
-    });
-    listHead.textContent = plural(shown.length, "question", "questions");
+    const board = context.board(spec.id);
+    const shown = board.shown();
+    listHead.textContent = plural(shown.length + board.hiddenCount, "question", "questions");
     listHead.hidden = shown.length === 0;
-    replace(
+    more.textContent = `And ${board.hiddenCount.toLocaleString()} more`;
+    more.hidden = board.hiddenCount === 0;
+    update(
       list,
       shown.length === 0
-        ? h("li", { class: "empty" }, "No questions yet. Ask the first one.")
+        ? h("li", { class: "empty", key: "empty" }, "No questions yet. Ask the first one.")
         : shown.map(question),
     );
   };
@@ -690,18 +787,17 @@ function questionsCard(context: CardContext, spec: Of<"questions">): Card {
       .filter((value): value is string => typeof value === "string");
     listHead.textContent = "Your questions";
     listHead.hidden = mine.length === 0;
-    replace(
+    update(
       list,
       mine
-        .slice()
-        .reverse()
-        .map((text) =>
+        .map((text, index) =>
           h(
             "li",
-            { class: "question" },
+            { class: "question", key: String(index) },
             h("div", { class: "question-main" }, h("p", { class: "question-text" }, text)),
           ),
-        ),
+        )
+        .reverse(),
     );
   };
 
@@ -720,12 +816,16 @@ function questionsCard(context: CardContext, spec: Of<"questions">): Card {
   return {
     element,
     spec,
+    title,
     update: draw,
     received() {
-      input.value = "";
-      input.dispatchEvent(new Event("input"));
+      const answers = context.answers(spec.id);
+      if (normalizeResponse(spec, input.value) === answers[answers.length - 1]) {
+        // Ready for the next question, unless it's already being typed
+        setValue(input, "");
+      }
       draw();
-      setNote(
+      tell(
         spec.moderated
           ? "Question sent. It appears once the presenter approves it."
           : "Question sent.",
@@ -733,34 +833,10 @@ function questionsCard(context: CardContext, spec: Of<"questions">): Card {
       );
     },
     error(message) {
-      votes.clear();
       draw();
-      setNote(message, "error");
-    },
-    board(next) {
-      items = next;
-      votes.clear();
-      draw();
+      tell(message, "error");
     },
   };
-}
-
-/** The decimal separator where the viewer is, like "." or ",". */
-const DECIMAL = (1.5).toLocaleString().replace(/\d/g, "").charAt(0) || ".";
-
-/** Reads a typed number, with the viewer's decimal separator and any grouping separators. */
-function parseNumber(typed: string): number | null {
-  let text = typed
-    .trim()
-    .replace(/[\s\u00a0\u202f']/g, "")
-    .replace(/\u2212/g, "-");
-  if (DECIMAL === ",") {
-    text = text.replace(/\./g, "").replace(",", ".");
-  } else {
-    text = text.replace(/,/g, "");
-  }
-  const value = text === "" ? NaN : Number(text);
-  return Number.isFinite(value) ? value : null;
 }
 
 function format(value: number): string {

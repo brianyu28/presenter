@@ -16,6 +16,43 @@ body {
   -webkit-user-select: none;
 }
 
+/* Easy to press without looking, unlike in the navigator, which is used with a mouse */
+
+.action,
+.switch,
+.button,
+.button.small,
+.icon-button,
+.copy-field .field {
+  min-height: var(--tap);
+}
+
+.action,
+.button {
+  padding: 0 14px;
+  font-size: 15px;
+}
+
+.action.star,
+.icon-button,
+.copy-field .icon-button {
+  min-width: var(--tap);
+}
+
+.copy-field .icon-button {
+  min-height: var(--tap);
+}
+
+.actions {
+  gap: 8px;
+  margin-top: 8px;
+}
+
+/* Smaller text in a field has iPhones zoom in on it */
+.copy-field .field {
+  font-size: 16px;
+}
+
 .top {
   flex: none;
   padding: max(8px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) 0
@@ -128,6 +165,12 @@ body {
   font-size: 15px;
 }
 
+.outdated {
+  padding: 6px max(16px, env(safe-area-inset-right)) 6px max(16px, env(safe-area-inset-left));
+  color: var(--muted);
+  font-size: 13px;
+}
+
 /* Panels */
 
 .content {
@@ -192,7 +235,8 @@ body[data-tab="audience"] .slides-panel {
   box-shadow: 0 0 0 3px var(--accent-soft);
 }
 
-.preview.text {
+.preview.text,
+.preview.next.text {
   padding: 16px;
   text-align: center;
 }
@@ -224,7 +268,7 @@ body[data-tab="audience"] .slides-panel {
 }
 
 .hint {
-  color: var(--faint);
+  color: var(--muted);
   font-size: 13px;
   text-align: center;
 }
@@ -237,6 +281,7 @@ body[data-tab="audience"] .slides-panel {
 
 .preview.next {
   flex: none;
+  padding: 0;
   width: 42%;
   max-width: 220px;
 }
@@ -362,7 +407,7 @@ body[data-tab="audience"] .slides-panel {
 
 .slide-builds {
   flex: none;
-  color: var(--faint);
+  color: var(--muted);
   font-size: 13px;
 }
 

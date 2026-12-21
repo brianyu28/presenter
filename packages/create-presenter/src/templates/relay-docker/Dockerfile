@@ -11,4 +11,5 @@ ENV PORT=8787
 EXPOSE 8787
 
 USER node
-CMD ["npx", "presenter", "relay", "--data", "/data"]
+# Run directly, rather than with npx, so that stopping the container tells the relay to save its rooms
+CMD ["node_modules/.bin/presenter", "relay", "--data", "/data"]

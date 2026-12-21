@@ -13,5 +13,9 @@ export interface NumberFormat extends Intl.NumberFormatOptions {
   readonly locale?: string;
 }
 
-/** How a text object writes its `value`: a number format, or a function that returns its text. */
+/**
+ * How a text object writes its `value`: a number format, or a function that returns its text. While
+ * a number counts, a function gets it rounded to as many decimal places as the numbers it's counting
+ * between, or to at least two if both are from 0 to 1, for functions that write percentages.
+ */
 export type TextFormat = NumberFormat | ((value: number) => TextContent);

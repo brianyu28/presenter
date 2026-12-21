@@ -1,19 +1,33 @@
+const moduleNameMapper = { "^three$": "<rootDir>/node_modules/three/build/three.module.js" };
+const transformIgnorePatterns = ["/node_modules/(?!(.pnpm|d3-ease|three)/)"];
+const diagnostics = { ignoreCodes: ["TS151001"] };
+
 module.exports = {
-  preset: "ts-jest",
-  testEnvironment: "jsdom",
-  transform: {
-    // The editor is checked with its own settings, which allow newer JavaScript
-    "/packages/presenter-editor/.+\\.ts$": [
-      "ts-jest",
-      {
-        tsconfig: "<rootDir>/packages/presenter-editor/tsconfig.json",
-        diagnostics: { ignoreCodes: ["TS151001"] },
+  // ts-jest only uses one TypeScript configuration for each project
+  projects: [
+    {
+      displayName: "presenter",
+      testEnvironment: "jsdom",
+      roots: ["<rootDir>/src"],
+      transform: { "^.+\\.[jt]s$": ["ts-jest", { diagnostics }] },
+      moduleNameMapper,
+      transformIgnorePatterns,
+    },
+    {
+      // The editor is checked with its own settings, which allow newer JavaScript
+      displayName: "presenter-editor",
+      testEnvironment: "jsdom",
+      roots: ["<rootDir>/packages/presenter-editor/src"],
+      transform: {
+        "^.+\\.[jt]s$": [
+          "ts-jest",
+          { tsconfig: "<rootDir>/packages/presenter-editor/tsconfig.json", diagnostics },
+        ],
       },
-    ],
-    "^.+\\.[jt]s$": ["ts-jest", { diagnostics: { ignoreCodes: ["TS151001"] } }],
-  },
-  moduleNameMapper: { "^three$": "<rootDir>/node_modules/three/build/three.module.js" },
-  transformIgnorePatterns: ["/node_modules/(?!(.pnpm|d3-ease|three)/)"],
+      moduleNameMapper,
+      transformIgnorePatterns,
+    },
+  ],
   collectCoverageFrom: ["src/**/*.{js,ts}"],
   coverageReporters: ["text"],
 };

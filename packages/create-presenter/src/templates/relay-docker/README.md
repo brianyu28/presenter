@@ -7,13 +7,23 @@ Use the relay for presentation remote control and for live audience responses.
 
 ```
 docker build -t {{ projectName }} .
-docker run -p 8787:8787 --env-file .env -v {{ projectName }}-data:/data {{ projectName }}
+docker run -p 8787:8787 --restart unless-stopped --env-file .env \
+  -v {{ projectName }}-data:/data {{ projectName }}
 ```
 
-Or without Docker: `npm install`, then `npm start` with `PRESENTER_RELAY_SECRET` set.
+Or without Docker: `npm install`, then `npm start` with
+`PRESENTER_RELAY_SECRET` set.
 
-Phones need to reach it over HTTPS, so put it behind the host's HTTPS address or a proxy. If the
-address phones use differs from the one presentations connect to, pass `--public-url`.
+Put it behind an address with HTTPS, like the host's own or a proxy's. Phones
+use the same address that the presentation connects to. If theirs has to be
+different, add `--public-url` and their address to the command in the
+`Dockerfile`.
+
+## Update it
+
+The relay's code comes from the `presenter` package, at the version in
+`package.json`. To update it, change that to the latest version, then build and
+run the image again.
 
 ## Use it from a presentation
 
@@ -37,7 +47,7 @@ npx presenter relay delete spring-talk --url <the relay's address>
 npx presenter relay delete --unused-for 90d --url <the relay's address>
 ```
 
-Rooms are deleted after 30 days. To change that, set
+Rooms are deleted 30 days after their presenter last left. To change that, set
 `PRESENTER_RELAY_EXPIRE_AFTER` in `.env`, to a time like `7d` or to `never`.
 
 ## Let others use it
@@ -50,12 +60,16 @@ with `PRESENTER_RELAY_SECRET` set:
 npx presenter relay invite --name alice --expires 30d --url <the relay's address>
 ```
 
-They set `PRESENTER_RELAY_INVITE` to the invite instead of the secret.
-`--prefix` limits which room names the invite can open. To stop an invite
-working, delete it on the admin page, or run:
+They set `PRESENTER_RELAY_INVITE` to the invite instead of the secret. An
+invite opens new rooms and ones that it opened before, but not anyone else's.
+`--prefix` limits which names its rooms can have. To stop an invite working,
+delete it on the admin page, or run:
 
 ```
 npx presenter relay revoke alice --url <the relay's address>
 ```
 
-To let anyone use the relay, add `--open` to the command in the `Dockerfile`.
+This also disconnects the presenters and remotes of the rooms it opened. The
+relay's secret still opens those rooms, with their responses.
+
+To let anyone use the relay, set `PRESENTER_RELAY_OPEN` to `true` in `.env`.

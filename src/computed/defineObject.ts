@@ -1,8 +1,10 @@
+import { ThreeObjectType } from "../3d/objects/ThreeObjectType";
 import { LiveProps } from "../live/values/LiveValue";
 import { Text } from "../objects/Text";
 import { BoundingBox } from "../types/BoundingBox";
 import { Interpolator } from "../types/Interpolator";
 import { ObjectLoader } from "../types/ObjectLoader";
+import { ObjectType } from "../types/ObjectType";
 import { Size } from "../types/Size";
 import { SlideObject } from "../types/SlideObject";
 
@@ -47,14 +49,15 @@ export interface ComputedObjectContext<P> {
 
   /**
    * Remembers what an expensive calculation returns, like highlighting code, until any of `deps`
-   * change. `key` tells apart the calculations in one object.
+   * change. `key` tells apart the calculations in one object. A computed object made in here, rather
+   * than anew each time, can remember what it draws too.
    */
   memo<T>(key: string, deps: readonly unknown[], calculate: () => T): T;
 }
 
 /** How to make and draw a kind of computed object. */
 export interface ObjectDefinition<P extends object> {
-  /** The name of this kind of object, which is its `objectType`. */
+  /** The name of this kind of object, which is its `objectType`. Built-in names can't be used. */
   readonly type: string;
 
   /** Values for the properties that aren't given when an object is made. */
@@ -111,6 +114,11 @@ export type ComputedObjectConstructor<P extends object> = ((
   readonly definition: ObjectDefinition<P>;
 };
 
+const BUILT_IN_TYPES: ReadonlySet<string> = new Set([
+  ...Object.values(ObjectType),
+  ...Object.values(ThreeObjectType),
+]);
+
 /**
  * Defines a new kind of object, drawn by a function of its properties. Animations change the
  * object's properties like any other object's, and `draw` turns them into the objects to show.
@@ -118,6 +126,12 @@ export type ComputedObjectConstructor<P extends object> = ((
 export function defineObject<P extends object>(
   definition: ObjectDefinition<P>,
 ): ComputedObjectConstructor<P> {
+  if (BUILT_IN_TYPES.has(definition.type)) {
+    // It would be drawn as the built-in kind instead
+    throw new Error(
+      `defineObject can't use the type "${definition.type}", which is a built-in object's. Choose another name.`,
+    );
+  }
   const create = (props: LiveProps<P & Omit<SlideObject, "objectType">> | null = null) =>
     SlideObject({
       ...definition.defaults,

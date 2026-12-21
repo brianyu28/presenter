@@ -9,6 +9,7 @@ import { BrowserCanvasObjectRenderer } from "../types/BrowserCanvasObjectRendere
 export const renderImage: BrowserCanvasObjectRenderer<Image> = ({
   ctx,
   imageById,
+  loadMissingImage,
   object: image,
   opacity,
   createPath2D,
@@ -27,6 +28,9 @@ export const renderImage: BrowserCanvasObjectRenderer<Image> = ({
 
   const imageData = imageById[imageId];
   if (imageData === undefined) {
+    if (imageId === image.imagePath) {
+      loadMissingImage?.(imageId);
+    }
     return;
   }
 

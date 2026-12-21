@@ -76,12 +76,12 @@ export class EquationEditor {
     const centerX = canvasRect.left + (bounds.x + bounds.width / 2) * scale;
     const below = canvasRect.top + (bounds.y + bounds.height) * scale + GAP;
     const above = canvasRect.top + bounds.y * scale - GAP;
-    const area = overlay.element.getBoundingClientRect();
-    const isAbove =
-      below + element.offsetHeight > area.bottom && above - element.offsetHeight > area.top;
+    // The presentation's page starts where the overlay does, so these are positions in both
+    const { clientHeight, clientWidth } = overlay.element;
+    const isAbove = below + element.offsetHeight > clientHeight && above > element.offsetHeight;
     const left = Math.min(
-      Math.max(centerX - element.offsetWidth / 2, area.left + GAP),
-      area.right - GAP - element.offsetWidth,
+      Math.max(centerX - element.offsetWidth / 2, GAP),
+      clientWidth - GAP - element.offsetWidth,
     );
     element.style.left = `${left}px`;
     element.style.top = `${isAbove ? above - element.offsetHeight : below}px`;

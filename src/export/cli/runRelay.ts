@@ -28,33 +28,57 @@ Commands:
   rooms        List a relay's rooms, with their responses and when they were used
   delete       Delete rooms and their responses, by name or by how long they've
                been unused; without --yes, --unused-for only lists them
-  invite       Make an invite on a relay, which lets someone open rooms without
-               the secret, and print it
+  invite       Make an invite on a relay, which lets someone open new rooms, and
+               only those, without the secret, and print it
   invites      List a relay's invites
-  revoke       Delete invites, by name or id, so they stop working
+  revoke       Delete invites, by name or id, so they and the links to the rooms
+               they opened stop working
 
-Options:
+Options for running a relay:
   -p, --port <port>      Port to listen on (default: $PORT or 8787)
   --host <address>       Address to listen on (default: 0.0.0.0)
   --data <directory>     Keep rooms in this directory, so they survive restarts
-  --public-url <url>     Where phones reach the relay, if behind a proxy
-  --open                 Let anyone open rooms, without a secret
+  --public-url <url>     Where phones reach the relay, if presentations connect to
+                         it at a different address
+  --open                 Let anyone open rooms, without a secret (default:
+                         $PRESENTER_RELAY_OPEN)
   --tunnel               Open a Cloudflare quick tunnel (requires cloudflared)
   --expire-after <time>  Delete rooms this long after their presenter last left,
                          such as 30d, 12h, or never (default:
                          $PRESENTER_RELAY_EXPIRE_AFTER or 30d)
+
+Options for managing one:
+  --url <url>            The relay's address (default: $PRESENTER_LIVE_URL)
   --name <name>          Who an invite is for
   --prefix <prefix>      Rooms an invite can open must start with this
   --expires <time>       How long an invite lasts, such as 30d, 12h, or never
-  --url <url>            The relay to manage (default: $PRESENTER_LIVE_URL)
-  --unused-for <time>    Rooms whose presenter left longer ago than this
-  --yes                  Delete without listing first
+                         (default: 30d)
+  --unused-for <time>    Delete rooms whose presenter left longer ago than this
+  --yes                  Delete them, rather than only listing them
+
   -h, --help             Show this message
 
 The relay's secret comes from PRESENTER_RELAY_SECRET. Opening rooms needs it, or
 one of its invites, unless --open is given. To manage the relay that the
 Vite plugin runs, use --url http://localhost:8787 in the presentation's folder:
 its secret is read from .presenter/relay-secret.`;
+
+/** The commands that each option applies to. Using one with another command is an error. */
+const OPTION_COMMANDS: Record<string, readonly string[]> = {
+  data: ["relay"],
+  "expire-after": ["relay"],
+  host: ["relay"],
+  open: ["relay"],
+  port: ["relay"],
+  "public-url": ["relay"],
+  tunnel: ["relay"],
+  url: ["relay rooms", "relay delete", "relay invite", "relay invites", "relay revoke"],
+  "unused-for": ["relay delete"],
+  yes: ["relay delete"],
+  expires: ["relay invite"],
+  name: ["relay invite"],
+  prefix: ["relay invite"],
+};
 
 /** Runs `presenter relay`, which serves a relay, makes a secret for one, or manages one. */
 export async function runRelay(args: readonly string[]): Promise<void> {
@@ -83,22 +107,26 @@ export async function runRelay(args: readonly string[]): Promise<void> {
     console.log(RELAY_HELP);
     return;
   }
-  const secret = process.env.PRESENTER_RELAY_SECRET?.trim() || null;
-  if (isManageCommand(command)) {
-    await manageRelay(command, rest, values, secret ?? readLocalSecret());
-    return;
-  }
-  if (rest.length > 0) {
+  const isManaging = isManageCommand(command);
+  if (!isManaging && ((command !== undefined && command !== "secret") || rest.length > 0)) {
     throw new Error(`Unknown command: relay ${positionals.join(" ")}\n\n${RELAY_HELP}`);
+  }
+  const fullCommand = command === undefined ? "relay" : `relay ${command}`;
+  for (const [option, commands] of Object.entries(OPTION_COMMANDS)) {
+    if (values[option as keyof typeof values] !== undefined && !commands.includes(fullCommand)) {
+      const names = commands.map((name) => `presenter ${name}`);
+      throw new Error(`--${option} only applies to ${new Intl.ListFormat("en").format(names)}.`);
+    }
   }
 
   if (command === "secret") {
     console.log(randomBytes(24).toString("base64url"));
     return;
   }
-
-  if (command !== undefined) {
-    throw new Error(`Unknown command: relay ${command}\n\n${RELAY_HELP}`);
+  const secret = process.env.PRESENTER_RELAY_SECRET?.trim() || null;
+  if (isManaging) {
+    await manageRelay(command, rest, values, secret);
+    return;
   }
 
   const portText = values.port ?? process.env.PORT ?? "8787";
@@ -106,7 +134,13 @@ export async function runRelay(args: readonly string[]): Promise<void> {
   if (!Number.isInteger(port) || port < 0 || port > 65535) {
     throw new Error(`--port must be a port number, not "${portText}".`);
   }
-  const isOpen = values.open ?? false;
+  const publicUrl = values["public-url"] ?? null;
+  if (publicUrl !== null && !/^https?:$/.test(parseUrl(publicUrl)?.protocol ?? "")) {
+    throw new Error(
+      `--public-url must be an address like https://example.com, not "${publicUrl}".`,
+    );
+  }
+  const isOpen = values.open ?? process.env.PRESENTER_RELAY_OPEN?.trim() === "true";
   if (secret === null && !isOpen) {
     throw new Error(
       "Set PRESENTER_RELAY_SECRET to lock the relay (make one with `presenter relay secret`), or pass --open to let anyone use it.",
@@ -120,7 +154,7 @@ export async function runRelay(args: readonly string[]): Promise<void> {
     secret,
     open: isOpen,
     dataDirectory: values.data ?? null,
-    publicUrl: values["public-url"] ?? null,
+    publicUrl,
     expireAfter: parseOption(
       "--expire-after",
       values["expire-after"] ?? (process.env.PRESENTER_RELAY_EXPIRE_AFTER?.trim() || "30d"),
@@ -129,13 +163,8 @@ export async function runRelay(args: readonly string[]): Promise<void> {
   console.log(`Relay listening on port ${server.port}${isOpen ? " (open to anyone)" : ""}`);
   if (server.publicUrl !== null) {
     console.log(`Phones can reach it at ${server.publicUrl}`);
-  }
-
-  if (values.tunnel) {
-    const tunnel = await startTunnel(server.port);
-    server.setPublicUrl(tunnel.url);
-    console.log(`Tunnel open at ${tunnel.url}`);
-    process.once("exit", () => tunnel.stop());
+  } else if (server.networkUrl !== null) {
+    console.log(`Its address on this network is ${server.networkUrl}`);
   }
 
   const stop = () => {
@@ -143,6 +172,18 @@ export async function runRelay(args: readonly string[]): Promise<void> {
   };
   process.once("SIGINT", stop);
   process.once("SIGTERM", stop);
+
+  if (values.tunnel) {
+    try {
+      const tunnel = await startTunnel(server.port);
+      process.once("exit", () => tunnel.stop());
+      server.setPublicUrl(tunnel.url);
+      console.log(`Tunnel open at ${tunnel.url}`);
+    } catch (error) {
+      await server.close();
+      throw error;
+    }
+  }
 }
 
 const MANAGE_COMMANDS = ["rooms", "delete", "invite", "invites", "revoke"] as const;
@@ -164,22 +205,39 @@ async function manageRelay(
     prefix?: string;
     expires?: string;
   },
-  secret: string | null,
+  environmentSecret: string | null,
 ): Promise<void> {
   const url = (values.url ?? process.env.PRESENTER_LIVE_URL?.trim()) || null;
   if (url === null) {
     throw new Error("Give the relay's address with --url, or set PRESENTER_LIVE_URL.");
   }
-  if (secret === null) {
+  const parsedUrl = parseUrl(url);
+  if (parsedUrl === null) {
+    throw new Error(`"${url}" isn't an address like https://example.com.`);
+  }
+  // A relay on this computer is the Vite plugin's or one with the environment's secret. The
+  // plugin's secret isn't sent to any other relay.
+  const isLocal = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(parsedUrl.hostname);
+  const secrets = [isLocal ? readLocalSecret() : null, environmentSecret].filter(
+    (secret) => secret !== null,
+  );
+  if (secrets.length === 0) {
     throw new Error("Set PRESENTER_RELAY_SECRET to the relay's secret.");
   }
   const api = async (path: string, method: string = "GET", body?: unknown): Promise<unknown> => {
-    // The relay's address may have a path of its own, like https://example.com/live
-    const response = await fetch(`${url.replace(/\/+$/, "")}${ADMIN_API_PATH}${path}`, {
-      method,
-      headers: { Authorization: `Bearer ${secret}`, "Content-Type": "application/json" },
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-    });
+    const send = (secret: string) =>
+      // The relay's address may have a path of its own, like https://example.com/live
+      fetch(`${url.replace(/\/+$/, "")}${ADMIN_API_PATH}${path}`, {
+        method,
+        headers: { Authorization: `Bearer ${secret}`, "Content-Type": "application/json" },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      }).catch((error: unknown) => {
+        throw new Error(`Couldn't connect to ${url}.`, { cause: error });
+      });
+    let response = await send(secrets[0]!);
+    if (response.status === 401 && secrets[1] !== undefined) {
+      response = await send(secrets[1]);
+    }
     const answer = (await response.json().catch(() => ({}))) as { error?: string };
     if (!response.ok) {
       throw new Error(answer.error ?? `The relay answered ${response.status}.`);
@@ -322,6 +380,14 @@ function printTable(rows: readonly string[][], empty: string): void {
 function readLocalSecret(): string | null {
   try {
     return readFileSync(".presenter/relay-secret", "utf8").trim() || null;
+  } catch {
+    return null;
+  }
+}
+
+function parseUrl(text: string): URL | null {
+  try {
+    return new URL(text);
   } catch {
     return null;
   }

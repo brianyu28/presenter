@@ -7,12 +7,20 @@ import { createClock } from "../../../navigator/shared/clock";
 import { ControllerState, slideTitle } from "../../../navigator/shared/ControllerState";
 import { createNotes } from "../../../navigator/shared/notes";
 import { sampleDataBanner } from "../../../navigator/shared/widgets";
+import { isInteractiveElement } from "../../../utils/dom/isInteractiveElement";
 import { LiveSocket } from "../../client/LiveSocket";
-import { CHANNELS, PointerChannel, PreviewChannel } from "../../protocol/channels";
+import {
+  BuildPosition,
+  CHANNELS,
+  CHANNELS_VERSION,
+  PointerChannel,
+  PreviewChannel,
+} from "../../protocol/channels";
 import { LIVE_PROTOCOL_VERSION } from "../../protocol/messages";
 import { Child, h, icon, replace } from "../shared/dom";
 import { createStatus, ENDED, getRelayLocation, notice } from "../shared/relay";
 import { openSheet } from "../shared/sheet";
+import { update } from "../shared/update";
 
 const relay = getRelayLocation();
 const key = new URLSearchParams(location.hash.slice(1)).get("key") ?? "";
@@ -111,7 +119,10 @@ const socket =
         },
         onStatus: (next, error) => {
           status.set(next);
-          state.setConnection(next, next === "refused" ? (error ?? ENDED) : state.refusal);
+          state.setConnection(
+            next,
+            next === "refused" || next === "waiting" ? (error ?? ENDED) : null,
+          );
           renderAll();
         },
       })
@@ -119,11 +130,11 @@ const socket =
 
 state.subscribe((change) => {
   switch (change) {
-    case "deck":
     case "position":
       drawTop();
       drawNav();
       return;
+    case "deck":
     case "remote":
       drawTop();
       drawBanners();
@@ -178,14 +189,27 @@ function drawBanners(): void {
       ),
     );
   }
-  replace(banners, children);
+  if (state.deck !== null && state.deck.version > CHANNELS_VERSION) {
+    children.push(
+      h(
+        "p",
+        { class: "outdated" },
+        "This remote is older than the presentation. Update the relay to use everything in it.",
+      ),
+    );
+  }
+  update(banners, children);
 }
 
 // The Slides tab
 
 const currentPreview = h("div", { class: "preview current" });
 const pointerDot = h("div", { class: "pointer-dot", hidden: true });
-const nextPreview = h("div", { class: "preview next" });
+const nextPreview = h("button", {
+  class: "preview next",
+  type: "button",
+  "aria-label": "Go to the next build",
+});
 const nextText = h("div", { class: "next-text" });
 
 replace(
@@ -202,6 +226,8 @@ replace(
 
 let drawnSignature = "";
 let drawnPreview: PreviewChannel | null = null;
+/** The build that the preview's second image is of. */
+let previewedNext: BuildPosition | null = null;
 
 function drawSlides(): void {
   const { deck, remote, preview } = state;
@@ -211,18 +237,29 @@ function drawSlides(): void {
   const nextTitle = next === null ? null : slideTitle(deck, next.slide);
   const slides = deck?.slides ?? [];
 
+  // Images come a little after the deck moves, and until then they're of the last build and the one
+  // after it, which is often the one that's showing now
+  const isPreviewCurrent = isSameBuild(preview, at);
+  if (preview !== drawnPreview) {
+    previewedNext = null;
+  }
+  if (isPreviewCurrent && isSameBuild(remote, at)) {
+    previewedNext = next;
+  }
+  const currentImage = isPreviewCurrent
+    ? preview!.current
+    : isSameBuild(previewedNext, at)
+      ? preview!.next
+      : null;
+  const nextImage = isPreviewCurrent && next !== null ? preview!.next : null;
+
   const signature = JSON.stringify([at, currentTitle, nextTitle, next]);
   if (signature !== drawnSignature || preview !== drawnPreview) {
     drawnSignature = signature;
     drawnPreview = preview;
-    fill(currentPreview, preview?.current ?? null, currentTitle ?? "Waiting for the slides…", true);
+    fill(currentPreview, currentImage, currentTitle ?? "Waiting for the slides…", true);
     currentPreview.appendChild(pointerDot);
-    fill(
-      nextPreview,
-      next === null ? null : (preview?.next ?? null),
-      next === null ? "End" : (nextTitle ?? ""),
-      false,
-    );
+    fill(nextPreview, nextImage, next === null ? "End" : (nextTitle ?? ""), false);
     const builds = next === null ? 1 : (slides[next.slide]?.builds ?? 1);
     replace(
       nextText,
@@ -249,6 +286,10 @@ function drawSlides(): void {
   notes.set(remote?.notes ?? null);
 }
 
+function isSameBuild(a: BuildPosition | null, b: BuildPosition | null): boolean {
+  return a !== null && b !== null && a.slide === b.slide && a.build === b.build;
+}
+
 /** Shows a build's image in a preview, or its title if there's no image. */
 function fill(
   element: HTMLElement,
@@ -256,22 +297,27 @@ function fill(
   fallback: string,
   isCurrent: boolean,
 ): void {
-  if (image !== null && /^data:image\/|^blob:/.test(image)) {
-    const img = h("img", {
-      src: image,
-      alt: isCurrent ? `Current slide: ${fallback}` : `Next: ${fallback}`,
-      draggable: false,
-    });
-    img.addEventListener("load", () => {
-      if (img.naturalWidth > 0 && img.naturalHeight > 0) {
-        element.style.aspectRatio = `${img.naturalWidth} / ${img.naturalHeight}`;
+  const isImage = image !== null && /^data:image\/|^blob:/.test(image);
+  element.classList.toggle("text", !isImage);
+  if (!isImage) {
+    replace(element, h("span", { class: "preview-title" }, fallback));
+    return;
+  }
+  // The same element shows each image, since a new one would be blank until its image loads
+  let img = element.querySelector("img");
+  if (img === null) {
+    const added = h("img", { draggable: false });
+    added.addEventListener("load", () => {
+      if (added.naturalWidth > 0 && added.naturalHeight > 0) {
+        element.style.aspectRatio = `${added.naturalWidth} / ${added.naturalHeight}`;
       }
     });
-    replace(element, img);
-    element.classList.remove("text");
-  } else {
-    replace(element, h("span", { class: "preview-title" }, fallback));
-    element.classList.add("text");
+    replace(element, added);
+    img = added;
+  }
+  img.alt = isCurrent ? `Current slide: ${fallback}` : `Next: ${fallback}`;
+  if (img.src !== image) {
+    img.src = image;
   }
 }
 
@@ -279,9 +325,11 @@ function drawNav(): void {
   const at = state.position;
   previousButton.disabled = !state.isConnected || (at !== null && at.slide === 0 && at.build === 0);
   nextButton.disabled = !state.isConnected || (state.remote !== null && state.remote.next === null);
+  nextPreview.disabled = nextButton.disabled || state.remote === null;
   listButton.disabled = (state.deck?.slides.length ?? 0) === 0;
 }
 
+nextPreview.addEventListener("click", () => command({ action: "next" }));
 previousButton.addEventListener("click", () => command({ action: "previous" }));
 nextButton.addEventListener("click", () => command({ action: "next" }));
 listButton.addEventListener("click", showSlideList);
@@ -322,13 +370,17 @@ function showSlideList(): void {
 }
 
 document.addEventListener("keydown", (event) => {
-  const target = event.target as HTMLElement | null;
   if (
-    target?.closest("input, textarea, [role=dialog]") ||
+    (event.target as HTMLElement | null)?.closest("input, textarea, select") ||
+    document.querySelector("[aria-modal=true]") !== null ||
     event.metaKey ||
     event.ctrlKey ||
     event.altKey
   ) {
+    return;
+  }
+  // Space presses a focused button instead
+  if (event.key === " " && isInteractiveElement(event.target)) {
     return;
   }
   if (["ArrowRight", "PageDown", " "].includes(event.key)) {
@@ -345,6 +397,8 @@ document.addEventListener("keydown", (event) => {
 const HOLD_DELAY = 220;
 const MOVE_SLOP = 10;
 const POINTER_INTERVAL = 1000 / 30;
+/** How often to send where a still finger points, since the deck hides a pointer it stops hearing of. */
+const POINTER_REPEAT = 1000;
 
 let gesture: {
   id: number;
@@ -353,6 +407,7 @@ let gesture: {
   mode: "waiting" | "swipe" | "point";
   timer: ReturnType<typeof setTimeout>;
 } | null = null;
+let pointerRepeat: ReturnType<typeof setInterval> | null = null;
 let lastPointerSent = 0;
 let pointerTimer: ReturnType<typeof setTimeout> | null = null;
 let pendingPointer: PointerChannel = null;
@@ -372,7 +427,15 @@ function point(at: PointerChannel): void {
   pendingPointer = at;
   if (at === null) {
     pointerDot.hidden = true;
+    if (pointerRepeat !== null) {
+      clearInterval(pointerRepeat);
+      pointerRepeat = null;
+    }
   } else {
+    pointerRepeat ??= setInterval(
+      () => state.publish(CHANNELS.pointer, pendingPointer),
+      POINTER_REPEAT,
+    );
     pointerDot.hidden = false;
     pointerDot.style.left = `${(at.x * 100).toFixed(2)}%`;
     pointerDot.style.top = `${(at.y * 100).toFixed(2)}%`;
@@ -512,28 +575,45 @@ selectTab("slides");
 
 // Refusals
 
+/** Why the remote can't be used, with the label for a button to try again. */
+function getProblem(): { heading: string; text: string; label: string } | null {
+  const { connection, refusal } = state;
+  const isMissingKey = relay === null || key === "";
+  if (
+    isMissingKey ||
+    (connection === "refused" && (refusal?.code ?? "not-allowed") === "not-allowed")
+  ) {
+    return {
+      heading: "This remote link is out of date",
+      text: "Scan the QR code in the presenter's navigator again to get a new link.",
+      label: "Try again",
+    };
+  }
+  if (connection === "waiting" && refusal?.code === "room-not-found") {
+    return {
+      heading: "This talk hasn't started yet",
+      text: "This page connects by itself when it does.",
+      label: "Try now",
+    };
+  }
+  if (connection === "waiting" || connection === "refused") {
+    return {
+      heading: "The remote can't connect",
+      text: refusal?.message ?? ENDED.message,
+      label: connection === "waiting" ? "Try now" : "Try again",
+    };
+  }
+  return null;
+}
+
 function renderAll(): void {
-  const refused =
-    relay === null || key === "" || (state.connection === "refused" && state.refusal !== null);
-  document.body.classList.toggle("refused", refused);
-  if (refused) {
-    const outdated = state.refusal === null || state.refusal.code === "not-allowed";
-    replace(
+  const problem = getProblem();
+  document.body.classList.toggle("refused", problem !== null);
+  if (problem !== null) {
+    const { heading, text, label } = problem;
+    update(
       content,
-      notice(
-        "reset",
-        outdated ? "This remote link is out of date" : "The remote can't connect",
-        outdated
-          ? "Scan the QR code in the presenter's navigator again to get a new link."
-          : state.refusal!.message,
-        socket &&
-          (() => {
-            status.set("connecting");
-            state.setConnection("connecting", null);
-            renderAll();
-            socket.retry();
-          }),
-      ),
+      notice("reset", heading, text, socket && { label, onclick: () => socket.retry() }),
     );
     return;
   }
@@ -545,5 +625,8 @@ function renderAll(): void {
   drawSlides();
   drawNav();
 }
+
+// Scanning a new QR code can open its link in this tab, which only changes the address's hash
+window.addEventListener("hashchange", () => location.reload());
 
 renderAll();

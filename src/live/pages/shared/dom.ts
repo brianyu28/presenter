@@ -8,43 +8,94 @@ export type Child = Node | string | number | null | undefined | false | readonly
 type Handler = (event: any) => void;
 
 export type Props = {
-  readonly class?: string;
-  readonly [key: string]: unknown;
+  readonly class?: string | undefined;
+  readonly key?: string | null;
+  readonly keep?: boolean;
+  readonly [name: string]: unknown;
 };
 
 /** Properties that would parse HTML, which are never set. */
 const UNSAFE = new Set(["innerHTML", "outerHTML", "srcdoc"]);
 
+/** Properties that people change by typing or tapping, so `update` leaves them unless they're new. */
+const TYPED: ReadonlySet<string> = new Set(["value", "checked", "selected"]);
+
+/** What `h` was told about an element, for `update` to compare. */
+export interface Description {
+  readonly key: string | null;
+  readonly keep: boolean;
+  handlers: Record<string, Handler>;
+  typed: Record<string, unknown>;
+  readonly listening: Set<string>;
+}
+
+const descriptions = new WeakMap<Node, Description>();
+
+export function getDescription(node: Node): Description | undefined {
+  return descriptions.get(node);
+}
+
 /**
  * Creates an element. `on…` props add listeners, props the element has (like `value` or
  * `disabled`) are set as properties, and the rest become attributes; `null`, `undefined` and
- * `false` skip a prop.
+ * `false` skip an attribute.
+ *
+ * Two props are for `update`: `key` names an element among its siblings, and `keep` marks one that
+ * looks after itself, which `update` can move or remove but never changes.
  */
 export function h<K extends keyof HTMLElementTagNameMap>(
   tag: K,
   props?: Props | null,
   ...children: Child[]
 ): HTMLElementTagNameMap[K] {
+  const { key = null, keep = false, ...rest } = props ?? {};
   const element = document.createElement(tag);
-  if (props) {
-    for (const key of Object.keys(props)) {
-      const value = props[key];
-      if (value === null || value === undefined || value === false || UNSAFE.has(key)) {
-        continue;
-      }
-      if (key === "class") {
-        element.className = String(value);
-      } else if (key.startsWith("on") && typeof value === "function") {
-        element.addEventListener(key.slice(2), value as Handler);
-      } else if (key in element && !key.includes("-")) {
-        (element as any)[key] = value;
-      } else {
-        element.setAttribute(key, value === true ? "" : String(value));
-      }
+  const description: Description = {
+    key,
+    keep,
+    handlers: {},
+    typed: {},
+    listening: new Set(),
+  };
+  descriptions.set(element, description);
+
+  for (const [name, value] of Object.entries(rest)) {
+    if (value === null || value === undefined || UNSAFE.has(name)) {
+      continue;
+    }
+    const current = (element as any)[name];
+    if (name === "class") {
+      element.className = String(value);
+    } else if (name.startsWith("on") && typeof value === "function") {
+      description.handlers[name.slice(2)] = value as Handler;
+    } else if (value === false && typeof current !== "boolean") {
+      continue;
+    } else if (name in element && !name.includes("-")) {
+      (element as any)[name] = value;
+    } else {
+      element.setAttribute(name, value === true ? "" : String(value));
+    }
+    if (TYPED.has(name)) {
+      description.typed[name] = value;
     }
   }
+  listen(element);
   append(element, children);
   return element;
+}
+
+/** Listens for the events an element has handlers for, which `update` can replace later. */
+export function listen(element: Element): void {
+  const description = descriptions.get(element);
+  if (description === undefined) {
+    return;
+  }
+  for (const type of Object.keys(description.handlers)) {
+    if (!description.listening.has(type)) {
+      description.listening.add(type);
+      element.addEventListener(type, (event) => description.handlers[type]?.(event));
+    }
+  }
 }
 
 /** Appends children, skipping empty ones and flattening arrays. */

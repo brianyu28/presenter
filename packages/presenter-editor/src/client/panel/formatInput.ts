@@ -6,12 +6,21 @@ import {
   DEFAULT_CURRENCY,
   FORMAT_PRESETS,
   FormatChanges,
+  FormatPreset,
   getFormatPreset,
 } from "../text/numberText";
 import { areEqual } from "../values";
 
 /** The most decimal places that `Intl.NumberFormat` allows */
 const MAX_DECIMALS = 100;
+
+/** What each kind of format does when it doesn't say how many decimal places to show. */
+const AUTO_DECIMALS: Readonly<Record<FormatPreset, string>> = {
+  number: "as many as the number needs",
+  percent: "as many as the number needs",
+  currency: "the usual number for the currency",
+  compact: "about two digits",
+};
 
 /**
  * Creates controls for how a text object writes its number: a kind of format, the currency for
@@ -23,7 +32,7 @@ export function createFormatInput(
   onChange: (format: NumberFormat | null) => void,
 ): HTMLElement {
   const preset = getFormatPreset(format);
-  if (preset === "custom") {
+  if (typeof format === "function") {
     const select = createElement(
       "select",
       { title: "This format is a function, so it can only be changed in the code", disabled: true },
@@ -57,11 +66,16 @@ export function createFormatInput(
     "select",
     {
       ariaLabel: "Kind of number",
-      onchange: () => change({ preset: select.value as Exclude<typeof preset, "custom"> }),
+      onchange: () => change({ preset: select.value as FormatPreset }),
     },
-    FORMAT_PRESETS.map(({ name, preset: choice }) =>
-      createElement("option", { value: choice, selected: choice === preset }, [name]),
-    ),
+    [
+      // Other kinds of formats, like units, can be replaced here but only chosen in code
+      typeof preset === "object" &&
+        createElement("option", { selected: true, disabled: true }, [preset.name]),
+      ...FORMAT_PRESETS.map(({ name, preset: choice }) =>
+        createElement("option", { value: choice, selected: choice === preset }, [name]),
+      ),
+    ],
   );
   const currency = createElement("input", {
     value: current?.currency ?? DEFAULT_CURRENCY,
@@ -84,7 +98,7 @@ export function createFormatInput(
     step: "1",
     placeholder: "Auto",
     ariaLabel: "Decimals",
-    title: "The most decimal places to show, which is as many as the number has if it's empty",
+    title: `The most decimal places to show${typeof preset === "string" ? `. If this is empty, it’s ${AUTO_DECIMALS[preset]}.` : ""}`,
     value:
       current?.maximumFractionDigits === undefined ? "" : String(current.maximumFractionDigits),
     onchange: () => {

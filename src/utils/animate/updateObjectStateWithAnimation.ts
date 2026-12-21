@@ -9,8 +9,12 @@ import { SlideAnimation } from "../../types/SlideAnimation";
 import { SlideObject } from "../../types/SlideObject";
 import { clamp } from "../core/clamp";
 import { interpolate } from "../interpolate/interpolate";
-import { countDecimals } from "../objects/text/formatNumber";
-import { getTextContent, VALUE_DECIMALS } from "../objects/text/getTextContent";
+import { getWrittenDecimals } from "../objects/text/formatNumber";
+import {
+  getCountingDecimals,
+  getTextContent,
+  VALUE_DECIMALS,
+} from "../objects/text/getTextContent";
 import { getTextContentLength } from "../objects/text/getTextContentLength";
 import { getTextParagraphCount } from "../objects/text/getTextLines";
 import { crossfadeTextContent, isSameTextContent } from "../objects/text/textContentChanges";
@@ -69,16 +73,17 @@ function applySchedule(
 ): void {
   // Changes are applied in the order that they begin, which the schedule is sorted by
   for (let index = 0; index < count; index++) {
-    const { animation, changeTime } = build.schedule[index]!;
+    const { animation: scheduledAnimation, changeTime } = build.schedule[index]!;
     if (buildTime !== null && changeTime > buildTime) {
       // We've reached the current build time, so no more state to update.
       break;
     }
 
-    let currentObject = objectState.get(animation.object);
+    let currentObject = objectState.get(scheduledAnimation.object);
     if (currentObject === undefined) {
       continue;
     }
+    const animation = replaceValueWithText(currentObject, scheduledAnimation);
     const parentChange = getParentChange(build, index);
     if (parentChange !== null) {
       currentObject = { ...currentObject, ...parentChange };
@@ -97,6 +102,17 @@ function applySchedule(
       animateWithLiveValues(currentObject, animation, animation.easing(proportion), proportion),
     );
   }
+}
+
+/** Giving a text object `text` replaces the number it shows, which would hide the text otherwise. */
+function replaceValueWithText<T extends ScheduledAnimation["animation"]>(
+  object: SlideObject,
+  animation: T,
+): T {
+  if (!isText(object) || !("text" in animation.props) || "value" in animation.props) {
+    return animation;
+  }
+  return { ...animation, props: { ...animation.props, value: null } };
 }
 
 /**
@@ -238,8 +254,14 @@ function animateText(
     typeof object.value === "number" &&
     typeof target.value === "number";
   if (isCounting) {
-    // Partway through, the number has as many decimal places as the numbers it's counting between
-    const decimals = Math.max(countDecimals(object.value!), countDecimals(target.value!));
+    // Partway through, the number has as many decimal places as the numbers it's counting between.
+    // One that was already counting is counting between numbers with as many as it has.
+    const fromDecimals = getCountingDecimals(object) ?? getWrittenDecimals(object.value!);
+    const decimals = Math.max(
+      fromDecimals,
+      getWrittenDecimals(target.value!),
+      isPartialFraction(object.value!, target.value!, target.format) ? 2 : 0,
+    );
     return {
       ...state,
       text: target.text,
@@ -256,6 +278,16 @@ function animateText(
       ? (textInterpolator.interpolate(fromContent, toContent, proportion, "text") as Text["text"])
       : crossfadeTextContent(fromContent, toContent, proportion, state.color);
   return { ...state, text: content, value: null, format: target.format };
+}
+
+/**
+ * Whether a function that's writing a number could be writing it as a percentage, which would jump
+ * if the number was rounded like 0.5 is. Numbers from 0 to 1 could also be counts, if both are whole.
+ */
+function isPartialFraction(from: number, to: number, format: Text["format"]): boolean {
+  const isFraction = (value: number) => value >= 0 && value <= 1;
+  const areWhole = Number.isInteger(from) && Number.isInteger(to);
+  return typeof format === "function" && isFraction(from) && isFraction(to) && !areWhole;
 }
 
 function isText(object: SlideObject): object is Text {

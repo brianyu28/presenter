@@ -40,9 +40,17 @@ export type Expression = Range & {
   readonly text: string;
   /** The property's name if the code is also its name, like `{ x }` */
   readonly shorthand: string | null;
+  /**
+   * Whether the code is a property that can be left out, since nothing else would give the property
+   * a value instead, like a component's default
+   */
+  readonly isRemovable: boolean;
   readonly numberCode: NumberCode;
 } & (
-    | { readonly kind: "value"; readonly value: StaticValue }
+    | {
+        readonly kind: "value";
+        readonly value: StaticValue | Readonly<Record<string, StaticValue>>;
+      }
     /** A call that could only have numbers for arguments, like `position(0.5, LEFT)` */
     | {
         readonly kind: "helper";
@@ -110,12 +118,28 @@ export interface PropertyTrace {
   readonly steps: TraceStep[];
   /** Whether the last step is what gives the value */
   readonly hasValue: boolean;
-  /**
-   * Whether the code is a text object's first argument, like `Text(85)`, which gives its `text` or
-   * its `value`, depending on whether it's a number
-   */
-  readonly isContent?: boolean;
 }
+
+/**
+ * What to trace to find the argument that a text object's content comes from, like `Text(85)` or
+ * `Text.retype(title, "Hello")`. It gives the object's `value` if it's a number, or else its `text`.
+ */
+export const TEXT_CONTENT = "content";
+
+/** The options of a number format that the editor changes, each traced as something like `format.style`. */
+export const FORMAT_OPTIONS = [
+  "style",
+  "currency",
+  "unit",
+  "unitDisplay",
+  "notation",
+  "minimumFractionDigits",
+  "maximumFractionDigits",
+  "minimumSignificantDigits",
+  "maximumSignificantDigits",
+  "prefix",
+  "suffix",
+] as const;
 
 export interface TraceRequest {
   /** The calls that led to an object, starting with the innermost */
@@ -505,6 +529,13 @@ export type OptionalPackage = ExportPackage | (typeof FEATURE_PACKAGES)[Feature]
  */
 export const THREE_MODULE = "virtual:presenter-editor-three";
 export const THREE_MODULE_URL = `/@id/__x00__${THREE_MODULE}`;
+
+/**
+ * A module that gives the editor the presentation's own copy of Presenter.js, which can be another
+ * version than the editor was made with, and the URL that the presentation's page loads it from.
+ */
+export const LIBRARY_MODULE = "virtual:presenter-editor-library";
+export const LIBRARY_MODULE_URL = `/@id/__x00__${LIBRARY_MODULE}`;
 
 /** Packages that a feature needs and the presentation doesn't have, and how to install them. */
 export interface MissingPackages {

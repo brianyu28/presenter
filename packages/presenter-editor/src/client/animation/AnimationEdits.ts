@@ -17,7 +17,7 @@ import { getPropertySource, getRemoval } from "../edits/planEdit";
 import type { PropertyValues } from "../edits/PropertyEdits";
 import { getHolder, getObjectAtPath } from "../session/objects";
 import { getValueCode } from "../edits/valueCode";
-import { areEqual, simplifyNumber, VISIBILITY_KEYS } from "../values";
+import { areEqual, VISIBILITY_KEYS } from "../values";
 import { Animation, getBaseAfter, getParts, getTextInterpolator } from "./animations";
 import type { FoundBuild } from "./CurrentBuild";
 import type { Timing } from "./Timeline";
@@ -56,7 +56,11 @@ export class AnimationEdits {
     return this.editor.edits.run(async () => {
       const didUndo = await this.editor.edits.send(api.undo, { isCorrect: () => true });
       if (didUndo) {
-        await this.insert(createChangeChoice(Object.entries(values)), false);
+        // Animating to text replaces a number by itself
+        const properties = Object.entries(values).filter(
+          ([key, value]) => !(key === "value" && value === null && "text" in values),
+        );
+        await this.insert(createChangeChoice(properties), false);
       }
     });
   }
@@ -523,7 +527,7 @@ export class AnimationEdits {
 /** Creates a choice that changes an object to have some values, or any that are chosen later. */
 export function createChangeChoice(properties: [key: string, value: unknown][]): AnimationChoice {
   const codes = properties.flatMap(([key, value]) => {
-    const code = getValueCode(key, typeof value === "number" ? simplifyNumber(value, 0.5) : value);
+    const code = getValueCode(key, value);
     return code ? [{ key, ...code }] : [];
   });
   return {

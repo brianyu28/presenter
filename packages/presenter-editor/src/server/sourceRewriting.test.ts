@@ -14,18 +14,7 @@ import { SourceEditor } from "./SourceEditor";
 import { SourceFiles } from "./SourceFiles";
 import MagicString from "magic-string";
 
-import {
-  getContentHolder,
-  getPropertySource,
-  INPUT_SETTINGS,
-  planEdit,
-  Target,
-  withRemovals,
-} from "../client/edits/planEdit";
-import type { PropertyValues } from "../client/edits/PropertyEdits";
-import type { Runtime } from "../runtime/runtime";
-import type { ListItemType, TextInterpolatorName } from "../shared/protocol";
-import { applyChanges } from "./codeEdits";
+import { ListItemType, TEXT_CONTENT, TextInterpolatorName } from "../shared/protocol";
 import { setTextInterpolator } from "./textInterpolators";
 import { traceProperties } from "./traceProperties";
 import { getListCode, getListValue } from "./listOptions";
@@ -345,70 +334,12 @@ const title = Text({ color: Color(1, 2, 3) });
   });
 });
 
-describe("editing text that shows a number", () => {
+describe("tracing text", () => {
   let root: string;
   beforeEach(() => {
     root = realpathSync(mkdtempSync(path.join(tmpdir(), "presenter-editor-test-")));
   });
   afterEach(() => rmSync(root, { recursive: true, force: true }));
-
-  const runtime = { callCounts: new Map(), helperCalls: new Map() } as unknown as Runtime;
-
-  /** Loads a slide with one text object, `score`, and traces where its properties come from. */
-  async function loadText(code: string) {
-    const file = path.join(root, "slide.ts");
-    writeFileSync(file, code);
-    const modules = new SourceModules();
-    const module = await load(modules, file, code);
-    const index = module.calls.findIndex((call) => getCalleeName(call.callee) === "Text");
-    const site = getSiteId(module.key, index);
-    const keys = ["text", "value", "format"];
-    const traces = traceProperties(modules, new SourceFiles(root), {
-      frames: [{ site, result: "" }],
-      keys,
-    });
-    return { module, traces };
-  }
-
-  /** Writes the changes that give the text new values, starting from the ones it has. */
-  async function edit(code: string, current: Record<string, unknown>, values: PropertyValues) {
-    const { module, traces } = await loadText(code);
-    const props = { text: "", value: null, format: null, ...current };
-    const holder = { source: props as never, props, isAnimation: false };
-    const targets: Target[] = Object.entries(values).map(([key, value]) => ({
-      key,
-      value,
-      currentValue: props[key as keyof typeof props],
-      source: getPropertySource(
-        runtime,
-        traces[key],
-        getContentHolder(holder, key, traces),
-        key,
-        false,
-      ),
-    }));
-    const plan = planEdit(runtime, targets, INPUT_SETTINGS);
-    expect(plan).not.toBeNull();
-    const output = new MagicString(module.code);
-    const imports = new ImportEditor(module);
-    applyChanges(output, imports, module, withRemovals(plan!.edit, targets).changes);
-    imports.apply(output);
-    return output.toString();
-  }
-
-  it("changes a number that's the first argument, and writes its format as an object", async () => {
-    const code = `import { Slide, Text } from "presenter";
-
-const score = Text(85, { x: 10 });
-export const A = Slide({ objects: [score] });
-`;
-    const { traces } = await loadText(code);
-    expect(traces["value"]?.isContent).toBe(true);
-    expect(await edit(code, { value: 85 }, { value: 90 })).toContain(`Text(90, { x: 10 })`);
-    expect(
-      await edit(code, { value: 85 }, { format: { style: "percent", maximumFractionDigits: 1 } }),
-    ).toContain(`Text(85, { x: 10, format: { style: "percent", maximumFractionDigits: 1 } })`);
-  });
 
   it("finds the text's own call when the code inside Text is traced too", async () => {
     const library = path.join(root, "text.ts");
@@ -439,61 +370,25 @@ const score = Text(85, { x: 10 });
         { site: getSiteId(libraryModule.key, inner), result: "" },
         { site: getSiteId(module.key, outer), result: "" },
       ],
-      keys: ["text", "value"],
+      keys: [TEXT_CONTENT],
     });
-    for (const key of ["text", "value"]) {
-      expect(traces[key]?.isContent).toBe(true);
-      const step = traces[key]?.steps.at(-1);
-      expect(step?.action.type === "replace" && step.action.expression.text).toBe("85");
-    }
-  });
-
-  it("turns text into a number and back by changing the first argument", async () => {
-    const text = `import { Slide, Text } from "presenter";
-
-const score = Text("Hello", { x: 10 });
-export const A = Slide({ objects: [score] });
-`;
-    expect(await edit(text, { text: "Hello" }, { value: 42 })).toContain(`Text(42, { x: 10 })`);
-
-    const number = `import { Slide, Text } from "presenter";
-
-const score = Text(0.85, { format: { style: "percent" } });
-export const A = Slide({ objects: [score] });
-`;
-    const current = { value: 0.85, format: { style: "percent" } };
-    expect(await edit(number, current, { text: "85%", format: null })).toContain(`Text("85%")`);
-  });
-
-  it("changes a number where props set it, and leaves it out once there isn't one", async () => {
-    const code = `import { Slide, Text } from "presenter";
-
-const score = Text("", { value: 85, format: { style: "percent" }, x: 10 });
-export const A = Slide({ objects: [score] });
-`;
-    const { traces } = await loadText(code);
-    expect(traces["value"]?.isContent).toBeUndefined();
-    const current = { value: 85, format: { style: "percent" } };
-    expect(await edit(code, current, { value: 90 })).toContain(
-      `Text("", { value: 90, format: { style: "percent" }, x: 10 })`,
-    );
-    expect(await edit(code, current, { text: "85%", value: null, format: null })).toContain(
-      `Text("85%", { x: 10 })`,
-    );
+    const step = traces[TEXT_CONTENT]?.steps.at(-1);
+    expect(step?.action.type === "replace" && step.action.expression.text).toBe("85");
   });
 });
 
 describe("choosing how an animation changes text", () => {
   /** Changes the interpolator of the only animation in a slide's code. */
   async function setInterpolator(code: string, interpolator: TextInterpolatorName | null) {
-    const module = await load(new SourceModules(), "/project/src/slide.ts", code);
+    const modules = new SourceModules();
+    const module = await load(modules, "/project/src/slide.ts", code);
     const call = module.calls.find((other) => getCalleeName(other.callee) === "Animate")!;
     const draft = {
       module,
       output: new MagicString(module.code),
       imports: new ImportEditor(module),
     };
-    setTextInterpolator(draft, call, interpolator);
+    setTextInterpolator(draft, modules, call, interpolator);
     draft.imports.apply(draft.output);
     return draft.output.toString();
   }
@@ -541,5 +436,30 @@ export const A = Slide({
     const output = await setInterpolator(code, null);
     expect(output).toContain(`import { Animate, Slide, Text } from "presenter";`);
     expect(output).toContain(`Animate(label, { text: "B" }, { duration: 500 })`);
+  });
+
+  it("keeps a duration that's a constant", async () => {
+    const code = `import { Animate, Slide, Text } from "presenter";
+
+const FAST = 200;
+const label = Text("A");
+export const A = Slide({ objects: [label], animations: [Animate(label, { text: "B" }, FAST)] });
+`;
+    expect(await setInterpolator(code, "retypeText")).toContain(
+      `Animate(label, { text: "B" }, { duration: FAST, interpolators: [retypeText] })`,
+    );
+  });
+
+  it("refuses to fade if the interpolators could come from other code", async () => {
+    const code = `import { Animate, Slide, Text } from "presenter";
+import { OPTIONS } from "./options";
+
+const label = Text("A");
+export const A = Slide({
+  objects: [label],
+  animations: [Animate(label, { text: "B" }, { ...OPTIONS, delay: 100 })],
+});
+`;
+    await expect(setInterpolator(code, null)).rejects.toThrow("only be changed in the code");
   });
 });

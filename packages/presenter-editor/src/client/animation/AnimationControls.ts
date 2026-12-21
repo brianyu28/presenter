@@ -14,9 +14,8 @@ import { createIcon } from "../interface/icons";
 import { createMenuButton } from "../interface/menu";
 import { createLocationButton, createTitle } from "../panel/panelParts";
 import { findItem } from "../session/lists";
-import { getHolder } from "../session/objects";
+import { getHeldValue, getHolder } from "../session/objects";
 import type { SelectedObject } from "../session/Selection";
-import { getShownText } from "../text/numberText";
 import { getParagraphTexts } from "../text/styledText";
 import { AnimationChoice, createChangeChoice, CreatorTiming } from "./AnimationEdits";
 import {
@@ -308,7 +307,7 @@ export class AnimationControls {
     }
     const key = "paragraphs";
     const count = getParagraphTexts(
-      getShownText(object as unknown as Record<string, unknown>),
+      this.editor.source.getShownContent(object as unknown as Record<string, unknown>),
     ).length;
     const { buildIndex } = this.editor.position;
     const { isAnimation, props } = getHolder(this.editor.slide, buildIndex, object, key);
@@ -554,9 +553,11 @@ export class AnimationControls {
       return null;
     }
     const { object } = animation;
-    const before = getHolder(slide, position.buildIndex - 1, object, "value").props["value"];
-    const isCounting =
-      !("text" in props) && typeof props["value"] === "number" && typeof before === "number";
+    const before = getHeldValue(
+      getHolder(slide, position.buildIndex - 1, object, "value"),
+      "value",
+    );
+    const isCounting = typeof props["value"] === "number" && typeof before === "number";
     const current = getTextInterpolator(animation);
     const choices: { value: TextInterpolatorName | null; name: string; title: string }[] = [
       isCounting

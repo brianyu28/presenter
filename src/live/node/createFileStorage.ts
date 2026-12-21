@@ -10,7 +10,7 @@ const WRITE_DELAY = 500;
 const pendingWrites = new Map<string, () => void>();
 
 /**
- * Keeps each room's data in a JSON file in a folder, like `.presenter/live/spring-talk.json`, and
+ * Keeps each room's data in a JSON file in a folder, like `.presenter/live/my-presentation.json`, and
  * invites in `.invites.json` there, which no room's name can clash with.
  */
 export function createFileRelayStorage(directory: string): RelayStorage {
@@ -57,7 +57,8 @@ function createFileStorage(directory: string, name: string): RoomStorage {
     try {
       mkdirSync(directory, { recursive: true });
       const temporary = `${path}.${process.pid}.tmp`;
-      writeFileSync(temporary, JSON.stringify(Object.fromEntries(data)));
+      // Only for this user, since rooms' keys are in it
+      writeFileSync(temporary, JSON.stringify(Object.fromEntries(data)), { mode: 0o600 });
       renameSync(temporary, path);
     } catch (error) {
       console.error(`Live relay: couldn't save ${path}:`, error);
@@ -65,16 +66,7 @@ function createFileStorage(directory: string, name: string): RoomStorage {
   }
 
   return createMapStorage(
-    () => {
-      if (data === null) {
-        try {
-          data = new Map(Object.entries(JSON.parse(readFileSync(path, "utf8"))));
-        } catch {
-          data = new Map();
-        }
-      }
-      return data;
-    },
+    () => (data ??= readData(path)),
     () => {
       pendingWrites.set(path, write);
       timer ??= setTimeout(write, WRITE_DELAY);
@@ -85,6 +77,31 @@ function createFileStorage(directory: string, name: string): RoomStorage {
       rmSync(path, { force: true });
     },
   );
+}
+
+function readData(path: string): Map<string, unknown> {
+  let text: string;
+  try {
+    text = readFileSync(path, "utf8");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+      return new Map();
+    }
+    // It may only be unreadable for now, so don't start over and write over it
+    throw error;
+  }
+  try {
+    const data: unknown = JSON.parse(text);
+    if (typeof data !== "object" || data === null || Array.isArray(data)) {
+      throw new Error("It isn't a JSON object.");
+    }
+    return new Map(Object.entries(data));
+  } catch (error) {
+    const moved = `${path}.unreadable-${Date.now()}`;
+    renameSync(path, moved);
+    console.error(`Live relay: couldn't read ${path}, so it was moved to ${moved}:`, error);
+    return new Map();
+  }
 }
 
 /** Writes every room's unsaved changes now. */

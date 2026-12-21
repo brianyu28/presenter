@@ -11,6 +11,8 @@ import {
   Api,
   EDITOR_PATH,
   FEATURE_PACKAGES,
+  LIBRARY_MODULE,
+  LIBRARY_MODULE_URL,
   THREE_MODULE,
   TOKEN_HEADER,
   UPLOAD_PATH,
@@ -24,6 +26,7 @@ import { DeckTools } from "./DeckTools";
 import { EditorError, StaleCodeError } from "./EditorError";
 import { parseSource } from "./ast";
 import { inspectSite } from "./inspectSite";
+import { PRESENTER } from "./presenterApi";
 import { SettingsStore } from "./SettingsStore";
 import { SlideCode } from "./SlideCode";
 import { SlideEditor } from "./SlideEditor";
@@ -227,11 +230,22 @@ export function editorPlugin(root: string): Plugin {
     // Prepared up front, so that adding the first 3D model doesn't make Vite prepare it and reload
     config: () => ({ optimizeDeps: { include: ["presenter/3d"] } }),
 
-    resolveId: (id) => (id === THREE_MODULE ? `\0${THREE_MODULE}` : null),
+    resolveId: (id) => ([THREE_MODULE, LIBRARY_MODULE].includes(id) ? `\0${id}` : null),
 
-    load: (id) =>
-      // Importing Presenter.js 3D lets the editor use the presentation's own copy of it
-      id === `\0${THREE_MODULE}` ? 'export * from "presenter/3d";' : null,
+    async load(id) {
+      if (id === `\0${THREE_MODULE}`) {
+        // Importing Presenter.js 3D lets the editor use the presentation's own copy of it
+        return 'export * from "presenter/3d";';
+      }
+      if (id === `\0${LIBRARY_MODULE}`) {
+        // Vite would show an error over a presentation that only has Presenter.js through a library
+        const library = await this.resolve(PRESENTER.package, path.join(files.root, "index.html"));
+        return library === null
+          ? "export {};"
+          : 'import * as library from "presenter";\nwindow.__presenterEditor.library = library;';
+      }
+      return null;
+    },
 
     async transform(code, id) {
       // Positions need to match the file, which they won't if something else has changed the code
@@ -263,6 +277,12 @@ export function editorPlugin(root: string): Plugin {
       order: "pre",
       handler: () => [
         { tag: "script", attrs: { src: `${EDITOR_PATH}runtime.js` }, injectTo: "head-prepend" },
+        // Modules run in order, so this one is ready by the time that the presentation is
+        {
+          tag: "script",
+          attrs: { type: "module", src: LIBRARY_MODULE_URL },
+          injectTo: "head-prepend",
+        },
       ],
     },
 

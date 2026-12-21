@@ -1,3 +1,4 @@
+import { roundToStep } from "../protocol/inputs";
 import { LiveResponse, sortQuestions } from "../protocol/log";
 import { RECENT_REACTIONS_WINDOW } from "../values/liveStore";
 import { LiveData, LiveValue } from "../values/LiveValue";
@@ -29,27 +30,27 @@ export interface HistogramBin {
 
 // Choice
 
-export interface ChoiceOptions extends InputOptions {
-  readonly options: readonly string[];
+export interface ChoiceOptions<O extends string = string> extends InputOptions {
+  readonly options: readonly O[];
   /** Lets each viewer pick several options. */
   readonly multiple?: boolean;
   /** How many picked each option, in sample data. */
-  readonly sample?: Readonly<Record<string, number>>;
+  readonly sample?: Readonly<Partial<Record<NoInfer<O>, number>>>;
 }
 
-export interface ChoiceValues extends CommonValues<string | readonly string[]> {
+export interface ChoiceValues<O extends string = string> extends CommonValues<O | readonly O[]> {
   /** How many picked each option, including options nobody picked. */
-  readonly counts: LiveValue<Readonly<Record<string, number>>>;
+  readonly counts: LiveValue<Readonly<Record<O, number>>>;
   /** What fraction of viewers picked each option, from 0 to 1. */
-  readonly shares: LiveValue<Readonly<Record<string, number>>>;
+  readonly shares: LiveValue<Readonly<Record<O, number>>>;
   /** The most picked option, or `null` if there's no answer yet or a tie for first. */
-  readonly leader: LiveValue<string | null>;
+  readonly leader: LiveValue<O | null>;
 }
 
-export type Choice = LiveInput & ChoiceValues;
+export type Choice<O extends string = string> = LiveInput & ChoiceValues<O>;
 
 /** A poll: viewers pick an option, or several with `multiple`. */
-export function Choice(id: string, options: ChoiceOptions): Choice {
+export function Choice<const O extends string>(id: string, options: ChoiceOptions<O>): Choice<O> {
   const { options: choices, multiple = false, sample = {} } = options;
   return createInput(
     id,
@@ -57,41 +58,41 @@ export function Choice(id: string, options: ChoiceOptions): Choice {
     { kind: "choice", options: choices, multiple },
     () =>
       sampleResponses(
-        Object.entries(sample).flatMap(([option, count]) =>
+        Object.entries<number>(sample as Record<O, number>).flatMap(([option, count]) =>
           Array.from({ length: Math.max(0, Math.round(count)) }, () =>
             multiple ? [option] : option,
           ),
         ),
       ),
     (responses) => {
-      const counts = (data: LiveData) => {
-        const result: Record<string, number> = Object.fromEntries(choices.map((c) => [c, 0]));
+      const counts = LiveValue((data) => {
+        const result = new Map<unknown, number>(choices.map((option) => [option, 0]));
         for (const { value } of responses(data)) {
           for (const option of Array.isArray(value) ? value : [value]) {
-            if (typeof option === "string" && option in result) {
-              result[option]! += 1;
+            const count = result.get(option);
+            if (count !== undefined) {
+              result.set(option, count + 1);
             }
           }
         }
-        return result;
-      };
+        return Object.fromEntries(result) as Record<O, number>;
+      });
+      const { count, ...common } = commonValues<O | readonly O[]>(responses);
       return {
-        ...commonValues<string | readonly string[]>(responses),
-        counts: LiveValue(counts),
-        shares: LiveValue((data) => {
-          const total = responses(data).length;
-          return Object.fromEntries(
-            Object.entries(counts(data)).map(([option, count]) => [
-              option,
-              total === 0 ? 0 : count / total,
-            ]),
-          );
-        }),
-        leader: LiveValue((data) => {
-          const [first, second] = Object.entries(counts(data)).sort(([, a], [, b]) => b - a);
-          return first === undefined || first[1] === 0 || second?.[1] === first[1]
-            ? null
-            : first[0];
+        ...common,
+        count,
+        counts,
+        shares: LiveValue.combine(
+          [counts, count],
+          (counts, total) =>
+            Object.fromEntries(
+              choices.map((option) => [option, total === 0 ? 0 : counts[option] / total]),
+            ) as Record<O, number>,
+        ),
+        leader: counts.map((counts) => {
+          const [first, second] = [...choices].sort((a, b) => counts[b] - counts[a]);
+          const isTied = second !== undefined && counts[second] === counts[first!];
+          return first === undefined || counts[first] === 0 || isTied ? null : first;
         }),
       };
     },
@@ -182,10 +183,10 @@ export function Scale(id: string, options: ScaleOptions = {}): Scale {
         const counts = new Map<number, number>();
         const points = Math.min(1000, Math.floor((max - min) / step + 1e-9) + 1);
         for (let i = 0; i < points; i++) {
-          counts.set(roundTo(min + i * step, step), 0);
+          counts.set(roundToStep(min + i * step, step, min), 0);
         }
         for (const value of numbers(responses(data))) {
-          const point = roundTo(value, step);
+          const point = roundToStep(value, step, min);
           counts.set(point, (counts.get(point) ?? 0) + 1);
         }
         return Array.from(counts, ([value, count]) => ({ value, count }));
@@ -319,7 +320,7 @@ export function Questions(id: string, options: QuestionsOptions = {}): Questions
       }),
     (allResponses) => {
       const responses = (data: LiveData) => shown(allResponses(data), moderated);
-      const questions = (data: LiveData): LiveQuestion[] =>
+      const questions = LiveValue((data): readonly LiveQuestion[] =>
         sortQuestions(
           responses(data).map((response) => ({
             id: response.id,
@@ -328,13 +329,14 @@ export function Questions(id: string, options: QuestionsOptions = {}): Questions
             answered: response.answered,
             name: response.name,
           })),
-        );
-      const unanswered = (data: LiveData) => questions(data).filter((q) => !q.answered);
+        ),
+      );
+      const unanswered = questions.map((all) => all.filter(({ answered }) => !answered));
       return {
         ...commonValues<string>(responses),
-        questions: LiveValue(questions),
-        unanswered: LiveValue(unanswered),
-        top: (count: number) => LiveValue((data) => unanswered(data).slice(0, count)),
+        questions,
+        unanswered,
+        top: (count: number) => unanswered.map((all) => all.slice(0, count)),
         featured: LiveValue((data) => featured(responses(data), maxFeatured)),
       };
     },
@@ -424,14 +426,14 @@ function numberStats(
   max: number | null,
 ): NumberLiveStats {
   const values = (data: LiveData) => numbers(responses(data));
-  const stats = (data: LiveData) => getStats(values(data));
+  const stats = LiveValue((data) => getStats(values(data)));
   return {
     values: LiveValue(values),
-    mean: LiveValue((data) => stats(data).mean),
-    median: LiveValue((data) => stats(data).median),
-    min: LiveValue((data) => stats(data).min),
-    max: LiveValue((data) => stats(data).max),
-    stats: LiveValue(stats),
+    mean: stats.map(({ mean }) => mean),
+    median: stats.map(({ median }) => median),
+    min: stats.map(({ min }) => min),
+    max: stats.map(({ max }) => max),
+    stats,
     histogram: (bins, range) =>
       LiveValue((data) => histogram(values(data), bins, range?.min ?? min, range?.max ?? max)),
   };
@@ -481,13 +483,13 @@ function histogram(
   return result;
 }
 
-/** Responses that slides show: with moderation, approved ones; otherwise, all but hidden ones. */
 /** The latest featured responses, in the order they were featured. */
 function featured(responses: readonly LiveResponse[], max: number): LiveResponse<string>[] {
   return (responses as readonly LiveResponse<string>[])
     .filter((response) => response.featuredAt !== null)
-    .sort((a, b) => a.featuredAt! - b.featuredAt!)
-    .slice(-max);
+    .sort((a, b) => b.featuredAt! - a.featuredAt!)
+    .slice(0, Math.max(0, max))
+    .reverse();
 }
 
 /** Sample responses from text, with names and featuring where given. */
@@ -502,15 +504,11 @@ function sampleTexts(sample: readonly (string | SampleText)[]): LiveResponse[] {
   );
 }
 
+/** Responses that slides show: with moderation, approved ones; otherwise, all but hidden ones. */
 function shown(responses: readonly LiveResponse[], moderated: boolean): readonly LiveResponse[] {
   return responses.filter((response) =>
     moderated ? response.approved === true : response.approved !== false,
   );
-}
-
-function roundTo(value: number, step: number): number {
-  const decimals = Math.max(0, -Math.floor(Math.log10(step)) + 1);
-  return Number((Math.round(value / step) * step).toFixed(Math.min(decimals, 10)));
 }
 
 const STOP_WORDS = new Set(

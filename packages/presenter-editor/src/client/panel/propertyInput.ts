@@ -82,9 +82,14 @@ export function createPropertyInput(
         if (input.validity.badInput) {
           return;
         }
-        submit(
-          input.value === "" || !Number.isFinite(input.valueAsNumber) ? null : input.valueAsNumber,
-        );
+        const newValue =
+          input.value === "" || !Number.isFinite(input.valueAsNumber) ? null : input.valueAsNumber;
+        if (key !== "value") {
+          submit(newValue);
+        } else if (newValue !== value) {
+          // Any difference in a text's number matters, however small
+          onChange(newValue);
+        }
       },
     });
     return input;

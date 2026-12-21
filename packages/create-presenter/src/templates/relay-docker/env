@@ -3,3 +3,6 @@ PRESENTER_RELAY_SECRET={{ relaySecret }}
 
 # How long rooms are kept after their presenter last left, like 7d, or never.
 # PRESENTER_RELAY_EXPIRE_AFTER=30d
+
+# Lets anyone open rooms, without the relay's secret or an invite.
+# PRESENTER_RELAY_OPEN=true

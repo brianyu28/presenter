@@ -1,7 +1,9 @@
+import { invalidateDrawings } from "../../computed/drawingVersion";
 import { resolveLiveConfig } from "../../live/client/LiveOptions";
 import type { LiveOverlay } from "../../live/client/liveOverlay";
 import type { LiveHost, LiveSession } from "../../live/client/LiveSession";
 import { isLiveInput } from "../../live/inputs/LiveInput";
+import { warnAboutInputSetup } from "../../live/inputs/warnAboutInputSetup";
 import type { BuildPosition } from "../../live/protocol/channels";
 import { liveStore } from "../../live/values/liveStore";
 import { isLiveChangeRunning } from "../../live/values/resolveLiveValues";
@@ -63,6 +65,9 @@ import { mountVariableControls } from "./utils/variables/mountVariableControls";
 const IMAGE_LOAD_TIMEOUT = 30_000;
 const FONT_LOAD_TIMEOUT = 3_000;
 
+/** How often screen readers hear about slides that change with live data, in milliseconds. */
+const LIVE_DESCRIPTION_INTERVAL = 10_000;
+
 /**
  * Most separate layers to draw in each frame of an animation, for objects that fade as a whole.
  * Beyond this, the parts of an object fade separately instead, to keep animations smooth.
@@ -80,6 +85,9 @@ export class BrowserCanvasRenderer {
   private live: LiveSession | null = null;
   private liveOverlay: LiveOverlay | null = null;
   private liveFrameId: number | null = null;
+  private liveDescriptionTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Images that weren't known about when the deck started, which are loaded when first drawn. */
+  private readonly missingImages = new Set<string>();
   /** Where the deck was before Q went to its join slide, to go back to. */
   private beforeJoinSlide: BuildPosition | null = null;
 
@@ -130,7 +138,7 @@ export class BrowserCanvasRenderer {
     for (const loader of getObjectLoaders(presentation)) {
       signal.addEventListener(
         "abort",
-        loader.subscribe(() => this.refresh()),
+        loader.subscribe(() => this.redraw()),
       );
     }
 
@@ -157,7 +165,7 @@ export class BrowserCanvasRenderer {
     }
 
     // Redraw text once its font is available, and while live values animate to new data
-    document.fonts?.addEventListener("loadingdone", () => this.refresh(), { signal });
+    document.fonts?.addEventListener("loadingdone", () => this.redraw(), { signal });
     signal.addEventListener(
       "abort",
       liveStore.subscribe(() => this.animateLiveChange()),
@@ -325,26 +333,37 @@ export class BrowserCanvasRenderer {
     this.renderCanvas(canvas, position.slide, position.build, null, 1, resolution);
   }
 
-  /** Shows the join screen, or the deck's own join slide, while the deck is live. */
-  private toggleJoinScreen(): void {
+  private isJoinScreenShown(): boolean {
+    return this.beforeJoinSlide !== null || (this.liveOverlay?.isJoinCodeShown ?? false);
+  }
+
+  /** Shows or hides the join screen, or the deck's own join slide, while the deck is live. */
+  private setJoinScreen(shown: boolean): void {
     const { live, presentation } = this.props;
-    if (this.liveOverlay === null || this.live === null) {
+    if (this.liveOverlay === null || this.live === null || shown === this.isJoinScreenShown()) {
       return;
     }
     const options = typeof live === "object" ? (live.joinScreen ?? {}) : {};
     const slideIndex = options.slide ? presentation.slides.indexOf(options.slide) : -1;
-    if (slideIndex === -1) {
-      this.liveOverlay.toggleJoinCode(this.live.getStatus().audienceUrl, options);
-      return;
-    }
-    if (this.state.slideIndex === slideIndex && this.beforeJoinSlide !== null) {
-      const { slide, build } = this.beforeJoinSlide;
-      this.beforeJoinSlide = null;
-      this.renderSlide(slide, build);
+    if (slideIndex !== -1) {
+      if (this.beforeJoinSlide !== null) {
+        const { slide, build } = this.beforeJoinSlide;
+        this.renderSlide(slide, build);
+      } else if (this.state.slideIndex !== slideIndex) {
+        const { slideIndex: slide, buildIndex: build } = this.state;
+        this.renderSlide(slideIndex, 0);
+        this.beforeJoinSlide = { slide, build };
+      }
+    } else if (shown) {
+      const { audienceUrl } = this.live.getStatus();
+      if (audienceUrl !== null) {
+        this.liveOverlay.showJoinCode(audienceUrl, options);
+      }
     } else {
-      this.beforeJoinSlide = { slide: this.state.slideIndex, build: this.state.buildIndex };
-      this.renderSlide(slideIndex, 0);
+      this.liveOverlay.hideJoinCode();
     }
+    this.live.update();
+    this.bridge?.update();
   }
 
   /** Commands from a navigator or phone remote, and what they need to know about the deck. */
@@ -373,6 +392,8 @@ export class BrowserCanvasRenderer {
         const objectState = getObjectState({ slide: target, buildIndex: build, buildTime: null });
         return Array.from(objectState.values()).filter(isLiveInput);
       },
+      isJoinScreenShown: () => this.isJoinScreenShown(),
+      setJoinScreen: (shown) => this.setJoinScreen(shown),
     };
   }
 
@@ -422,6 +443,12 @@ export class BrowserCanvasRenderer {
       cancelAnimationFrame(this.liveFrameId);
       this.liveFrameId = null;
     }
+    if (this.liveDescriptionTimer !== null) {
+      clearTimeout(this.liveDescriptionTimer);
+      this.liveDescriptionTimer = null;
+    }
+    this.beforeJoinSlide = null;
+    this.missingImages.clear();
     this.unmountExtras();
     this.state.container?.remove();
     this.state = createBrowserCanvasRendererState();
@@ -455,6 +482,9 @@ export class BrowserCanvasRenderer {
     }
 
     const didSlideIndexChange = this.state.slideIndex !== slideIndex;
+    if (didSlideIndexChange) {
+      this.beforeJoinSlide = null;
+    }
     this.state.slideIndex = slideIndex;
     this.state.buildIndex = buildIndex;
 
@@ -488,20 +518,48 @@ export class BrowserCanvasRenderer {
     this.renderCanvas(canvas, slideIndex, buildIndex, buildTime, this.props.scale);
 
     if (buildTime === null) {
-      if (this.state.accessibleDescriptionElement !== null) {
-        const objectState = getObjectState({ slide, buildIndex, buildTime });
-        updateAccessibleDescription(
-          this.state.accessibleDescriptionElement,
-          getAccessibleDescription(slide, objectState),
-        );
-      }
+      this.updateDescription();
       this.bridge?.update();
       this.live?.update();
     }
     this.updateControls();
   }
 
-  /** Redraws the current build, e.g. after an image or font finishes loading. */
+  /** Describes the current build for screen readers. */
+  private updateDescription(): void {
+    const { accessibleDescriptionElement, buildIndex, slideIndex } = this.state;
+    const slide = this.props.presentation.slides[slideIndex];
+    if (accessibleDescriptionElement !== null && slide !== undefined) {
+      const objectState = getObjectState({ slide, buildIndex, buildTime: null });
+      updateAccessibleDescription(
+        accessibleDescriptionElement,
+        getAccessibleDescription(slide, objectState),
+      );
+    }
+  }
+
+  /** Redraws the current build once more can be drawn, e.g. after a font finishes loading. */
+  private redraw(): void {
+    invalidateDrawings();
+    this.refresh();
+  }
+
+  /** Loads an image that's first needed while presenting, like one that a live value chose. */
+  private loadMissingImage(path: string): void {
+    if (this.missingImages.has(path)) {
+      return;
+    }
+    this.missingImages.add(path);
+    const { signal } = this.abortController;
+    void loadPresentationImages({ [path]: path }).then((images) => {
+      if (!signal.aborted) {
+        Object.assign(this.state.imageById, images);
+        this.refresh();
+      }
+    });
+  }
+
+  /** Redraws the current build, e.g. after an image finishes loading. */
   private refresh(): void {
     const { buildIndex, canvas, currentAnimationId, slideIndex } = this.state;
 
@@ -579,6 +637,7 @@ export class BrowserCanvasRenderer {
           buildTime,
           createPath2D,
           imageById: this.state.imageById,
+          loadMissingImage: (path) => this.loadMissingImage(path),
           objectRenderers,
           resolution,
           scale,
@@ -733,6 +792,7 @@ export class BrowserCanvasRenderer {
     if (config === null || signal.aborted) {
       return;
     }
+    warnAboutInputSetup(presentation, config.inputs);
     const { LiveSession, createLiveOverlay } = await import("../../live/client/startLive");
     const { container } = this.state;
     if (signal.aborted || container === null) {
@@ -751,7 +811,12 @@ export class BrowserCanvasRenderer {
           return null;
         }
       },
-      onChange: () => this.bridge?.update(),
+      onChange: () => {
+        if (this.live?.getStatus().audienceUrl === null) {
+          this.liveOverlay?.hideJoinCode();
+        }
+        this.bridge?.update();
+      },
       showReaction: (emoji) => overlay.showReaction(emoji),
       showPointer: (pointer) => overlay.showPointer(pointer),
       onRelayMessage: (message) => this.bridge?.forward(message),
@@ -794,11 +859,13 @@ export class BrowserCanvasRenderer {
             return;
           case "q":
           case "Q":
-            this.toggleJoinScreen();
+            this.setJoinScreen(!this.isJoinScreenShown());
             return;
           case "Escape":
             this.help?.hide();
-            this.liveOverlay?.hideJoinCode();
+            if (this.liveOverlay?.isJoinCodeShown) {
+              this.setJoinScreen(false);
+            }
             return;
           default:
             return;
@@ -832,6 +899,13 @@ export class BrowserCanvasRenderer {
       }
     };
     this.liveFrameId = requestAnimationFrame(frame);
+    // Screen readers read the whole description when it changes, so it doesn't change with every vote
+    this.liveDescriptionTimer ??= setTimeout(() => {
+      this.liveDescriptionTimer = null;
+      if (this.state.currentAnimationId === null) {
+        this.updateDescription();
+      }
+    }, LIVE_DESCRIPTION_INTERVAL);
   }
 }
 

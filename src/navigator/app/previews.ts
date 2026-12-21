@@ -16,11 +16,21 @@ export interface Previews {
   destroy(): void;
 }
 
-/** The current build beside the next one, or only the next one. */
-export function createPreviews(host: NavigatorHost, state: ControllerState): Previews {
+/** The current build beside the next one, or only the next one. Clicking the next one goes to it. */
+export function createPreviews(
+  host: NavigatorHost,
+  state: ControllerState,
+  onNext: () => void,
+): Previews {
   const { width, height } = host.presentation.size;
-  const current = createPreview("current");
-  const next = createPreview("next");
+  const current = createPreview("current", h("div", { class: "nav-frame" }));
+  const nextButton = h("button", {
+    class: "nav-frame",
+    type: "button",
+    "aria-label": "Go to the next build",
+    onclick: onNext,
+  });
+  const next = createPreview("next", nextButton);
   const both = [current, next];
   const element = h("div", { class: "nav-previews" }, current.figure, next.figure);
   let layout: Layout = "both";
@@ -66,6 +76,7 @@ export function createPreviews(host: NavigatorHost, state: ControllerState): Pre
   function update(): void {
     const { deck, remote, position } = state;
     const upNext = remote?.next ?? null;
+    nextButton.disabled = upNext === null;
     const builds = (slide: number) => deck?.slides[slide]?.builds ?? 1;
     current.setCaption(
       position === null
@@ -100,10 +111,10 @@ export function createPreviews(host: NavigatorHost, state: ControllerState): Pre
   };
 }
 
-function createPreview(kind: "current" | "next") {
+function createPreview(kind: "current" | "next", frame: HTMLElement) {
   const canvas = h("canvas", { class: "nav-canvas" });
   const caption = h("figcaption", null);
-  const frame = h("div", { class: "nav-frame" }, canvas);
+  frame.append(canvas);
   const figure = h("figure", { class: `nav-preview ${kind}` }, caption, frame);
   const label = kind === "current" ? "Now" : "Next";
   return {

@@ -1,3 +1,4 @@
+import { LiveProps } from "../../live/values/LiveValue";
 import { SlideObject } from "../../types/SlideObject";
 import { THREE_MESH_DEFAULTS, ThreeMesh } from "./ThreeMesh";
 import { ThreeObjectType } from "./ThreeObjectType";
@@ -27,7 +28,7 @@ export interface ThreeBox extends ThreeMesh {
   readonly textureHeight: number | null;
 }
 
-export function ThreeBox(props: Partial<ThreeBox> | null = null): ThreeBox {
+export function ThreeBox(props: LiveProps<ThreeBox> | null = null): ThreeBox {
   return SlideObject({
     objectType: ThreeObjectType.BOX,
     ...THREE_MESH_DEFAULTS,
@@ -38,6 +39,6 @@ export function ThreeBox(props: Partial<ThreeBox> | null = null): ThreeBox {
     front: [],
     textureWidth: null,
     textureHeight: null,
-    ...props,
+    ...(props as Partial<ThreeBox> | null),
   });
 }

@@ -11,13 +11,12 @@ import {
   TraceStep,
 } from "../../shared/protocol";
 import { Holder } from "../session/objects";
-import { getTextValue } from "../text/numberText";
 import { HelperTarget, solveHelper } from "./solveHelper";
-import { areEqual, simplifyNumber } from "../values";
-import { getTextCode, getValueCode, isPlainCode, isPresenterConstant } from "./valueCode";
+import { areEqual, removeNoise, simplifyNumber } from "../values";
+import { getTextCode, getValueCode, isPresenterConstant } from "./valueCode";
 
 /** A way to change the code that gives a property its value. */
-type Edit = { readonly module: ModuleKey } & (
+export type Edit = { readonly module: ModuleKey } & (
   | { readonly type: "replace"; readonly expression: Expression }
   /** Changes a number in the code, or adds one to the end of it, like `LEFT + 40` */
   | {
@@ -73,6 +72,10 @@ export interface Target {
   readonly currentValue: unknown;
   readonly value: unknown;
   readonly source: PropertySource;
+  /** Whether to leave the property out of the code, if it can be, rather than writing its value */
+  readonly isCleared?: boolean;
+  /** Whether replacing even a name is worth mentioning, like the number of a text object */
+  readonly isContent?: boolean;
 }
 
 export interface PlannedEdit {
@@ -94,12 +97,17 @@ export interface EditSettings {
   readonly isRelative: boolean;
   /** Whether the edit is from dragging objects to move them */
   readonly isMovement?: boolean;
+  /** Whether numbers are written as they are, like ones that were typed, instead of rounded */
+  readonly isExact?: boolean;
 }
 
 export const DRAG_SETTINGS: EditSettings = { tolerance: 2, isRelative: true, isMovement: true };
 /** Resizing already chooses values that are round. */
 export const RESIZE_SETTINGS: EditSettings = { tolerance: 0.005, isRelative: true };
-export const INPUT_SETTINGS: EditSettings = { tolerance: 0.005, isRelative: false };
+/** The tolerance is only for the arguments of helpers, which are rarely able to give exact values. */
+export const INPUT_SETTINGS: EditSettings = { tolerance: 0.005, isRelative: false, isExact: true };
+/** For values that were calculated, like where a copy goes. */
+export const CALCULATED_SETTINGS: EditSettings = { tolerance: 0.005, isRelative: false };
 
 const NO_SOURCE: PropertySource = {
   text: null,
@@ -217,55 +225,6 @@ export function getNewPropertySource(
   const copyCount = runtime.callCounts.get(step.site) ?? 1;
   const choice = { edits: getEdits(step, false, false), subject: null, copyCount, item: null };
   return { ...NO_SOURCE, site: step.site, choice };
-}
-
-/**
- * Returns what a property is compared with to find the code that gives it its value. A text
- * object's first argument gives its number if it's a number, like `Text(85)`, or else its text, so
- * either property can change it, which turns text into a number or back.
- */
-export function getContentHolder(
-  holder: Holder,
-  key: string,
-  traces: Record<string, PropertyTrace> | undefined,
-): Holder {
-  if (holder.isAnimation || traces?.[key]?.isContent !== true || !["text", "value"].includes(key)) {
-    return holder;
-  }
-  const { props } = holder;
-  // Unless the number is set in the text's props, the first argument could be what gives it
-  const isValueContent = traces["value"]?.isContent === true;
-  const content = isValueContent ? (getTextValue(props) ?? props["text"]) : props["text"];
-  return { ...holder, props: { ...props, [key]: content } };
-}
-
-/** Properties of text objects that are left out of the code, rather than written as `null`. */
-const REMOVABLE_TEXT_KEYS = new Set(["value", "format"]);
-
-/**
- * Removes a text's number or its format from its props when it no longer has one, rather than
- * writing `value: null` or `format: null`, which is what they are when they're left out.
- */
-export function withRemovals(edit: PlannedEdit, targets: Target[]): PlannedEdit {
-  let { changes } = edit;
-  for (const { key, source, value } of targets) {
-    const removal =
-      value === null && REMOVABLE_TEXT_KEYS.has(key) && source.text !== null
-        ? getRemoval(source, source.text)
-        : null;
-    const index = changes.findIndex(
-      (change) =>
-        change.type === "replace" &&
-        removal?.type === "remove-property" &&
-        change.module === removal.module &&
-        change.start === removal.start &&
-        change.end === removal.end,
-    );
-    if (removal !== null && index !== -1) {
-      changes = changes.with(index, removal);
-    }
-  }
-  return { ...edit, changes };
 }
 
 /** Returns a change that removes a property, if its value is written out where it's set. */
@@ -461,26 +420,17 @@ function planChoices(
         ...result,
         subject: joinWords(copyCount > 1 ? [...subjects, `all ${copyCount} copies`] : subjects),
         items: [...new Map(items.map((item) => [`${item.module}:${item.name}`, item])).values()],
-        replacedCode: getReplacedCode(edits),
       };
     }
   }
   return null;
 }
 
-/** Returns code that's more than a name, and that an edit would replace with a fixed value. */
-function getReplacedCode(edits: Edit[]): string | null {
-  for (const edit of edits) {
-    if (edit.type === "replace") {
-      const { expression } = edit;
-      // Code that's only a value, like a format's options, isn't lost when it's replaced
-      const isLost = !isReplaceable(expression) && !isPlainCode(expression.text);
-      if (isLost && !/^[\w$.]+$/.test(expression.text)) {
-        return expression.text;
-      }
-    }
-  }
-  return null;
+/** Returns code that would be lost by replacing it with a fixed value, unless it's only a name. */
+function getLostCode(expression: Expression, areNamesLost: boolean): string | null {
+  const { text } = expression;
+  const isName = /^[\w$.]+$/.test(text);
+  return isReplaceable(expression) || (isName && !areNamesLost) ? null : text;
 }
 
 function joinWords(words: string[]): string {
@@ -510,10 +460,11 @@ function getChanges(
   runtime: Runtime,
   targets: Target[],
   edits: Edit[],
-  { isRelative, tolerance }: EditSettings,
-): Pick<PlannedEdit, "changes" | "expected"> | null {
+  { isExact = false, isRelative, tolerance }: EditSettings,
+): Pick<PlannedEdit, "changes" | "expected" | "replacedCode"> | null {
   const changes: Change[] = [];
   const expected: Record<string, unknown> = {};
+  let replacedCode: string | null = null;
   const valueTolerance = Math.min(tolerance, 0.5);
   const helpers = new Map<
     string,
@@ -531,11 +482,22 @@ function getChanges(
     changes.push({ type: "replace", module, start, end, text: prefix + text });
   };
 
-  for (const [index, { currentValue, key, value: exactValue }] of targets.entries()) {
+  for (const [index, target] of targets.entries()) {
+    const { currentValue, isCleared = false, isContent = false, key, value: exactValue } = target;
     const edit = edits[index]!;
+    if (isCleared && edit.type !== "add" && edit.expression.isRemovable) {
+      const { end, start } = edit.expression;
+      changes.push({ type: "remove-property", module: edit.module, start, end });
+      expected[key] = exactValue;
+      replacedCode ??= isContent ? getLostCode(edit.expression, true) : null;
+      continue;
+    }
     const isNumberChange = typeof exactValue === "number" && typeof currentValue === "number";
     // A number that's only itself can become something else, like null for a size that fits
-    const isNumberReplaced = edit.type === "offset" && edit.canReplace && !isNumberChange;
+    const isNumberReplaced =
+      edit.type === "offset" &&
+      (edit.canReplace || isReplaceable(edit.expression)) &&
+      !isNumberChange;
     if ((edit.type === "solve" || edit.type === "offset") && !isNumberReplaced) {
       if (!isNumberChange) {
         return null;
@@ -554,7 +516,12 @@ function getChanges(
       const isCalculated = numberCode.prefix !== "";
       // Typing a number into something like `LEFT` should give that number
       if (isRelative || !edit.canReplace || !isCalculated || numberCode.value !== 0) {
-        const number = simplifyNumber(numberCode.value + change, valueTolerance);
+        const changed = numberCode.value + change;
+        const number = !isExact
+          ? simplifyNumber(changed, valueTolerance)
+          : isCalculated
+            ? removeNoise(changed, Math.max(Math.abs(exactValue), Math.abs(currentValue)))
+            : exactValue;
         expected[key] = currentValue + number - numberCode.value;
         replace(edit, getNumberText(numberCode, number));
         continue;
@@ -562,7 +529,9 @@ function getChanges(
     }
 
     const value =
-      typeof exactValue === "number" ? simplifyNumber(exactValue, valueTolerance) : exactValue;
+      typeof exactValue === "number" && !isExact
+        ? simplifyNumber(exactValue, valueTolerance)
+        : exactValue;
     const textCode =
       edit.type === "replace" && edit.expression.kind === "text" && Array.isArray(value)
         ? { content: currentValue, lines: edit.expression.lines }
@@ -582,6 +551,9 @@ function getChanges(
       changes.push({ type: "add-properties", module, target, start, end, path, properties });
     } else {
       replace(edit, code.text);
+      if (!isCleared || isContent) {
+        replacedCode ??= getLostCode(edit.expression, isContent);
+      }
     }
   }
 
@@ -621,7 +593,7 @@ function getChanges(
   }
 
   const merged = mergeChanges(changes);
-  return merged && { changes: merged, expected };
+  return merged && { changes: merged, expected, replacedCode };
 }
 
 /** Combines properties added to the same object. Returns null if changes contradict each other. */

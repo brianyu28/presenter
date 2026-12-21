@@ -246,6 +246,14 @@ body {
   min-height: 0;
 }
 
+button.nav-frame {
+  width: 100%;
+  padding: 0;
+  border: none;
+  border-radius: 4px;
+  background: none;
+}
+
 .nav-canvas {
   display: block;
   border-radius: 4px;
@@ -420,6 +428,10 @@ body {
   box-shadow: 0 16px 48px rgba(0, 0, 0, 0.2);
 }
 
+.nav-popover:focus {
+  outline: none;
+}
+
 .popover-row {
   display: flex;
   align-items: center;
@@ -475,10 +487,6 @@ body {
   color: var(--text);
 }
 
-.popover-switch:disabled {
-  opacity: 0.6;
-}
-
 .popover-clear {
   align-self: flex-start;
 }
@@ -513,8 +521,13 @@ body {
 }
 
 @media (max-width: 900px) {
-  .segmented,
   .slide-title {
+    display: none;
+  }
+}
+
+@media (max-width: 680px) {
+  .segmented {
     display: none;
   }
 }

@@ -7,6 +7,7 @@ import { BrowserCanvasObjectRenderer } from "../types/BrowserCanvasObjectRendere
 export const renderSvg: BrowserCanvasObjectRenderer<SVG> = ({
   ctx,
   imageById,
+  loadMissingImage,
   object: svg,
   opacity,
 }) => {
@@ -17,6 +18,7 @@ export const renderSvg: BrowserCanvasObjectRenderer<SVG> = ({
 
   const imageData = imageById[svg.svg];
   if (imageData === undefined) {
+    loadMissingImage?.(svg.svg);
     return;
   }
 

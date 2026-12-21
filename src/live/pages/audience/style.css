@@ -1,12 +1,19 @@
 /* The audience page */
 
+.button,
+.button.small,
+.icon-button,
+.name-button {
+  min-height: var(--tap);
+}
+
+.icon-button {
+  min-width: var(--tap);
+}
+
 body {
   display: flex;
   flex-direction: column;
-}
-
-body.has-reactions {
-  padding-bottom: calc(96px + env(safe-area-inset-bottom));
 }
 
 .top {
@@ -52,7 +59,6 @@ body.has-reactions {
   align-items: center;
   gap: 6px;
   max-width: 45%;
-  min-height: 40px;
   padding: 0 14px 0 10px;
   border: 1px solid var(--border);
   border-radius: var(--radius-control);
@@ -265,7 +271,7 @@ body.has-reactions {
   position: absolute;
   right: 12px;
   bottom: 8px;
-  color: var(--faint);
+  color: var(--muted);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
   pointer-events: none;
@@ -279,6 +285,24 @@ body.has-reactions {
 
 .counter.near {
   color: var(--warning);
+}
+
+.number-row {
+  display: flex;
+  gap: 8px;
+}
+
+.sign {
+  display: none;
+  width: 52px;
+  font-size: 22px;
+}
+
+/* Only number pads on phones and tablets lack a minus sign */
+@media (pointer: coarse) {
+  .sign {
+    display: inline-flex;
+  }
 }
 
 .number-field {
@@ -379,6 +403,10 @@ body.has-reactions {
   background: var(--surface-2);
 }
 
+.answer:focus {
+  outline: none;
+}
+
 .answer-label {
   color: var(--muted);
   font-size: 13px;
@@ -453,7 +481,7 @@ body.has-reactions {
 }
 
 .question[data-answered] {
-  opacity: 0.6;
+  color: var(--muted);
 }
 
 .question[data-pending] {
@@ -500,7 +528,8 @@ body.has-reactions {
 }
 
 .vote:disabled {
-  opacity: 0.6;
+  border-color: transparent;
+  background: transparent;
 }
 
 .question-main {
@@ -616,11 +645,10 @@ body.has-reactions {
 /* Reactions */
 
 .reactions-bar {
-  position: fixed;
-  right: 0;
+  position: sticky;
   bottom: 0;
-  left: 0;
   z-index: 20;
+  margin-top: auto;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -648,7 +676,8 @@ body.has-reactions {
 
 .reactions-row {
   display: flex;
-  justify-content: center;
+  /* Emoji that don't fit scroll, from the first one rather than the middle */
+  justify-content: safe center;
   gap: 6px;
   overflow-x: auto;
   scrollbar-width: none;

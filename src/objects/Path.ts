@@ -1,3 +1,4 @@
+import { isLiveValue, LiveProps } from "../live/values/LiveValue";
 import { Anchor, DEFAULT_ANCHOR } from "../types/Anchor";
 import { Color, DEFAULT_COLOR } from "../types/Color";
 import { ObjectType } from "../types/ObjectType";
@@ -30,7 +31,7 @@ export interface Path extends SlideObject {
   readonly y: number;
 }
 
-export function Path(props: Partial<Path> | null = null): Path {
+export function Path(props: LiveProps<Path> | null = null): Path {
   const { path, height = 100, width = 100, viewboxHeight, viewboxWidth, ...rest } = props ?? {};
   const pathDescription = path ?? "M 0 0 L 100 100";
 
@@ -50,8 +51,10 @@ export function Path(props: Partial<Path> | null = null): Path {
     width,
     x: 0,
     y: 0,
-    ...rest,
+    ...(rest as Partial<Path>),
     // Not overridable, since props copied from another Path would include that path's length
-    pathLength: getPathLength(pathDescription),
-  });
+    pathLength: isLiveValue(pathDescription)
+      ? pathDescription.map(getPathLength)
+      : getPathLength(pathDescription),
+  }) as Path;
 }

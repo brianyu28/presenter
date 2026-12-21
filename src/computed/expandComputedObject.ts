@@ -4,6 +4,7 @@ import { Size } from "../types/Size";
 import { SlideObject } from "../types/SlideObject";
 import { getObjectBounds } from "../utils/layout/getObjectBounds";
 import { ComputedObject, ComputedObjectContext, getObjectDefinition } from "./defineObject";
+import { getDrawingVersion } from "./drawingVersion";
 import { getSettledObject, separateTransitions } from "./transitions";
 
 /** What's needed to draw computed objects, which comes from whatever is drawing the slide. */
@@ -20,6 +21,7 @@ interface Expansion {
   /** Objects on the slide that `draw` looked at, and how they were */
   readonly dependencies: ReadonlyMap<SlideObject, SlideObject>;
   readonly objects: SlideObject[];
+  readonly version: number;
 }
 
 interface MemoEntry {
@@ -31,7 +33,10 @@ interface MemoEntry {
 const MEMO_ENTRIES_PER_KEY = 8;
 
 const expansions = new WeakMap<SlideObject, Expansion>();
-const memos = new WeakMap<SlideObject, Map<string, MemoEntry[]>>();
+const memos = new WeakMap<
+  SlideObject,
+  { readonly version: number; readonly entries: Map<string, MemoEntry[]> }
+>();
 
 /**
  * Returns the objects to draw for a computed object as it is now. Reuses the last result while the
@@ -81,7 +86,12 @@ export function expandComputedObject(
   };
 
   const objects = getObjectDefinition(object).draw(props, ctx);
-  expansions.set(originalObject, { state: object, dependencies, objects });
+  expansions.set(originalObject, {
+    state: object,
+    dependencies,
+    objects,
+    version: getDrawingVersion(),
+  });
   return objects;
 }
 
@@ -90,7 +100,7 @@ function isUnchanged(
   object: SlideObject,
   { getCurrentObject }: ExpandOptions,
 ): boolean {
-  if (!isShallowEqual(expansion.state, object)) {
+  if (expansion.version !== getDrawingVersion() || !isShallowEqual(expansion.state, object)) {
     return false;
   }
   for (const [dependency, state] of expansion.dependencies) {
@@ -103,12 +113,13 @@ function isUnchanged(
 }
 
 function getMemo(object: SlideObject): Map<string, MemoEntry[]> {
+  const version = getDrawingVersion();
   let memo = memos.get(object);
-  if (memo === undefined) {
-    memo = new Map();
+  if (memo === undefined || memo.version !== version) {
+    memo = { version, entries: new Map() };
     memos.set(object, memo);
   }
-  return memo;
+  return memo.entries;
 }
 
 function isShallowEqual(a: object, b: object): boolean {

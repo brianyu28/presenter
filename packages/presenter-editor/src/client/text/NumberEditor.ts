@@ -3,13 +3,14 @@ import type { SlideObject } from "presenter";
 import type { Editor } from "../editor";
 import { INPUT_SETTINGS } from "../edits/planEdit";
 import { createElement } from "../interface/dom";
-import { getTextValue } from "./numberText";
+import { getTextValue, getTypedValue, getValueFromTyped, isPercentFormat } from "./numberText";
 
 interface OpenNumber {
   readonly object: SlideObject;
   readonly element: HTMLElement;
   readonly input: HTMLInputElement;
   readonly initialValue: number;
+  readonly format: unknown;
 }
 
 /** How far the editor stays from the text, in pixels. */
@@ -36,7 +37,8 @@ export class NumberEditor {
     this.close(true);
     const bounds = session?.hitTester.getBounds(object);
     const canvasRect = session?.renderer.state.canvas?.getBoundingClientRect();
-    const value = getTextValue(source.getCurrentState(object));
+    const state = source.getEditedState(object);
+    const value = getTextValue(state);
     if (!bounds || !canvasRect || value === null) {
       return;
     }
@@ -52,30 +54,38 @@ export class NumberEditor {
       return;
     }
 
+    const { format } = state;
+    const isPercent = isPercentFormat(format);
     const input = createElement("input", {
       type: "number",
       step: "any",
       className: "number-field",
-      value: String(value),
-      ariaLabel: "Number",
+      value: String(getTypedValue(value, format)),
+      ariaLabel: isPercent ? "Percentage" : "Number",
       oninput: () => this.update(),
     });
     const status = createElement("div", { className: "number-status" }, [HINT]);
-    const element = createElement("div", { className: "number-editor" }, [input, status]);
+    const element = createElement("div", { className: "number-editor" }, [
+      createElement("div", { className: "number-row" }, [
+        input,
+        isPercent && createElement("span", {}, ["%"]),
+      ]),
+      status,
+    ]);
     element.addEventListener("keydown", (event) => this.onKeyDown(event));
-    this.current = { object, element, input, initialValue: value };
+    this.current = { object, element, input, initialValue: value, format };
     overlay.element.append(element);
 
     const scale = stage.getCanvasScale();
     const centerX = canvasRect.left + (bounds.x + bounds.width / 2) * scale;
     const below = canvasRect.top + (bounds.y + bounds.height) * scale + GAP;
     const above = canvasRect.top + bounds.y * scale - GAP;
-    const area = overlay.element.getBoundingClientRect();
-    const isAbove =
-      below + element.offsetHeight > area.bottom && above - element.offsetHeight > area.top;
+    // The presentation's page starts where the overlay does, so these are positions in both
+    const { clientHeight, clientWidth } = overlay.element;
+    const isAbove = below + element.offsetHeight > clientHeight && above > element.offsetHeight;
     const left = Math.min(
-      Math.max(centerX - element.offsetWidth / 2, area.left + GAP),
-      area.right - GAP - element.offsetWidth,
+      Math.max(centerX - element.offsetWidth / 2, GAP),
+      clientWidth - GAP - element.offsetWidth,
     );
     element.style.left = `${left}px`;
     element.style.top = `${isAbove ? above - element.offsetHeight : below}px`;
@@ -89,12 +99,12 @@ export class NumberEditor {
     if (this.current === null) {
       return;
     }
-    const { element, initialValue, input } = this.current;
+    const { element, format, initialValue, input } = this.current;
     this.current = null;
     window.removeEventListener("pointerdown", this.onPointerDown, true);
     element.remove();
     this.editor.preview.clear();
-    const value = getTypedNumber(input);
+    const value = getTypedNumber(input, format);
     if (!shouldSave || value === null || value === initialValue) {
       return;
     }
@@ -110,8 +120,8 @@ export class NumberEditor {
     if (this.current === null) {
       return;
     }
-    const { input, object } = this.current;
-    const value = getTypedNumber(input);
+    const { format, input, object } = this.current;
+    const value = getTypedNumber(input, format);
     if (value !== null) {
       this.editor.preview.show({ object, values: { value } });
     }
@@ -124,7 +134,7 @@ export class NumberEditor {
   private isStillSelected(initialValue: number, typed: string): boolean {
     const { messages, selection, source } = this.editor;
     const main = selection.getAll().length === 1 ? selection.main : null;
-    if (main !== null && getTextValue(source.getCurrentState(main.object)) === initialValue) {
+    if (main !== null && getTextValue(source.getEditedState(main.object)) === initialValue) {
       return true;
     }
     void navigator.clipboard.writeText(typed).catch(() => {});
@@ -153,7 +163,12 @@ export class NumberEditor {
   }
 }
 
-/** Returns the number in an input, or null if it doesn't have one. */
-function getTypedNumber(input: HTMLInputElement): number | null {
-  return input.value !== "" && Number.isFinite(input.valueAsNumber) ? input.valueAsNumber : null;
+/** Returns the number that's typed in an input, or null if it doesn't have one. */
+function getTypedNumber(
+  { value, valueAsNumber }: HTMLInputElement,
+  format: unknown,
+): number | null {
+  return value !== "" && Number.isFinite(valueAsNumber)
+    ? getValueFromTyped(valueAsNumber, format)
+    : null;
 }

@@ -1,16 +1,17 @@
 import { createServer, IncomingMessage, Server, ServerResponse } from "http";
 import { networkInterfaces } from "os";
 import { Duplex } from "stream";
+import { WebSocketServer } from "ws";
 
 import { handleAdminRequest } from "../relay/admin";
-import { RelayConnection } from "../relay/LiveRoom";
+import { refuseConnection, RelayConnection } from "../relay/LiveRoom";
 import { NOT_FOUND_PAGE, RelayPage, relayPage } from "../relay/pages";
-import { ConnectionHandlers, DEFAULT_RELAY_LIMITS, Relay } from "../relay/Relay";
+import { DEFAULT_RELAY_LIMITS, Relay } from "../relay/Relay";
 import { RelayAuth } from "../relay/RelayAuth";
 import { matchAdminPath, matchRelayPath } from "../relay/routes";
 import { createMemoryStorage } from "../relay/storage";
+import { createConnection, JOIN_TIMEOUT } from "./createConnection";
 import { createFileRelayStorage, flushFileStorage } from "./createFileStorage";
-import { WebSocketConnection } from "./WebSocketConnection";
 
 export interface RelayServerOptions {
   readonly port: number;
@@ -25,23 +26,32 @@ export interface RelayServerOptions {
   /** A folder to keep rooms in, so they survive restarts. Rooms are only in memory without one. */
   readonly dataDirectory?: string | null;
   /**
-   * Where phones can reach the relay, like a tunnel's or a host's address. Defaults to this
-   * computer's address on the local network.
+   * Where phones can reach the relay, like a tunnel's or a proxy's address, if that isn't where the
+   * presenter does. A presenter on this computer is told its address on the local network instead.
    */
   readonly publicUrl?: string | null;
+  /** Most rooms that can have a presenter connected at once. */
   readonly maxRooms?: number;
+  /** Most connections to all rooms together. */
+  readonly maxConnections?: number;
   /** How long rooms are kept after their presenter leaves, in milliseconds, or `null` for ever. */
   readonly expireAfter?: number | null;
 }
 
 export interface RelayServer {
   readonly port: number;
-  /** Where phones can reach the relay now. */
+  /** Where phones can reach the relay now, if it was given. */
   readonly publicUrl: string | null;
+  /** The relay's address on the local network, or `null` if it only listens on this computer. */
+  readonly networkUrl: string | null;
   /** Changes where phones can reach the relay, like after a tunnel starts. */
   setPublicUrl(url: string | null): void;
   close(): Promise<void>;
 }
+
+const DEFAULT_MAX_CONNECTIONS = 10_000;
+/** How long connections have to close by themselves when the relay stops, in milliseconds. */
+const CLOSE_TIMEOUT = 1000;
 
 /** Starts a relay as a Node HTTP server, serving its pages and sockets. */
 export async function startRelayServer(options: RelayServerOptions): Promise<RelayServer> {
@@ -58,12 +68,15 @@ export async function startRelayServer(options: RelayServerOptions): Promise<Rel
   let publicUrl: string | null = options.publicUrl ?? null;
   // Phones on the network can only reach a relay that listens beyond this computer
   const isOnNetwork = host === "0.0.0.0" || host === "::";
-  const getPublicUrl = () => publicUrl ?? (isOnNetwork ? getLocalNetworkUrl(port) : null);
+  const getNetworkUrl = () => (isOnNetwork ? getLocalNetworkUrl(port) : null);
+  /** Connections from this computer, whose own address for the relay wouldn't work on phones. */
+  const localConnections = new WeakSet<RelayConnection>();
 
   const relay = new Relay({
     auth,
     storage,
-    publicUrl: getPublicUrl,
+    publicUrl: (connection) =>
+      publicUrl ?? (localConnections.has(connection) ? getNetworkUrl() : null),
     ...(options.expireAfter === undefined ? {} : { expireAfter: options.expireAfter }),
     ...(options.maxRooms === undefined ? {} : { maxRooms: options.maxRooms }),
   });
@@ -103,31 +116,45 @@ export async function startRelayServer(options: RelayServerOptions): Promise<Rel
   };
 
   const server = createServer(handleRequest);
+  const webSockets = new WebSocketServer({
+    noServer: true,
+    // Rooms refuse messages over their limits without closing the connection, up to this
+    maxPayload: 2 * DEFAULT_RELAY_LIMITS.controlMessageBytes,
+    perMessageDeflate: false,
+  });
   server.on("upgrade", (request: IncomingMessage, socket: Duplex, head: Buffer) => {
+    // Without a listener, a client that disconnects during the handshake would end the process
+    socket.on("error", () => socket.destroy());
     const route = matchRelayPath(getPathname(request));
     if (route === null || route.kind !== "socket") {
-      socket.end("HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n");
+      socket.end("HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n", () => socket.destroy());
       return;
     }
 
-    let handlers: ConnectionHandlers | null = null;
-    const connection: RelayConnection = {
-      info: null,
-      send: (text) => webSocket?.send(text),
-      close: (code, reason) => webSocket?.close(code, reason),
-    };
-    const webSocket = WebSocketConnection.accept(request, socket, head, {
-      maxMessageBytes: DEFAULT_RELAY_LIMITS.controlMessageBytes,
-      onMessage: (text) => handlers?.message(text),
-      onClose: () => handlers?.close(),
+    webSockets.handleUpgrade(request, socket, head, (webSocket) => {
+      const connection = createConnection(webSocket);
+      if (isFromThisComputer(request)) {
+        localConnections.add(connection);
+      }
+      if (webSockets.clients.size > (options.maxConnections ?? DEFAULT_MAX_CONNECTIONS)) {
+        refuseConnection(connection, "relay-full", "Too many people are connected to this relay.");
+        return;
+      }
+      const handlers = relay.connect(route.room, connection);
+      if (handlers === null) {
+        return;
+      }
+      const joinTimer = setTimeout(() => {
+        if (connection.info === null) {
+          connection.close(1008, "Join the room first.");
+        }
+      }, JOIN_TIMEOUT);
+      webSocket.on("message", (data) => handlers.message(String(data)));
+      webSocket.on("close", () => {
+        clearTimeout(joinTimer);
+        handlers.close();
+      });
     });
-    if (webSocket === null) {
-      return;
-    }
-    handlers = relay.connect(route.room, connection);
-    if (handlers === null) {
-      webSocket.close(1013, "The relay is full.");
-    }
   });
 
   port = await listen(server, port, host, options.strictPort ?? false);
@@ -137,24 +164,50 @@ export async function startRelayServer(options: RelayServerOptions): Promise<Rel
       return port;
     },
     get publicUrl() {
-      return getPublicUrl();
+      return publicUrl;
+    },
+    get networkUrl() {
+      return getNetworkUrl();
     },
     setPublicUrl(url) {
       publicUrl = url;
     },
-    close: () =>
-      new Promise<void>((resolve) => {
-        relay.close();
-        flushFileStorage();
-        server.close(() => resolve());
+    async close() {
+      const closed = new Promise<void>((resolve) => server.close(() => resolve()));
+      await relay.close();
+      flushFileStorage();
+      // Phones that are asleep or gone don't answer
+      const timer = setTimeout(() => {
+        for (const webSocket of webSockets.clients) {
+          webSocket.terminate();
+        }
         server.closeAllConnections();
-      }),
+      }, CLOSE_TIMEOUT);
+      server.closeIdleConnections();
+      await closed;
+      clearTimeout(timer);
+    },
   };
 }
 
 function sendPage(response: ServerResponse, page: RelayPage): void {
   response.writeHead(page.status, page.headers);
   response.end(page.body);
+}
+
+/**
+ * Whether a connection comes from this computer and names it as the host, rather than coming
+ * through a proxy here from somewhere else.
+ */
+function isFromThisComputer({ headers, socket }: IncomingMessage): boolean {
+  const address = socket.remoteAddress ?? "";
+  const host = (headers.host ?? "").replace(/:\d+$/, "");
+  return (
+    /^(::ffff:)?127\.|^::1$/.test(address) &&
+    /^(localhost|127\.0\.0\.1|\[::1\])$/i.test(host) &&
+    headers.forwarded === undefined &&
+    headers["x-forwarded-for"] === undefined
+  );
 }
 
 function getPathname(request: IncomingMessage): string {

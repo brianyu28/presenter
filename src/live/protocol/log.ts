@@ -65,19 +65,22 @@ export interface LiveResponse<T = unknown> {
   readonly votes: number;
 }
 
-/** A question as a viewer sees it, on a public list of questions. */
+/** A question on a public list of questions, as every viewer sees it. */
 export interface BoardItem {
   readonly id: number;
   readonly text: string;
   readonly votes: number;
   readonly answered: boolean;
-  /** Whether this viewer asked it. */
-  readonly mine: boolean;
-  /** Whether this viewer has upvoted it. */
-  readonly voted: boolean;
-  /** Whether it's waiting for the presenter to approve it, which only its author sees. */
+}
+
+/** A question as whoever asked it sees it, which they do even while it isn't on the list. */
+export interface OwnQuestion extends BoardItem {
+  /** Whether it's waiting for the presenter to approve it. */
   readonly pending: boolean;
 }
+
+/** The most questions on a public list. Viewers see the first ones, in `sortQuestions`'s order. */
+export const MAX_BOARD_ITEMS = 100;
 
 interface MutableResponse {
   readonly entry: ResponseEntry;
@@ -186,19 +189,60 @@ export class ResponseLog {
   }
 
   /**
-   * Removes entries that no longer matter: cleared responses, their reviews and votes, and the
-   * clears themselves. Returns what was removed.
+   * Removes entries that no longer matter: cleared responses, their reviews and votes, the clears
+   * themselves, and votes that were taken back or repeated. Where `isSingle` says that only each
+   * viewer's latest response to an input counts, earlier ones go too. Returns what was removed.
    */
-  compact(): LogEntry[] {
+  compact(isSingle: (input: string) => boolean = () => false): LogEntry[] {
+    const replaced = new Set<MutableResponse>();
+    for (const [input, responses] of this.byInput) {
+      if (!isSingle(input)) {
+        continue;
+      }
+      const latest = new Map<string, MutableResponse>();
+      for (const response of responses) {
+        const earlier = latest.get(response.entry.participant);
+        if (earlier !== undefined) {
+          replaced.add(earlier);
+        }
+        latest.set(response.entry.participant, response);
+      }
+      if (latest.size < responses.length) {
+        this.byInput.set(
+          input,
+          responses.filter((response) => !replaced.has(response)),
+        );
+      }
+    }
+    for (const { entry } of replaced) {
+      this.bySeq.delete(entry.seq);
+    }
+
     const removed: LogEntry[] = [];
     const kept: LogEntry[] = [];
+    const counted = new Set<string>();
     for (const entry of this.allEntries) {
-      const matters =
-        entry.kind === "response"
-          ? this.bySeq.has(entry.seq)
-          : entry.kind === "clear"
-            ? false
-            : this.bySeq.has(entry.entry);
+      let matters: boolean;
+      switch (entry.kind) {
+        case "response":
+          matters = this.bySeq.has(entry.seq);
+          break;
+        case "review":
+          matters = this.bySeq.has(entry.entry);
+          break;
+        case "vote": {
+          // Only the first vote for a response that still has it says anything
+          const key = `${entry.entry}:${entry.participant}`;
+          matters = entry.up && this.hasVoted(entry.entry, entry.participant) && !counted.has(key);
+          if (matters) {
+            counted.add(key);
+          }
+          break;
+        }
+        case "clear":
+          matters = false;
+          break;
+      }
       (matters ? kept : removed).push(entry);
     }
     if (removed.length > 0) {
@@ -211,6 +255,16 @@ export class ResponseLog {
   /** Whether a response is in the log and hasn't been cleared. */
   hasResponse(seq: number): boolean {
     return this.bySeq.has(seq);
+  }
+
+  /** Whether a viewer has upvoted a response. */
+  hasVoted(seq: number, participant: string): boolean {
+    return this.bySeq.get(seq)?.voters.has(participant) ?? false;
+  }
+
+  /** Returns the viewer who gave a response. */
+  participantOf(seq: number): string | null {
+    return this.bySeq.get(seq)?.entry.participant ?? null;
   }
 
   /** Returns the input that a response belongs to. */
@@ -261,31 +315,47 @@ export class ResponseLog {
     return result;
   }
 
-  /** Returns a list of questions as one viewer sees it, most upvoted first. */
-  board(input: string, participant: string, moderated: boolean): BoardItem[] {
+  /**
+   * Returns the public list of questions, in `sortQuestions`'s order, up to `MAX_BOARD_ITEMS`, and
+   * how many there are in all. Hidden questions, and ones awaiting approval, aren't on it.
+   */
+  board(input: string, moderated: boolean): { items: BoardItem[]; total: number } {
     const items: BoardItem[] = [];
     for (const response of this.byInput.get(input) ?? []) {
-      const mine = response.entry.participant === participant;
-      const pending = moderated && response.approved !== true;
-      // Hidden questions, and ones awaiting approval, are only shown to whoever asked them
-      if ((pending || response.approved === false) && !mine) {
-        continue;
+      const isShown = moderated ? response.approved === true : response.approved !== false;
+      const item = isShown ? toBoardItem(response) : null;
+      if (item !== null) {
+        items.push(item);
       }
-      if (typeof response.entry.value !== "string") {
-        continue;
-      }
-      items.push({
-        id: response.entry.seq,
-        text: response.entry.value,
-        votes: response.voters.size,
-        answered: response.answered,
-        mine,
-        voted: response.voters.has(participant),
-        pending,
-      });
     }
-    return sortQuestions(items);
+    return { items: sortQuestions(items).slice(0, MAX_BOARD_ITEMS), total: items.length };
   }
+
+  /** Returns the questions that a viewer asked, and the ids of the ones they upvoted. */
+  ownQuestions(
+    input: string,
+    participant: string,
+    moderated: boolean,
+  ): { items: OwnQuestion[]; voted: number[] } {
+    const items: OwnQuestion[] = [];
+    const voted: number[] = [];
+    for (const response of this.byInput.get(input) ?? []) {
+      if (response.voters.has(participant)) {
+        voted.push(response.entry.seq);
+      }
+      const item = response.entry.participant === participant ? toBoardItem(response) : null;
+      if (item !== null) {
+        items.push({ ...item, pending: moderated && response.approved !== true });
+      }
+    }
+    return { items, voted };
+  }
+}
+
+function toBoardItem({ entry, voters, answered }: MutableResponse): BoardItem | null {
+  return typeof entry.value === "string"
+    ? { id: entry.seq, text: entry.value, votes: voters.size, answered }
+    : null;
 }
 
 function toLiveResponse(response: MutableResponse): LiveResponse {

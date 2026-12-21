@@ -3,6 +3,7 @@ import type { LiveInput } from "../live/inputs/LiveInput";
 import {
   BuildPosition,
   CHANNELS,
+  CHANNELS_VERSION,
   CommandChannel,
   DeckChannel,
   RemoteChannel,
@@ -11,7 +12,16 @@ import { ClientMessage, ServerMessage } from "../live/protocol/messages";
 import { liveStore } from "../live/values/liveStore";
 import { Presentation } from "../types/Presentation";
 import { getSpeakerNotes } from "../utils/slide/getSpeakerNotes";
-import { DeckMessage, getNavigatorChannelName, NavigatorMessage } from "./link";
+import { getDeckId } from "./deckId";
+import { DeckEvent, DeckMessage, getNavigatorChannelName, NavigatorMessage } from "./link";
+
+/** What the relay says that navigators show too. */
+const FORWARDED: ReadonlySet<ServerMessage["type"]> = new Set([
+  "log",
+  "presence",
+  "reaction",
+  "reaction-totals",
+]);
 
 /** What controlling a deck needs from the renderer that's presenting it. */
 export interface DeckHost {
@@ -24,11 +34,15 @@ export interface DeckHost {
   goTo(position: BuildPosition): void;
   /** Returns a slide's input objects as they are at a build. */
   inputsAt(position: BuildPosition): readonly LiveInput[];
+  isJoinScreenShown(): boolean;
+  /** Shows or hides the audience page's QR code, while the deck is live. */
+  setJoinScreen(shown: boolean): void;
 }
 
 /** The deck's outline, for remotes and navigators. */
 export function getDeckChannel(presentation: Presentation): DeckChannel {
   return {
+    version: CHANNELS_VERSION,
     title: presentation.title || null,
     slides: presentation.slides.map((slide) => ({
       title: slide.title || null,
@@ -51,6 +65,9 @@ export function runDeckCommand(host: DeckHost, command: CommandChannel): void {
         host.goTo({ slide: command.slide, build: command.build });
       }
       return;
+    case "join-screen":
+      host.setJoinScreen(command.on === true);
+      return;
     default:
       return;
   }
@@ -63,14 +80,16 @@ export function runDeckCommand(host: DeckHost, command: CommandChannel): void {
  */
 export class NavigatorBridge {
   private readonly host: DeckHost;
+  private readonly deckId: string;
   private readonly channel: BroadcastChannel | null = null;
   private live: LiveSession | null = null;
   private hasNavigator = false;
   /** What was last sent on each channel, so that only changes are sent. */
   private readonly sent = new Map<string, string>();
 
-  constructor(host: DeckHost) {
+  constructor(host: DeckHost, deckId: string = getDeckId()) {
     this.host = host;
+    this.deckId = deckId;
     if (typeof BroadcastChannel === "undefined") {
       return;
     }
@@ -117,10 +136,7 @@ export class NavigatorBridge {
 
   /** Passes on what the relay said about responses, presence and reactions. */
   forward(message: ServerMessage): void {
-    if (
-      this.hasNavigator &&
-      (message.type === "log" || message.type === "presence" || message.type === "reaction")
-    ) {
+    if (this.hasNavigator && FORWARDED.has(message.type)) {
       this.post({ kind: "server", message });
     }
   }
@@ -130,6 +146,13 @@ export class NavigatorBridge {
       return;
     }
     const message = data as NavigatorMessage;
+    if (message.kind === "find") {
+      this.post({ kind: "ready" });
+      return;
+    }
+    if (message.deck !== this.deckId) {
+      return;
+    }
     switch (message.kind) {
       case "join":
         this.hasNavigator = true;
@@ -160,6 +183,7 @@ export class NavigatorBridge {
     tell({ type: "message", channel: CHANNELS.deck, data: getDeckChannel(this.host.presentation) });
     if (this.live !== null) {
       tell({ type: "log", entries: liveStore.entries, reset: true });
+      tell({ type: "reaction-totals", totals: liveStore.getReactionTotals() });
       tell({ type: "presence", presence: this.live.getStatus().presence });
     }
     this.update();
@@ -194,6 +218,7 @@ export class NavigatorBridge {
       inputs: [],
       sampleData: false,
       audienceUrl: null,
+      joinScreen: false,
     };
   }
 
@@ -206,7 +231,8 @@ export class NavigatorBridge {
     this.post({ kind: "server", message: { type: "message", channel, data } });
   }
 
-  private post(message: DeckMessage): void {
+  private post(event: DeckEvent): void {
+    const message: DeckMessage = { deck: this.deckId, ...event };
     this.channel?.postMessage(message);
   }
 

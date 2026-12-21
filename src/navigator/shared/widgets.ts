@@ -29,14 +29,19 @@ export function switchButton(
 }
 
 /** Asks whether to clear responses, with buttons to cancel or clear. */
-export function confirmClear(onCancel: () => void, onClear: () => void): Child[] {
+export function confirmClear(
+  question: string,
+  onCancel: () => void,
+  onClear: () => void,
+  disabled: boolean = false,
+): Child[] {
   return [
-    h("span", { class: "confirm-text" }, "Clear every response?"),
+    h("span", { class: "confirm-text" }, question),
     h(
       "div",
       { class: "confirm-buttons" },
       h("button", { class: "action secondary", type: "button", onclick: onCancel }, "Cancel"),
-      h("button", { class: "action danger", type: "button", onclick: onClear }, "Clear"),
+      h("button", { class: "action danger", type: "button", disabled, onclick: onClear }, "Clear"),
     ),
   ];
 }
@@ -82,13 +87,16 @@ export function copyField(text: string, label: string): HTMLElement {
       await navigator.clipboard.writeText(text);
       replace(copy, icon("check"));
       copy.title = "Copied";
+      copy.setAttribute("aria-label", "Copied");
     } catch {
       field.select();
     }
     setTimeout(() => {
       replace(copy, icon("copy"));
       copy.title = "Copy";
+      copy.setAttribute("aria-label", `Copy ${label}`);
     }, 2000);
   });
-  return h("div", { class: "copy-field" }, field, copy);
+  // Looks after itself, so that updates don't take away the tick
+  return h("div", { class: "copy-field", key: `${label} ${text}`, keep: true }, field, copy);
 }

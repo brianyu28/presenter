@@ -17,13 +17,18 @@ export interface RelayAdmin {
   readonly expireAfter: number | null;
   /** Whether rooms and invites outlast the relay restarting. */
   readonly persistent: boolean;
-  readonly invites: InviteStore;
+  readonly invites: Pick<InviteStore, "list" | "put">;
   /** Returns every room with stored data, most recently used first. */
   listRooms(): Promise<RoomSummary[]>;
   /** Returns a room's responses and what its audience was shown, or `null` if it has no data. */
   exportRoom(name: string): Promise<RoomExport | null>;
   /** Deletes a room's data and disconnects everyone in it, returning whether it had any. */
   deleteRoom(name: string): Promise<boolean>;
+  /**
+   * Deletes an invite, returning whether there was one, and disconnects presenters and remotes from
+   * the rooms it opened.
+   */
+  revokeInvite(id: string): Promise<boolean>;
 }
 
 /** What the admin page shows about the relay itself. */
@@ -118,7 +123,7 @@ export async function handleAdminRequest(
     return json(201, await withToken(auth, invite));
   }
   if (route.kind === "invite" && request.method === "DELETE") {
-    const deleted = await admin.invites.delete(route.id);
+    const deleted = await admin.revokeInvite(route.id);
     return deleted ? json(200, { deleted: route.id }) : json(404, { error: "No such invite." });
   }
   return json(405, { error: "That isn't something the admin API does." });

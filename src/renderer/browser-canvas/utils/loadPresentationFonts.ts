@@ -1,3 +1,4 @@
+import { liveValueRegistry } from "../../../live/values/LiveValue";
 import { Text } from "../../../objects/Text";
 import { ObjectType } from "../../../types/ObjectType";
 import { Presentation } from "../../../types/Presentation";
@@ -6,6 +7,9 @@ import { getTextContent } from "../../../utils/objects/text/getTextContent";
 import { getTextLines } from "../../../utils/objects/text/getTextLines";
 import { getTextStyleFromText } from "../../../utils/objects/text/getTextStyleFromText";
 import { getPresentationObjects } from "../../../utils/presentation/getPresentationObjects";
+
+/** Letters, digits and punctuation from " " to "~", which live values could show any of. */
+const COMMON_CHARACTERS = String.fromCharCode(...Array.from({ length: 95 }, (_, i) => i + 32));
 
 /**
  * Loads the web fonts used by a presentation's text. Browsers only load a web font once something
@@ -33,6 +37,7 @@ export async function loadPresentationFonts(presentation: Presentation): Promise
 /** Returns the characters drawn in each font, with fonts in the format of CSS's `font` property. */
 function getCharactersByFont(presentation: Presentation): Map<string, Set<string>> {
   const charactersByFont = new Map<string, Set<string>>();
+  const liveCharacters = liveValueRegistry.exists ? COMMON_CHARACTERS : "";
 
   for (const object of getPresentationObjects(presentation)) {
     if (object.objectType !== ObjectType.TEXT) {
@@ -54,7 +59,7 @@ function getCharactersByFont(presentation: Presentation): Map<string, Set<string
       const font = `${fontStyle} ${fontWeight} 16px ${fontFamily}`;
 
       const characters = charactersByFont.get(font) ?? new Set();
-      for (const character of unit.text + counting) {
+      for (const character of unit.text + counting + liveCharacters) {
         characters.add(character);
       }
       charactersByFont.set(font, characters);

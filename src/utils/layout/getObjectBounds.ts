@@ -1,3 +1,5 @@
+import { ThreeObjectType } from "../../3d/objects/ThreeObjectType";
+import type { ThreeScene } from "../../3d/objects/ThreeScene";
 import { isComputedObject } from "../../computed/defineObject";
 import { expandComputedObject, ExpandOptions } from "../../computed/expandComputedObject";
 import type { Equation } from "../../equation/Equation";
@@ -45,8 +47,9 @@ export function getObjectBounds(
     case ObjectType.SVG:
     case ObjectType.PATH:
     case ObjectType.SPOTLIGHT:
-    case ObjectType.MASK: {
-      const { x, y, anchor, width, height } = object as Rectangle | Image | SVG | Path;
+    case ObjectType.MASK:
+    case ThreeObjectType.SCENE: {
+      const { x, y, anchor, width, height } = object as Rectangle | Image | SVG | Path | ThreeScene;
       return getBoundingBox(Position({ x, y }), anchor, Size({ width, height }));
     }
     case ObjectType.GROUP: {

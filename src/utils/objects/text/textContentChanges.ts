@@ -55,49 +55,59 @@ export function crossfadeTextContent(
     : fadeTextContent(to, proportion * 2 - 1, color);
 }
 
+let segmenter: Intl.Segmenter | null = null;
+
+/** Splits text into characters as people see them, so that emoji are typed and erased whole. */
+function splitCharacters(text: string): string[] {
+  if (typeof Intl.Segmenter === "undefined") {
+    return Array.from(text);
+  }
+  segmenter ??= new Intl.Segmenter(undefined, { granularity: "grapheme" });
+  return Array.from(segmenter.segment(text), ({ segment }) => segment);
+}
+
+const isNewline = (character: string) => /^[\r\n]+$/.test(character);
+
 /** Characters of text content in order, with a `null` between paragraphs. Newlines aren't counted. */
 function getCharacters(content: TextContent): (string | null)[] {
   return getParagraphs(content).flatMap((paragraph, index) => [
     ...(index > 0 ? [null] : []),
-    ...[...paragraph.units.map((unit) => (unit as TextUnit).text).join("")].filter(
-      (character) => character !== "\n" && character !== "\r",
-    ),
+    ...(paragraph.units as TextUnit[])
+      .flatMap((unit) => splitCharacters(unit.text))
+      .filter((character) => !isNewline(character)),
   ]);
 }
 
 /**
- * Returns the first `length` characters of text content, not counting newlines, like a text
- * object's `length` does. Paragraphs after the last character are left out.
+ * Returns the first `count` characters of text content, not counting newlines. Paragraphs after the
+ * last character are left out.
  */
-export function sliceTextContent(content: TextContent, length: number): TextContent {
-  if (typeof content === "string") {
-    let remaining = length;
-    let end = 0;
-    while (end < content.length && remaining > 0) {
-      if (content[end] !== "\n" && content[end] !== "\r") {
-        remaining--;
+function sliceTextContent(content: TextContent, count: number): TextContent {
+  let remaining = count;
+  const slice = (text: string): string => {
+    let result = "";
+    for (const character of splitCharacters(text)) {
+      if (remaining <= 0) {
+        break;
       }
-      end++;
+      result += character;
+      remaining -= isNewline(character) ? 0 : 1;
     }
-    return content.slice(0, end);
+    return result;
+  };
+  if (typeof content === "string") {
+    return slice(content);
   }
 
-  let remaining = length;
   const paragraphs: TextParagraph[] = [];
   for (const paragraph of getParagraphs(content)) {
     if (paragraphs.length > 0 && remaining <= 0) {
       break;
     }
-    const units = (paragraph.units as TextUnit[]).map((unit) => {
-      let end = 0;
-      while (end < unit.text.length && remaining > 0) {
-        if (unit.text[end] !== "\n" && unit.text[end] !== "\r") {
-          remaining--;
-        }
-        end++;
-      }
-      return { ...unit, text: unit.text.slice(0, end) };
-    });
+    const units = (paragraph.units as TextUnit[]).map((unit) => ({
+      ...unit,
+      text: slice(unit.text),
+    }));
     paragraphs.push({ ...paragraph, units });
   }
   return paragraphs;

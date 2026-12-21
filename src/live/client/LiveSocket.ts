@@ -1,14 +1,23 @@
 import {
   ClientMessage,
   CLOSE_CODES,
+  isSupportedProtocol,
   JoinMessage,
   LiveErrorCode,
   RELAY_PATHS,
   ServerMessage,
+  TEMPORARY_ERRORS,
 } from "../protocol/messages";
 
 /** Whether a socket is connected and has joined its room. */
-export type LiveSocketStatus = "connecting" | "connected" | "reconnecting" | "refused" | "closed";
+export type LiveSocketStatus =
+  | "connecting"
+  | "connected"
+  | "reconnecting"
+  /** Refused for a reason that can pass, like a talk that hasn't started, so it keeps trying. */
+  | "waiting"
+  | "refused"
+  | "closed";
 
 /** Why the relay refused a socket. */
 export interface LiveSocketError {
@@ -30,6 +39,10 @@ export interface LiveSocketOptions {
 const PING_INTERVAL = 30_000;
 /** How long to wait for a pong before treating the connection as dropped. */
 const PONG_TIMEOUT = 10_000;
+/** How long the relay has to answer when joining, after the socket starts to connect. */
+const JOIN_TIMEOUT = 15_000;
+/** How often to try again while waiting, before some randomness. */
+const WAITING_DELAY = 10_000;
 const MIN_RETRY_DELAY = 500;
 const MAX_RETRY_DELAY = 15_000;
 
@@ -45,6 +58,7 @@ export class LiveSocket {
   private retryTimer: ReturnType<typeof setTimeout> | null = null;
   private pingTimer: ReturnType<typeof setInterval> | null = null;
   private pongTimer: ReturnType<typeof setTimeout> | null = null;
+  private joinTimer: ReturnType<typeof setTimeout> | null = null;
   private lastError: LiveSocketError | null = null;
   private isStopped = false;
   private isPaused: boolean;
@@ -127,16 +141,23 @@ export class LiveSocket {
     }
   }
 
-  /** Tries again after being refused, like after the presenter enters a new secret. */
+  /** Tries again now, after being refused or while waiting, like with a new secret. */
   retry(): void {
     if (this.isStopped || this.isPaused) {
       return;
     }
     this.retries = 0;
     this.lastError = null;
-    this.socket?.close();
-    this.socket = null;
+    this.drop();
+    this.setStatus("connecting");
     this.connect();
+  }
+
+  /** Lets go of the socket without waiting for it to close, which a dropped connection never does. */
+  private drop(): void {
+    const { socket } = this;
+    this.socket = null;
+    socket?.close();
   }
 
   private disconnect(): void {
@@ -157,6 +178,7 @@ export class LiveSocket {
       return;
     }
     this.socket = socket;
+    this.joinTimer = setTimeout(() => this.reconnectAfterTimeout(), JOIN_TIMEOUT);
 
     socket.addEventListener("open", async () => {
       if (this.socket !== socket) {
@@ -191,16 +213,38 @@ export class LiveSocket {
         return;
       }
       if (event.code === CLOSE_CODES.refused || event.code === CLOSE_CODES.replaced) {
-        this.setStatus("refused");
+        const code = this.lastError?.code;
+        if (code !== undefined && TEMPORARY_ERRORS.has(code)) {
+          this.waitToRetry();
+        } else {
+          this.setStatus("refused");
+        }
         return;
       }
       this.scheduleReconnect();
     });
   }
 
+  private reconnectAfterTimeout(): void {
+    this.clearTimers();
+    this.drop();
+    this.scheduleReconnect();
+  }
+
   private handleMessage(message: ServerMessage): void {
     switch (message.type) {
       case "hello":
+        if (!isSupportedProtocol(message.protocol)) {
+          this.lastError = {
+            code: "unsupported-protocol",
+            message: "This relay is out of date. Update it to use it with this presentation.",
+          };
+          this.clearTimers();
+          this.drop();
+          this.setStatus("refused");
+          return;
+        }
+        this.clearTimers();
         this.retries = 0;
         this.lastError = null;
         this.setStatus("connected");
@@ -232,15 +276,22 @@ export class LiveSocket {
     }
     this.pongTimer = setTimeout(() => {
       // No answer, so the connection dropped without closing
-      this.pongTimer = null;
-      this.socket?.close();
+      this.reconnectAfterTimeout();
     }, PONG_TIMEOUT);
   }
 
+  private waitToRetry(): void {
+    this.setStatus("waiting");
+    const delay = WAITING_DELAY * (0.5 + Math.random() * 0.5);
+    this.retryTimer = setTimeout(() => this.connect(), delay);
+  }
+
   private scheduleReconnect(): void {
-    this.setStatus(
-      this.retries === 0 && this.status === "connecting" ? "connecting" : "reconnecting",
-    );
+    if (this.status !== "waiting") {
+      this.setStatus(
+        this.retries === 0 && this.status === "connecting" ? "connecting" : "reconnecting",
+      );
+    }
     const delay = Math.min(MAX_RETRY_DELAY, MIN_RETRY_DELAY * 2 ** this.retries);
     this.retries++;
     // Spread out reconnections, so that a restarted relay isn't hit by everyone at once
@@ -261,6 +312,10 @@ export class LiveSocket {
       clearTimeout(this.pongTimer);
       this.pongTimer = null;
     }
+    if (this.joinTimer !== null) {
+      clearTimeout(this.joinTimer);
+      this.joinTimer = null;
+    }
   }
 
   private setStatus(status: LiveSocketStatus): void {
@@ -268,7 +323,8 @@ export class LiveSocket {
       return;
     }
     this.status = status;
-    this.options.onStatus?.(status, status === "refused" ? this.lastError : null);
+    const hasError = status === "refused" || status === "waiting";
+    this.options.onStatus?.(status, hasError ? this.lastError : null);
   }
 }
 

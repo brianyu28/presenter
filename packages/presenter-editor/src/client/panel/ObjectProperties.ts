@@ -7,7 +7,13 @@ import { getPathKey } from "../session/objects";
 import { getStyledText, getTextContent, replaceString, TextRange } from "../text/styledText";
 import { createBulletFields } from "./bulletFields";
 import { createField, groupProperties, makeScrubbable } from "./inspector";
-import { isNumberText } from "../text/numberText";
+import {
+  getNumberStep,
+  getTypedValue,
+  getValueFromTyped,
+  isNumberText,
+  isPercentFormat,
+} from "../text/numberText";
 import { createFormatInput } from "./formatInput";
 import { createCodeHint } from "./panelParts";
 import { createPropertyInput } from "./propertyInput";
@@ -179,18 +185,28 @@ export class ObjectProperties {
     // Text can only change where the code already has it, rather than as a new option
     const isLocked = key === "text" ? !source.canChangeText(object) : choice === null;
     const isText = object.objectType === "Text";
+    // A text's number is typed how its format shows it, like 85 for 0.85 in a percentage
+    const isNumber = isText && key === "value";
+    const format = isNumber ? source.getEditedState(object)["format"] : null;
+    const shownValue = isNumber && typeof value === "number" ? getTypedValue(value, format) : value;
+    const getValue = (typed: unknown) =>
+      isNumber && typeof typed === "number" ? getValueFromTyped(typed, format) : typed;
     const onChange = (newValue: unknown) =>
-      isText && key === "value"
-        ? propertyEdits.changeTextValue(newValue as number | null)
+      isNumber
+        ? propertyEdits.changeTextValue(getValue(newValue) as number | null)
         : propertyEdits.change({ [key]: newValue });
     const input =
       (key === "clip" ? this.createClipInput(object, value) : null) ??
-      (isText && key === "format" ? createFormatInput(value, onChange) : null) ??
-      createPropertyInput(key, value, onChange, () => styles.getColors(), object.objectType) ??
+      (isText && key === "format"
+        ? createFormatInput(value, (newFormat) => propertyEdits.changeTextFormat(newFormat))
+        : null) ??
+      createPropertyInput(key, shownValue, onChange, () => styles.getColors(), object.objectType) ??
       createElement("span", { className: "complex" }, ["Edit in code"]);
     input.setAttribute("aria-label", key);
     for (const control of [input, ...input.querySelectorAll("button, input, select")]) {
-      control.toggleAttribute("disabled", isLocked);
+      if (isLocked) {
+        control.setAttribute("disabled", "");
+      }
     }
 
     const info =
@@ -199,6 +215,7 @@ export class ObjectProperties {
     const code = holder.isAnimation ? `Animated: ${text ?? info?.callee ?? ""}` : text;
     const field = createField({
       key,
+      ...(isNumber && isPercentFormat(format) && { label: "Value (%)" }),
       input,
       // Only values that an animation already sets are outlined, rather than every one it could
       isAnimated: holder.isAnimation && !isNew,
@@ -214,11 +231,12 @@ export class ObjectProperties {
         (newValue) => {
           const { main } = this.editor.selection;
           if (main !== null && !this.editor.edits.isBusy) {
-            preview.show({ object: main.object, values: { [key]: newValue } });
+            preview.show({ object: main.object, values: { [key]: getValue(newValue) } });
           }
         },
-        (newValue) => propertyEdits.change({ [key]: newValue }),
+        (newValue) => propertyEdits.change({ [key]: getValue(newValue) }),
         () => preview.clear(),
+        typeof shownValue === "number" && isNumber ? getNumberStep(shownValue) : undefined,
       );
     }
     return field;

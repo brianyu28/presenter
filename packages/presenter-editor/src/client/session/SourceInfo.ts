@@ -1,4 +1,4 @@
-import type { Presentation, Slide, SlideObject } from "presenter";
+import type { Presentation, Slide, SlideObject, Text } from "presenter";
 
 import {
   ComponentCall,
@@ -10,14 +10,11 @@ import {
 } from "../../shared/protocol";
 import { api } from "../api";
 import type { Editor } from "../editor";
-import {
-  getContentHolder,
-  getNewPropertySource,
-  getPropertySource,
-  PropertySource,
-} from "../edits/planEdit";
+import { getNewPropertySource, getPropertySource, PropertySource } from "../edits/planEdit";
+import { getContentTargets, getTextTraceKeys, TextContext, TextHolder } from "../edits/textTargets";
+import { getTextValue } from "../text/numberText";
 import { areEqual } from "../values";
-import { getHolder, getLabel, Holder } from "./objects";
+import { getAnimations, getHeldValue, getHolder, getLabel, Holder } from "./objects";
 import type { SelectedObject } from "./Selection";
 
 /** Where a change to a property goes. */
@@ -85,9 +82,17 @@ export class SourceInfo {
     const { position, slide } = this.editor;
     const entries = Object.keys(object).map((key) => [
       key,
-      getHolder(slide!, position.buildIndex, object, key).props[key],
+      getHeldValue(getHolder(slide!, position.buildIndex, object, key), key),
     ]);
     return Object.fromEntries(entries);
+  }
+
+  /** Returns what an object says, which for text is its number if it shows one. */
+  getShownContent(state: Record<string, unknown>): unknown {
+    const { session } = this.editor;
+    return state["objectType"] === "Text" && session !== null
+      ? session.runtime.getTextContent(state as unknown as Text)
+      : state["text"];
   }
 
   /** Returns only the properties of an object that animations have changed so far. */
@@ -179,14 +184,15 @@ export class SourceInfo {
     if (session === null || slide === null) {
       return;
     }
-    const animations = slide.animations
-      .flat()
-      .flatMap((animation) =>
-        "object" in animation && animation.object === object
-          ? [{ source: animation, keys: Object.keys({ ...object, ...animation.props }) }]
-          : [],
-      );
-    const sources = [{ source: object, keys: Object.keys(object) }, ...animations].filter(
+    const getKeys = (props: object) => [
+      ...Object.keys({ ...object, ...props }),
+      ...(object.objectType === "Text" ? getTextTraceKeys(props as Record<string, unknown>) : []),
+    ];
+    const animations = getAnimations(slide, object).map((animation) => ({
+      source: animation,
+      keys: getKeys(animation.props),
+    }));
+    const sources = [{ source: object, keys: getKeys(object) }, ...animations].filter(
       ({ source }) => !this.traces.has(source),
     );
     if (sources.length > 0) {
@@ -220,7 +226,7 @@ export class SourceInfo {
       };
     }
     const holder = getHolder(this.editor.slide!, this.editor.position.buildIndex, object, key);
-    const currentValue = holder.props[key];
+    const currentValue = getHeldValue(holder, key);
     const animation =
       object === this.editor.selection.main?.object ? this.editor.build.changedAnimation : null;
     const isInBuild = (this.editor.build.parts as unknown[]).includes(holder.source);
@@ -234,25 +240,47 @@ export class SourceInfo {
         };
   }
 
-  getSource(object: SlideObject, key: string): PropertySource {
-    const { holder, isNew } = this.getTarget(object, key);
-    const traces = this.traces.get(holder.source);
-    const trace = traces?.[key];
-    if (isNew) {
-      return getNewPropertySource(this.editor.session!.runtime, trace);
+  /**
+   * Returns what to change for a text object to show a number, or some text. That's whatever gives
+   * it what it shows now, which is either one.
+   */
+  getContentHolder(object: SlideObject, isNumber: boolean): TextHolder {
+    const { holder, isNew } = this.getTarget(object, "value");
+    if (isNew && !isNumber) {
+      // What text says is part of the object, rather than something for a build to change
+      const { buildIndex } = this.editor.position;
+      return this.getTextHolder(getHolder(this.editor.slide!, buildIndex, object, "value"));
     }
-    return getPropertySource(
-      this.editor.session!.runtime,
-      trace,
-      getContentHolder(holder, key, traces),
-      key,
-      this.isEditingSharedCode,
-    );
+    return this.getTextHolder(holder, isNew);
   }
 
-  /** Whether a text object's number is its first argument, like `Text(85)`, where its text is too. */
-  isValueContent(object: SlideObject): boolean {
-    return this.traces.get(object)?.["value"]?.isContent === true;
+  getFormatHolder(object: SlideObject): TextHolder {
+    const { holder, isNew } = this.getTarget(object, "format");
+    return this.getTextHolder(holder, isNew);
+  }
+
+  getTextHolder(holder: Holder, isNew = false): TextHolder {
+    return { holder, isNew, traces: this.traces.get(holder.source) };
+  }
+
+  getTextContext(): TextContext {
+    const { runtime } = this.editor.session!;
+    return { runtime, isEditingSharedCode: this.isEditingSharedCode };
+  }
+
+  getSource(object: SlideObject, key: string): PropertySource {
+    if (object.objectType === "Text" && (key === "text" || key === "value")) {
+      const holder = this.getContentHolder(object, key === "value");
+      // Where a change would go depends on the kind of content, rather than on what it is
+      const content = key === "value" ? (getTextValue(holder.holder.props) ?? 0) : "";
+      return getContentTargets(this.getTextContext(), holder, content)[0]!.source;
+    }
+    const { holder, isNew } = this.getTarget(object, key);
+    const trace = this.traces.get(holder.source)?.[key];
+    const { runtime } = this.editor.session!;
+    return isNew
+      ? getNewPropertySource(runtime, trace)
+      : getPropertySource(runtime, trace, holder, key, this.isEditingSharedCode);
   }
 
   /** Returns the calls to show as where an object or animation comes from. */
@@ -294,7 +322,6 @@ export class SourceInfo {
     }
   }
 
-  /** Returns an object's label, named after the component that it came from if there is one. */
   /** Returns the name of the variable that an object, or the component it's for, is kept in. */
   getVariableName(object: SlideObject): string | null {
     const frames = this.editor.session?.runtime.framesByObject.get(object) ?? [];
@@ -304,13 +331,14 @@ export class SourceInfo {
     return (isWhole && this.infos.get(frame.site)?.variable) || null;
   }
 
+  /** Returns an object's label, named after the component that it came from if there is one. */
   getLabel(object: SlideObject): string {
     const frames = this.editor.session?.runtime.framesByObject.get(object) ?? [];
     const frame = frames.findLast(({ result, site }) => result !== null && this.infos.has(site));
     const component = frame && this.infos.get(frame.site)?.callee.split(".").at(-1);
     // A component's main object is usually a group, so other parts need their own names
     const part = frame?.result && frame.result !== "group" ? ` ${frame.result}` : "";
-    const name = component && component + part;
-    return getLabel(this.getCurrentObject(object), name);
+    const name = component ? component + part : object.objectType;
+    return getLabel(name, this.getShownContent(this.getCurrentState(object)));
   }
 }

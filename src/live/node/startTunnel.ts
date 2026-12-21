@@ -50,6 +50,9 @@ export function startTunnel(port: number): Promise<Tunnel> {
     );
 
     const onData = (data: Buffer) => {
+      if (isSettled) {
+        return;
+      }
       output += data.toString();
       const match = TUNNEL_URL_PATTERN.exec(output);
       if (match !== null) {

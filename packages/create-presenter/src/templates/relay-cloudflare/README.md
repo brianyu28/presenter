@@ -24,6 +24,11 @@ again: Cloudflare sets up the address and its certificate. Presentations then
 connect to `https://live.example.com`, and the audience's links and QR codes
 use it too.
 
+## Update it
+
+The relay's code comes from the `presenter` package. To update it, run
+`npm install presenter@latest`, then deploy again.
+
 ## Use it from a presentation
 
 Set these values in the presentation's `.env` (or its environment):
@@ -49,8 +54,10 @@ npx presenter relay delete spring-talk --url <the relay's address>
 npx presenter relay delete --unused-for 90d --url <the relay's address>
 ```
 
-Rooms are deleted after 30 days. To change that, set `EXPIRE_AFTER` in
-`wrangler.jsonc`, to a time like `"7d"` or to `"never"`.
+Rooms are deleted 30 days after their presenter last left. To change that, set
+`PRESENTER_RELAY_EXPIRE_AFTER` in `wrangler.jsonc`, to a time like `"7d"` or to
+`"never"`, and deploy again. Rooms that are there already follow it within a
+day.
 
 ## Let others use it
 
@@ -62,15 +69,20 @@ with `PRESENTER_RELAY_SECRET` set:
 npx presenter relay invite --name alice --expires 30d --url <the relay's address>
 ```
 
-They set `PRESENTER_RELAY_INVITE` to the invite instead of the secret.
-`--prefix` limits which room names the invite can open. To stop an invite
-working, delete it on the admin page, or run:
+They set `PRESENTER_RELAY_INVITE` to the invite instead of the secret. An
+invite opens new rooms and ones that it opened before, but not anyone else's.
+`--prefix` limits which names its rooms can have. To stop an invite working,
+delete it on the admin page, or run:
 
 ```
 npx presenter relay revoke alice --url <the relay's address>
 ```
 
-To let anyone use the relay, set `RELAY_OPEN` to `"true"` in `wrangler.jsonc`.
+This also disconnects the presenters and remotes of the rooms it opened. The
+relay's secret still opens those rooms, with their responses.
+
+To let anyone use the relay, set `PRESENTER_RELAY_OPEN` to `"true"` in
+`wrangler.jsonc`, and deploy again.
 
 ## Run it locally
 

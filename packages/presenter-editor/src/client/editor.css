@@ -2126,9 +2126,18 @@ summary:hover {
   z-index: 2;
 }
 
+.number-row {
+  align-items: center;
+  color: var(--muted);
+  display: flex;
+  gap: 6px;
+}
+
 .number-field {
+  flex: 1;
   font-size: 13px;
   font-variant-numeric: tabular-nums;
+  min-width: 0;
 }
 
 .number-status {

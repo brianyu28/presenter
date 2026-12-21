@@ -1,6 +1,6 @@
 /**
- * The relay for live talks, for any platform with WebSockets. It has no Node or browser
- * dependencies, so Cloudflare Workers can use it as it is; `presenter relay` runs it on Node.
+ * The relay for live presentations, for any platform with WebSockets. It has no Node or browser
+ * dependencies. `presenter relay` runs it on Node, and `presenter/relay/cloudflare` on Cloudflare.
  */
 export type {
   BuildPosition,
@@ -14,11 +14,12 @@ export type {
 export { CHANNELS } from "../protocol/channels";
 export type { InputKind, InputSpec } from "../protocol/inputs";
 export { normalizeResponse } from "../protocol/inputs";
-export type { BoardItem, LiveResponse, LogEntry } from "../protocol/log";
+export type { BoardItem, LiveResponse, LogEntry, OwnQuestion } from "../protocol/log";
 export { ResponseLog } from "../protocol/log";
 export type {
   AudienceState,
   ClientMessage,
+  ErrorSubject,
   HelloMessage,
   LiveAudience,
   LiveCredential,
@@ -27,11 +28,13 @@ export type {
   LiveRole,
   Presence,
   ReactionEvent,
+  ReactionTotals,
   RelayLimits,
   ServerMessage,
 } from "../protocol/messages";
 export {
   CLOSE_CODES,
+  isSupportedProtocol,
   isValidRoomName,
   LIVE_PROTOCOL_VERSION,
   RELAY_PATHS,
@@ -54,13 +57,13 @@ export type {
   RoomMeta,
   RoomSummary,
 } from "./LiveRoom";
-export { DEFAULT_ROOM_ENTRIES, LiveRoom } from "./LiveRoom";
+export { DEFAULT_ROOM_ENTRIES, LiveRoom, refuseConnection } from "./LiveRoom";
 export type { RelayPage } from "./pages";
 export { NOT_FOUND_PAGE, relayPage } from "./pages";
 export { parseDuration } from "./parseDuration";
 export type { ConnectionHandlers, RelayOptions } from "./Relay";
 export { DEFAULT_EXPIRE_AFTER, DEFAULT_RELAY_LIMITS, Relay } from "./Relay";
-export type { RelayAuthOptions } from "./RelayAuth";
+export type { RelayAuthOptions, RoomOwner } from "./RelayAuth";
 export { RelayAuth } from "./RelayAuth";
 export type { AdminRoute, RelayRoute } from "./routes";
 export { ADMIN_API_PATH, matchAdminPath, matchRelayPath } from "./routes";

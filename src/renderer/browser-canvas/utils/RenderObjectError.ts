@@ -3,7 +3,7 @@ import { SlideObject } from "../../../types/SlideObject";
 /** An error from an object's renderer, with the object that couldn't be rendered. */
 export class RenderObjectError extends Error {
   constructor(
-    /** The object as defined on the slide, before any animations */
+    /** An object that's on the slide, as defined there, before any animations */
     readonly object: SlideObject,
     override readonly cause: unknown,
   ) {

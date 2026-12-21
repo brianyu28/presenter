@@ -3,7 +3,8 @@ import "./style.css";
 
 import type { AdminInvite, AdminRooms, NewInvite } from "../../relay/admin";
 import type { RoomSummary } from "../../relay/LiveRoom";
-import { h, load, plural, replace, save } from "../shared/dom";
+import { h, load, plural, save } from "../shared/dom";
+import { place, update } from "../shared/update";
 
 /** The relay's base, since the page is served at `<base>/admin`. */
 const base = location.pathname.replace(/\/admin\/?$/, "");
@@ -35,8 +36,19 @@ const EXPIRY_CHOICES: [string, number | null][] = [
   ["Never", null],
 ];
 
-// The invite form's fields are kept between draws, so what's typed survives refreshes
+// Fields that are kept between draws, so that what's typed survives them
+const secretField = h("input", {
+  key: "secret",
+  keep: true,
+  class: "field",
+  type: "password",
+  autocomplete: "current-password",
+  placeholder: "Relay secret",
+  "aria-label": "Relay secret",
+});
 const inviteName = h("input", {
+  key: "name",
+  keep: true,
   class: "field",
   type: "text",
   maxLength: 60,
@@ -44,6 +56,8 @@ const inviteName = h("input", {
   "aria-label": "Who it's for",
 });
 const invitePrefix = h("input", {
+  key: "prefix",
+  keep: true,
   class: "field",
   type: "text",
   maxLength: 63,
@@ -54,10 +68,20 @@ const invitePrefix = h("input", {
 });
 const inviteExpiry = h(
   "select",
-  { class: "field", "aria-label": "Expires after" },
+  { key: "expiry", keep: true, class: "field", "aria-label": "Expires after" },
   EXPIRY_CHOICES.map(([label], index) => h("option", { value: String(index) }, label)),
 );
 inviteExpiry.value = "2";
+
+/** An error answer from the relay. */
+class RequestError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
+    super(message);
+  }
+}
 
 /** Calls the admin API with the secret, signing out if it's refused. */
 async function request(path: string, method: string = "GET", body?: unknown): Promise<unknown> {
@@ -69,10 +93,13 @@ async function request(path: string, method: string = "GET", body?: unknown): Pr
   const answer = (await response.json().catch(() => ({}))) as { error?: string };
   if (response.status === 401 || response.status === 403) {
     signOut(answer.error ?? "That isn't the relay's secret.");
-    throw new Error(answer.error);
+    throw new RequestError("Signed out.", response.status);
   }
   if (!response.ok) {
-    throw new Error(answer.error ?? `The relay answered ${response.status}.`);
+    throw new RequestError(
+      answer.error ?? `The relay answered ${response.status}.`,
+      response.status,
+    );
   }
   return answer;
 }
@@ -84,18 +111,53 @@ function showError(error: unknown): void {
   }
 }
 
-async function refresh(): Promise<void> {
+async function refresh(): Promise<boolean> {
   if (secret === null) {
-    return;
+    return false;
   }
+  let isCurrent = false;
   try {
     const [rooms, list] = await Promise.all([request("/rooms"), request("/invites")]);
     data = rooms as AdminRooms;
     invites = (list as { invites: AdminInvite[] }).invites;
+    isCurrent = true;
   } catch (error) {
     showError(error);
   }
   draw();
+  return isCurrent;
+}
+
+/** Rooms that no presenter has used for the chosen time. */
+function getIdleRooms(): RoomSummary[] {
+  const now = Date.now();
+  return (data?.rooms ?? []).filter(
+    (room) => !room.presence.presenter && now - room.lastPresenter > idleDays * DAY,
+  );
+}
+
+/** Refreshes the list before asking whether to delete a room, to say whether it's live now. */
+async function confirmRoom(name: string): Promise<void> {
+  message = null;
+  if (await refresh()) {
+    setConfirming(data?.rooms.some((room) => room.name === name) ? name : null);
+  }
+}
+
+/** Refreshes the list before asking, so that the count is right. */
+async function confirmIdle(): Promise<void> {
+  message = null;
+  if (await refresh()) {
+    setConfirming(getIdleRooms().length > 0 ? IDLE : null);
+  }
+}
+
+/** Deletes the idle rooms that were confirmed, apart from any that are in use again by now. */
+async function deleteIdleRooms(names: readonly string[]): Promise<void> {
+  if (await refresh()) {
+    const idle = new Set(getIdleRooms().map((room) => room.name));
+    await deleteRooms(names.filter((name) => idle.has(name)));
+  }
 }
 
 /** Saves a room's data as a JSON file. */
@@ -123,8 +185,15 @@ async function deleteRooms(names: readonly string[]): Promise<void> {
   let deleted = 0;
   try {
     for (const name of names) {
-      await request(`/rooms/${encodeURIComponent(name)}`, "DELETE");
-      deleted++;
+      try {
+        await request(`/rooms/${encodeURIComponent(name)}`, "DELETE");
+        deleted++;
+      } catch (error) {
+        // One that's already gone, like by expiring, needn't stop the rest
+        if (!(error instanceof RequestError) || error.status !== 404) {
+          throw error;
+        }
+      }
     }
     message = { text: `Deleted ${plural(deleted, "room", "rooms")}.`, isError: false };
   } catch (error) {
@@ -194,8 +263,12 @@ function signOut(error: string | null = null): void {
 }
 
 function setConfirming(name: string | null): void {
+  const hadFocus = root.contains(document.activeElement);
   confirming = name;
   draw();
+  if (name !== null && hadFocus) {
+    root.querySelector<HTMLElement>(".confirm button")?.focus();
+  }
 }
 
 function button(
@@ -211,28 +284,58 @@ function button(
   );
 }
 
+function signOutButton(): HTMLButtonElement {
+  return button("ghost", "Sign out", () => signOut());
+}
+
+/** Loads the page's data again after failing to. */
+function retry(): void {
+  message = null;
+  draw();
+  void refresh();
+}
+
 function messageLine(): HTMLElement | null {
   return message === null
     ? null
-    : h("p", { class: message.isError ? "admin-message error" : "admin-message" }, message.text);
+    : h(
+        "p",
+        {
+          class: message.isError ? "admin-message error" : "admin-message",
+          key: "message",
+          role: "status",
+        },
+        message.text,
+      );
 }
 
 function draw(): void {
   if (secret === null) {
-    replace(root, signInCard());
+    update(root, signInCard());
     return;
   }
   if (data === null) {
-    replace(root, h("p", { class: "muted" }, "Loading…"));
+    update(
+      root,
+      message === null
+        ? h("p", { class: "muted" }, "Loading…")
+        : [
+            messageLine(),
+            h(
+              "div",
+              { class: "admin-head-actions" },
+              button("secondary", "Try again", retry),
+              signOutButton(),
+            ),
+          ],
+    );
     return;
   }
   const { relay, rooms } = data;
   const now = Date.now();
-  const idle = rooms.filter(
-    (room) => !room.presence.presenter && now - room.lastPresenter > idleDays * DAY,
-  );
+  const idle = getIdleRooms();
 
-  replace(
+  update(
     root,
     h(
       "header",
@@ -253,7 +356,7 @@ function draw(): void {
         "div",
         { class: "admin-head-actions" },
         button("secondary", "Refresh", () => void refresh()),
-        button("ghost", "Sign out", () => signOut()),
+        signOutButton(),
       ),
     ),
     messageLine(),
@@ -282,24 +385,33 @@ function draw(): void {
                 class: "field days",
                 type: "number",
                 min: "0",
+                required: true,
                 value: String(idleDays),
                 "aria-label": "Days",
                 onchange: (event: Event) => {
-                  const value = Number((event.target as HTMLInputElement).value);
-                  idleDays = Number.isFinite(value) && value >= 0 ? value : 30;
+                  const field = event.target as HTMLInputElement;
+                  const { valueAsNumber } = field;
+                  // An empty field isn't 0 days, which would be every room
+                  if (valueAsNumber >= 0) {
+                    idleDays = valueAsNumber;
+                  } else {
+                    field.value = String(idleDays);
+                  }
+                  confirming = null;
                   draw();
                 },
               }),
               "days",
             ),
             confirming === IDLE
-              ? confirmButtons(`Delete ${plural(idle.length, "room", "rooms")}?`, () =>
-                  deleteRooms(idle.map((room) => room.name)),
+              ? confirmButtons(
+                  `Delete ${plural(idle.length, "room", "rooms")}?`,
+                  () => void deleteIdleRooms(idle.map((room) => room.name)),
                 )
               : button(
                   "secondary",
                   idle.length === 0 ? "None to delete" : `Delete ${idle.length}`,
-                  () => setConfirming(IDLE),
+                  () => void confirmIdle(),
                   idle.length === 0 || isBusy,
                 ),
           ),
@@ -355,9 +467,9 @@ function invitesSection(now: number): HTMLElement[] {
           void createInvite();
         },
       },
-      h("label", null, "For", inviteName),
-      h("label", null, "Rooms starting with", invitePrefix),
-      h("label", null, "Expires after", inviteExpiry),
+      h("label", null, "For", place(inviteName)),
+      h("label", null, "Rooms starting with", place(invitePrefix)),
+      h("label", null, "Expires after", place(inviteExpiry)),
       h("button", { class: "button small", type: "submit", disabled: isBusy }, "Make invite"),
     ),
     invites.length === 0
@@ -395,7 +507,7 @@ function inviteRow(invite: AdminInvite, now: number): HTMLElement {
   const isExpired = invite.expires !== null && invite.expires < now;
   return h(
     "tr",
-    null,
+    { key: invite.id },
     h("td", null, invite.name),
     h(
       "td",
@@ -432,7 +544,7 @@ function roomRow(room: RoomSummary, now: number): HTMLElement {
   const { presenter, viewers } = room.presence;
   return h(
     "tr",
-    null,
+    { key: room.name },
     h(
       "td",
       null,
@@ -472,7 +584,7 @@ function roomRow(room: RoomSummary, now: number): HTMLElement {
             "span",
             { class: "row-actions" },
             button("ghost", "Download", () => void download(room.name)),
-            button("ghost danger-text", "Delete", () => setConfirming(room.name), isBusy),
+            button("ghost danger-text", "Delete", () => void confirmRoom(room.name), isBusy),
           ),
     ),
   );
@@ -481,7 +593,7 @@ function roomRow(room: RoomSummary, now: number): HTMLElement {
 function confirmButtons(question: string, onDelete: () => void): HTMLElement {
   return h(
     "span",
-    { class: "confirm" },
+    { class: "confirm", key: "confirm" },
     h("span", null, question),
     button("secondary", "Cancel", () => setConfirming(null)),
     button("danger", "Delete", onDelete),
@@ -489,23 +601,17 @@ function confirmButtons(question: string, onDelete: () => void): HTMLElement {
 }
 
 function signInCard(): HTMLElement {
-  const input = h("input", {
-    class: "field",
-    type: "password",
-    autocomplete: "current-password",
-    placeholder: "Relay secret",
-    "aria-label": "Relay secret",
-  });
   return h(
     "form",
     {
       class: "card sign-in",
       onsubmit: (event: Event) => {
         event.preventDefault();
-        const value = input.value.trim();
+        const value = secretField.value.trim();
         if (value.length === 0) {
           return;
         }
+        secretField.value = "";
         secret = value;
         save(SECRET_KEY, value, true);
         message = null;
@@ -520,7 +626,7 @@ function signInCard(): HTMLElement {
       "Sign in with the relay's secret to manage its rooms and invites.",
     ),
     messageLine(),
-    input,
+    place(secretField),
     h("button", { class: "button wide", type: "submit" }, "Sign in"),
   );
 }

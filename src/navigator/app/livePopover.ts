@@ -1,6 +1,7 @@
 import { drawQRCode } from "../../live/client/liveOverlay";
 import type { LiveSessionStatus } from "../../live/client/LiveSession";
 import { h, plural, replace } from "../../live/pages/shared/dom";
+import { place, update } from "../../live/pages/shared/update";
 import { SessionAction } from "../link";
 import { ControllerState } from "../shared/ControllerState";
 import { confirmClear, copyField, switchButton } from "../shared/widgets";
@@ -19,6 +20,7 @@ const STATUS_TEXT: Record<LiveSessionStatus["status"], string> = {
   connecting: "Connecting to the relay…",
   connected: "Live",
   reconnecting: "Reconnecting…",
+  waiting: "Waiting for the relay…",
   refused: "Not connected",
   closed: "Stopped",
 };
@@ -43,17 +45,26 @@ export function createLivePopover(
     class: "nav-popover",
     role: "dialog",
     "aria-label": "Live talk",
+    tabindex: "-1",
     hidden: true,
   });
   // Kept between draws, so that what's typed in it survives updates
   const credentialField = h("input", {
+    key: "credential",
+    keep: true,
     class: "field",
     type: "password",
     placeholder: "Relay secret or invite",
     autocomplete: "off",
     "aria-label": "Relay secret or invite",
   });
-  const qrCanvas = h("canvas", { class: "qr" });
+  const qrCanvas = h("canvas", {
+    class: "qr",
+    role: "img",
+    "aria-label": "QR code for the remote control",
+    key: "qr",
+    keep: true,
+  });
   let session: LiveSessionStatus | null = null;
   let drawnRemoteUrl: string | null = null;
   let isClearing = false;
@@ -85,12 +96,12 @@ export function createLivePopover(
       { ariaLabel: "Live" },
     );
     if (!current.live) {
-      replace(
+      update(
         element,
         h(
           "div",
-          { class: "popover-head" },
-          h("h2", { class: "popover-title" }, "Not live"),
+          { class: "popover-head", key: "head" },
+          h("div", null, h("h2", { class: "popover-title" }, "Not live")),
           liveSwitch,
         ),
       );
@@ -100,17 +111,17 @@ export function createLivePopover(
       drawnRemoteUrl = current.remoteUrl;
       void drawQRCode(qrCanvas, current.remoteUrl);
     }
-    const isTyping = document.activeElement === credentialField;
     const isTunnelOn = current.tunnelStatus === "on" || current.tunnelStatus === "starting";
     const setClearing = (value: boolean) => {
       isClearing = value;
       draw();
+      element.focus({ preventScroll: true });
     };
-    replace(
+    update(
       element,
       h(
         "div",
-        { class: "popover-head" },
+        { class: "popover-head", key: "head" },
         h(
           "div",
           null,
@@ -127,21 +138,22 @@ export function createLivePopover(
         ),
         liveSwitch,
       ),
-      current.error !== null && !current.needsCredential
-        ? h("p", { class: "popover-error" }, current.error.message)
+      current.error !== null
+        ? h("p", { class: "popover-error", key: "error", role: "status" }, current.error.message)
         : null,
       current.needsCredential
         ? h(
             "form",
             {
               class: "popover-row",
+              key: "credential",
               onsubmit: (event: SubmitEvent) => {
                 event.preventDefault();
                 sessionAction({ type: "credential", text: credentialField.value });
                 credentialField.value = "";
               },
             },
-            credentialField,
+            place(credentialField),
             h("button", { class: "button small", type: "submit" }, "Connect"),
           )
         : null,
@@ -149,7 +161,7 @@ export function createLivePopover(
         ? null
         : h(
             "section",
-            { class: "popover-section" },
+            { class: "popover-section", key: "audience" },
             h("p", { class: "eyebrow" }, "Audience link"),
             copyField(current.audienceUrl, "Audience link"),
           ),
@@ -157,8 +169,8 @@ export function createLivePopover(
         ? null
         : h(
             "section",
-            { class: "popover-section remote-section" },
-            qrCanvas,
+            { class: "popover-section remote-section", key: "remote" },
+            place(qrCanvas),
             h(
               "div",
               { class: "remote-details" },
@@ -168,7 +180,7 @@ export function createLivePopover(
           ),
       h(
         "div",
-        { class: "popover-actions" },
+        { class: "popover-actions", key: "actions" },
         current.canStartTunnel
           ? switchButton(isTunnelOn, () => sessionAction({ type: "tunnel", on: !isTunnelOn }), {
               className: "popover-switch",
@@ -186,11 +198,13 @@ export function createLivePopover(
               "div",
               { class: "popover-row" },
               confirmClear(
+                "Clear every response in this talk?",
                 () => setClearing(false),
                 () => {
                   state.clear(null);
                   setClearing(false);
                 },
+                !state.canModerate,
               ),
             )
           : h(
@@ -198,23 +212,32 @@ export function createLivePopover(
               {
                 class: "action secondary popover-clear",
                 type: "button",
+                disabled: !state.canModerate,
                 onclick: () => setClearing(true),
               },
-              "Clear live responses",
+              "Clear all responses",
             ),
       ),
     );
-    if (isTyping && current.needsCredential) {
-      credentialField.focus();
-    }
   }
 
   function setOpen(isOpen: boolean): void {
+    if (isOpen === !element.hidden) {
+      return;
+    }
+    // Focus goes to the popover rather than something in it, so that keys still move the deck
+    const hadFocus = element.contains(document.activeElement);
     element.hidden = !isOpen;
     chip.setAttribute("aria-expanded", String(isOpen));
     isClearing = false;
     if (isOpen) {
       draw();
+      element.focus({ preventScroll: true });
+    } else if (hadFocus) {
+      chip.focus();
+      if (!chip.matches(":focus-visible")) {
+        chip.blur();
+      }
     }
   }
 

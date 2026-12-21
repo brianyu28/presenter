@@ -17,7 +17,7 @@ import {
   ServerMessage,
 } from "../../live/protocol/messages";
 
-/** Reactions to an input since the controller connected. */
+/** Reactions to an input: how many there have been, and the latest since the controller connected. */
 export interface ReactionRecord {
   readonly totals: Map<string, number>;
   readonly recent: ReactionEvent[];
@@ -49,6 +49,7 @@ export class ControllerState {
   connection: LiveSocketStatus = "connecting";
   refusal: { readonly code: LiveErrorCode; readonly message: string } | null = null;
 
+  private isRelayConnected = true;
   private readonly send: (message: ClientMessage) => boolean;
   private readonly listeners = new Set<(change: ControllerChange) => void>();
 
@@ -81,6 +82,19 @@ export class ControllerState {
     return this.connection === "connected";
   }
 
+  /** Whether responses can be reviewed and cleared, which the relay does. */
+  get canModerate(): boolean {
+    return this.isConnected && this.isRelayConnected;
+  }
+
+  /** Says whether a deck that's connected to this controller is connected to its relay. */
+  setRelayConnected(isConnected: boolean): void {
+    if (this.isRelayConnected !== isConnected) {
+      this.isRelayConnected = isConnected;
+      this.emit("connection");
+    }
+  }
+
   receive(message: ServerMessage): void {
     switch (message.type) {
       case "hello":
@@ -105,6 +119,18 @@ export class ControllerState {
         this.presence = message.presence;
         this.emit("presence");
         return;
+      case "reaction-totals": {
+        const before = new Map(this.reactions);
+        this.reactions.clear();
+        for (const [input, totals] of Object.entries(message.totals)) {
+          this.reactions.set(input, {
+            totals: new Map(Object.entries(totals)),
+            recent: before.get(input)?.recent ?? [],
+          });
+        }
+        this.emit({ input: null });
+        return;
+      }
       case "reaction": {
         const { input } = message.reaction;
         let record = this.reactions.get(input);
@@ -135,13 +161,13 @@ export class ControllerState {
     return this.send({ type: "publish", channel, to: "presenter", data });
   }
 
-  review(entry: number, change: ReviewChange): void {
-    this.send({ type: "review", entry, ...change });
+  review(entry: number, change: ReviewChange): boolean {
+    return this.canModerate && this.send({ type: "review", entry, ...change });
   }
 
   /** Clears an input's responses, or every input's with `null`. */
-  clear(input: string | null): void {
-    this.send({ type: "clear", input });
+  clear(input: string | null): boolean {
+    return this.canModerate && this.send({ type: "clear", input });
   }
 
   private receiveChannel(channel: string, data: unknown): void {

@@ -6,6 +6,7 @@ import { createMemoryStorage, Invite } from "./storage";
 
 const secret = "a-relay-secret-for-tests";
 const { invites } = createMemoryStorage();
+const auth = new RelayAuth({ secret, invites });
 
 async function makeInvite(id: string, prefix: string, expires: number | null = null) {
   const invite: Invite = { id, name: id, prefix, created: Date.now(), expires };
@@ -13,39 +14,33 @@ async function makeInvite(id: string, prefix: string, expires: number | null = n
   return auth.inviteToken(id);
 }
 
-const auth = new RelayAuth({ secret, invites });
-
 describe("RelayAuth", () => {
-  it("lets the secret, a room's key, or a covering invite hold a room", async () => {
-    const key = await auth.roomKey("demo-talk");
-    expect(await auth.claim("demo-talk", { secret })).toEqual({ allowed: true, key });
-    expect(await auth.claim("demo-talk", { key })).toEqual({ allowed: true, key });
-
-    const invite = await makeInvite("alice", "demo-");
-    expect(await auth.claim("demo-talk", { invite })).toEqual({ allowed: true, key });
+  it("knows the secret and invites that cover a room", async () => {
+    expect(await auth.identify("demo", { secret })).toEqual({ type: "secret" });
+    const invite = await makeInvite("alice", "demo");
+    expect(await auth.identify("demo-1", { invite })).toEqual({ type: "invite", id: "alice" });
   });
 
-  it("refuses wrong credentials", async () => {
-    const key = await auth.roomKey("demo-talk");
-    expect(await auth.claim("demo-talk", { secret: "not-the-relay-secret" })).toEqual({
-      allowed: false,
-    });
-    // A key only holds its own room
-    expect(await auth.claim("other-talk", { key })).toEqual({ allowed: false });
-
-    const invite = await makeInvite("carol", "demo-");
-    expect(await auth.claim("other-talk", { invite })).toEqual({ allowed: false });
-
+  it("refuses anything else", async () => {
+    const other = await makeInvite("carol", "other-");
     const expired = await makeInvite("bob", "", Date.now() - 1);
-    expect(await auth.claim("demo-talk", { invite: expired })).toEqual({ allowed: false });
-
-    await makeInvite("eve", "");
-    const forged = await new RelayAuth({ secret: "a-different-secret-123" }).inviteToken("eve");
-    expect(await auth.claim("demo-talk", { invite: forged })).toEqual({ allowed: false });
-
     const deleted = await makeInvite("dave", "");
     await invites.delete("dave");
-    expect(await auth.claim("demo-talk", { invite: deleted })).toEqual({ allowed: false });
+    await makeInvite("eve", "");
+    const forged = await new RelayAuth({ secret: "a-different-secret-123" }).inviteToken("eve");
+    for (const credential of [
+      undefined,
+      "text",
+      {},
+      { secret: "not-the-relay-secret" },
+      { secret: null, invite: "eve" },
+      { invite: other },
+      { invite: expired },
+      { invite: deleted },
+      { invite: forged },
+    ]) {
+      expect(await auth.identify("demo", credential)).toBeNull();
+    }
   });
 
   it("needs a secret unless the relay is open", () => {

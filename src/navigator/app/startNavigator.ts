@@ -8,11 +8,10 @@ import { Presentation } from "../../types/Presentation";
 import { ShortcutState } from "../../types/ShortcutState";
 import { setupKeyEventListeners } from "../../utils/presentation/setupKeyEventListeners";
 import {
-  DeckMessage,
   getDeckUrl,
   getNavigatorChannelName,
+  getOpenerDeckId,
   NAVIGATOR_BOUNDS_KEY,
-  NavigatorMessage,
   SessionAction,
 } from "../link";
 import { createAudiencePanel } from "../shared/audiencePanel";
@@ -21,6 +20,7 @@ import { ControllerState } from "../shared/ControllerState";
 import controlStyles from "../shared/controls.css?inline";
 import { createNotes } from "../shared/notes";
 import { sampleDataBanner } from "../shared/widgets";
+import { DeckLink } from "./DeckLink";
 import { createDivider } from "./divider";
 import { createLivePopover } from "./livePopover";
 import navigatorStyles from "./navigator.css?inline";
@@ -36,13 +36,11 @@ export interface NavigatorHost {
 }
 
 export interface NavigatorView {
-  /** Draws the previews again, like after live values or late images change them. */
+  /** Draws the slides again, like after live values or late images change them. */
   redraw(): void;
   destroy(): void;
 }
 
-/** How long to wait for the deck to answer before saying that it isn't open, in milliseconds. */
-const DECK_TIMEOUT = 1500;
 /** The share of the stage that previews take, between the notes' smallest and largest. */
 const MIN_SPLIT = 0.2;
 const MAX_SPLIT = 0.85;
@@ -73,64 +71,19 @@ export function startNavigator(host: NavigatorHost): NavigatorView {
 
   // Talking to the deck
 
-  const channel =
-    typeof BroadcastChannel === "undefined"
-      ? null
-      : new BroadcastChannel(getNavigatorChannelName(presentation));
-  const post = (message: NavigatorMessage) => channel?.postMessage(message);
-  const sessionAction = (action: SessionAction) => post({ kind: "action", action });
-  const state = new ControllerState((message) => {
-    if (!state.isConnected) {
-      return false;
-    }
-    post({ kind: "client", message });
-    return true;
-  });
+  const state = new ControllerState((message) => link.send({ kind: "client", message }));
+  const sessionAction = (action: SessionAction) => link.send({ kind: "action", action });
   let session: LiveSessionStatus | null = null;
-  let deckTimer: ReturnType<typeof setTimeout> | null = null;
 
-  const join = () => {
-    post({ kind: "join" });
-    if (deckTimer !== null) {
-      clearTimeout(deckTimer);
+  const setSession = (next: LiveSessionStatus | null) => {
+    session = next;
+    if (session !== null) {
+      liveStore.setSampleData(session.sampleData);
+      liveStore.setAudienceUrl(session.audienceUrl);
     }
-    deckTimer = setTimeout(() => {
-      deckTimer = null;
-      if (!state.isConnected) {
-        state.setConnection("closed");
-      }
-    }, DECK_TIMEOUT);
+    state.setRelayConnected(session?.status === "connected");
+    drawSession();
   };
-
-  channel?.addEventListener("message", (event) => {
-    const message = event.data as DeckMessage;
-    switch (message?.kind) {
-      case "ready":
-        join();
-        return;
-      case "welcome":
-        state.setConnection("connected", null);
-        state.reset();
-        return;
-      case "closed":
-        state.setConnection("closed");
-        return;
-      case "server":
-        followLiveData(message.message);
-        state.receive(message.message);
-        return;
-      case "session":
-        session = message.session;
-        if (session !== null) {
-          liveStore.setSampleData(session.sampleData);
-          liveStore.setAudienceUrl(session.audienceUrl);
-        }
-        drawSession();
-        return;
-      default:
-        return;
-    }
-  });
 
   /** Keeps this page's live values in step with the deck's, for the previews. */
   function followLiveData(message: ServerMessage): void {
@@ -138,6 +91,8 @@ export function startNavigator(host: NavigatorHost): NavigatorView {
       liveStore.addEntries(message.entries, message.reset);
     } else if (message.type === "reaction") {
       liveStore.addReaction(message.reaction);
+    } else if (message.type === "reaction-totals") {
+      liveStore.setReactionTotals(message.totals);
     } else if (message.type === "presence") {
       liveStore.setViewers(message.presence.viewers);
     }
@@ -192,7 +147,7 @@ export function startNavigator(host: NavigatorHost): NavigatorView {
   // The stage: previews above notes, with a divider between them. Dragging it to the bottom hides
   // the notes, and dragging it back up shows them again.
 
-  const previews = createPreviews(host, state);
+  const previews = createPreviews(host, state, () => state.command({ action: "next" }));
   cleanups.push(previews.destroy);
   const notes = createNotes();
   const splitKey = settingKey(`split:${deckKey}`);
@@ -354,10 +309,7 @@ export function startNavigator(host: NavigatorHost): NavigatorView {
               {
                 class: "button small secondary",
                 type: "button",
-                onclick: () => {
-                  window.open(getDeckUrl(), "_blank");
-                  join();
-                },
+                onclick: () => window.open(getDeckUrl(), "_blank"),
               },
               icon("open"),
               "Open the presentation",
@@ -470,20 +422,45 @@ export function startNavigator(host: NavigatorHost): NavigatorView {
   if (load(slidesKey) === "open") {
     setStripOpen(true);
   }
-  join();
+
+  const link = new DeckLink(
+    typeof BroadcastChannel === "undefined"
+      ? null
+      : new BroadcastChannel(getNavigatorChannelName(presentation)),
+    getOpenerDeckId(),
+    {
+      onOpen: (isNew) => {
+        if (isNew) {
+          liveStore.addEntries([], true);
+          liveStore.setReactionTotals({});
+        }
+        state.setConnection("connected", null);
+        state.reset();
+      },
+      onClosed: () => state.setConnection("closed"),
+      onMessage: (message) => {
+        if (message.kind === "session") {
+          setSession(message.session);
+        } else {
+          followLiveData(message.message);
+          state.receive(message.message);
+        }
+      },
+    },
+  );
+  cleanups.push(() => link.close());
 
   return {
-    redraw: previews.draw,
+    redraw: () => {
+      previews.draw();
+      strip.redraw();
+    },
     destroy: () => {
       abort.abort();
       cleanups.forEach((cleanup) => cleanup());
-      if (deckTimer !== null) {
-        clearTimeout(deckTimer);
-      }
       if (boundsTimer !== null) {
         clearTimeout(boundsTimer);
       }
-      channel?.close();
       root.remove();
       style.remove();
     },

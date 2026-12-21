@@ -1,3 +1,5 @@
+import { countDecimals } from "../../utils/objects/text/formatNumber";
+
 /**
  * What an open input asks of the audience, as the relay and the audience page see it. Inputs are
  * plain data so that a relay can check answers without knowing anything else about a deck.
@@ -78,11 +80,79 @@ export type InputSpec = InputKindSpec & {
 /** The longest answer a relay accepts, in characters, whatever an input allows. */
 export const MAX_TEXT_LENGTH = 1000;
 
+/** The most that a relay accepts of an input, and how many can be open at once. */
+export const INPUT_LIMITS = {
+  openInputs: 16,
+  /** Options of a choice, or emoji of reactions. */
+  options: 32,
+  optionLength: 200,
+  promptLength: 500,
+} as const;
+
 const INPUT_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}$/;
 
 /** Whether a string can be an input's id. */
 export function isValidInputId(id: unknown): id is string {
   return typeof id === "string" && INPUT_ID_PATTERN.test(id);
+}
+
+/**
+ * Returns what's wrong with an input, like "it has 33 options, and the most is 32", or `null` if a
+ * relay will take it. Decks check inputs as they're created, and relays check them again.
+ */
+export function findInputProblem(input: InputSpec): string | null {
+  if (!isValidInputId(input.id)) {
+    return "its id can have only letters, digits, dashes, dots, colons and underscores, up to 64 characters, and must start with a letter or digit";
+  }
+  if ((input.prompt?.length ?? 0) > INPUT_LIMITS.promptLength) {
+    return `its prompt is longer than ${INPUT_LIMITS.promptLength} characters`;
+  }
+  switch (input.kind) {
+    case "choice":
+      return findOptionsProblem(input.options, "option");
+    case "reactions":
+      return findOptionsProblem(input.emoji, "emoji");
+    case "number": {
+      const { min, max, step } = input;
+      if (![min, max, step].every((value) => value === null || Number.isFinite(value))) {
+        return "its `min`, `max` and `step` must be numbers";
+      }
+      if (min !== null && max !== null && max < min) {
+        return "its `max` is less than its `min`";
+      }
+      return step !== null && step <= 0 ? "its `step` must be more than 0" : null;
+    }
+    case "scale": {
+      const { min, max, step } = input;
+      if (![min, max, step].every(Number.isFinite)) {
+        return "its `min`, `max` and `step` must be numbers";
+      }
+      if (max <= min) {
+        return "its `max` must be more than its `min`";
+      }
+      return step <= 0 ? "its `step` must be more than 0" : null;
+    }
+    case "text":
+    case "questions":
+      return input.maxLength >= 1 ? null : "its `maxLength` must be at least 1";
+  }
+}
+
+function findOptionsProblem(options: readonly string[], name: string): string | null {
+  const { options: most, optionLength } = INPUT_LIMITS;
+  if (options.length === 0) {
+    return `it needs at least one ${name}`;
+  }
+  if (options.length > most) {
+    return `it has ${options.length} ${name === "emoji" ? name : `${name}s`}, and the most is ${most}`;
+  }
+  const repeated = options.find((option, index) => options.indexOf(option) !== index);
+  if (repeated !== undefined) {
+    return `it has the ${name} "${repeated}" more than once`;
+  }
+  return options.some((option) => option.length > optionLength)
+    ? `it has an ${name} longer than ${optionLength} characters`
+    : null;
 }
 
 /**
@@ -113,7 +183,7 @@ export function normalizeResponse(input: InputSpec, value: unknown): unknown {
         return null;
       }
       const rounded =
-        input.step !== null && input.step > 0 ? roundToStep(value, input.step) : value;
+        input.step !== null && input.step > 0 ? roundToStep(value, input.step, 0) : value;
       if (input.min !== null && rounded < input.min) {
         return null;
       }
@@ -126,7 +196,7 @@ export function normalizeResponse(input: InputSpec, value: unknown): unknown {
       if (typeof value !== "number" || !Number.isFinite(value)) {
         return null;
       }
-      const rounded = roundToStep(value - input.min, input.step) + input.min;
+      const rounded = roundToStep(value, input.step, input.min);
       return rounded < input.min || rounded > input.max ? null : rounded;
     }
     case "text":
@@ -144,11 +214,11 @@ export function normalizeResponse(input: InputSpec, value: unknown): unknown {
   }
 }
 
-function roundToStep(value: number, step: number): number {
-  const rounded = Math.round(value / step) * step;
+/** Rounds a number to the nearest whole number of steps from another one. */
+export function roundToStep(value: number, step: number, start: number): number {
+  const rounded = start + Math.round((value - start) / step) * step;
   // Avoid answers like 0.30000000000000004
-  const decimals = Math.max(0, -Math.floor(Math.log10(step)) + 1);
-  return Number(rounded.toFixed(Math.min(decimals, 10)));
+  return Number(rounded.toFixed(Math.max(countDecimals(step), countDecimals(start))));
 }
 
 /** Whether a reaction is one that an input offers. */

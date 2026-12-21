@@ -13,7 +13,7 @@
   padding: 0 6px;
   border-radius: 11px;
   background: var(--danger);
-  color: #fff;
+  color: var(--danger-text);
   font-size: 13px;
   font-weight: 700;
   line-height: 22px;
@@ -70,7 +70,7 @@
 }
 
 .notes-text.none {
-  color: var(--faint);
+  color: var(--muted);
   font-size: 15px;
 }
 
@@ -87,10 +87,6 @@
   flex-direction: column;
   gap: 10px;
   padding: 12px;
-}
-
-.input-card[data-open="false"] .summary {
-  opacity: 0.7;
 }
 
 .input-head {
@@ -126,9 +122,11 @@
   color: var(--muted);
   font-size: 13px;
   font-weight: 600;
+  text-align: left;
 }
 
 .switch-track {
+  flex: none;
   position: relative;
   width: 30px;
   height: 18px;
@@ -170,7 +168,7 @@
 }
 
 .empty {
-  color: var(--faint);
+  color: var(--muted);
   font-size: 14px;
 }
 
@@ -297,8 +295,8 @@
   border-color: var(--accent);
 }
 
-.group[data-group="hidden"] .response {
-  opacity: 0.6;
+.group[data-group="hidden"] .response-text {
+  color: var(--muted);
 }
 
 .responses {
@@ -355,7 +353,7 @@
 }
 
 .response-meta {
-  color: var(--faint);
+  color: var(--muted);
   font-size: 12px;
 }
 
@@ -417,7 +415,7 @@
 .action.danger {
   border-color: transparent;
   background: var(--danger);
-  color: #fff;
+  color: var(--danger-text);
 }
 
 .action:disabled {
@@ -425,7 +423,12 @@
 }
 
 .more {
-  color: var(--faint);
+  align-self: flex-start;
+}
+
+/* Why something can't be done, or that a relay is out of date */
+.panel-note {
+  color: var(--muted);
   font-size: 13px;
 }
 
@@ -450,6 +453,10 @@
   display: flex;
   flex: none;
   gap: 6px;
+}
+
+.switch:disabled {
+  opacity: 0.5;
 }
 
 .reaction-totals {
@@ -503,7 +510,7 @@
 }
 
 .feed-time {
-  color: var(--faint);
+  color: var(--muted);
   font-size: 13px;
 }
 
@@ -512,6 +519,17 @@
   flex-direction: column;
   gap: 6px;
   padding: 12px;
+}
+
+.join-switch {
+  justify-content: space-between;
+  margin: 0;
+  padding: 0;
+  color: var(--text);
+}
+
+.join-switch[aria-checked="true"] {
+  color: var(--text);
 }
 
 .copy-field {

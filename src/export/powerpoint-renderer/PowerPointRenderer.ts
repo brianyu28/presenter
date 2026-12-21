@@ -3,6 +3,7 @@ import path from "path";
 import type pptxgen from "pptxgenjs";
 
 import { COMPUTED_OBJECT_RENDERER, isComputedObject } from "../../computed/defineObject";
+import { resolveLiveProps } from "../../live/values/resolveLiveValues";
 import { UnifiedCanvasContext } from "../../renderer/browser-canvas/types/UnifiedCanvasContext";
 import { createObjectRenderer } from "../../renderer/browser-canvas/utils/createObjectRenderer";
 import { DEFAULT_OBJECT_RENDERERS as DEFAULT_CANVAS_OBJECT_RENDERERS } from "../../renderer/browser-canvas/utils/defaultObjectRenderers";
@@ -201,7 +202,8 @@ export class PowerPointRenderer {
       objectState.get(object) as T | undefined;
 
     function renderObject(object: SlideObject, transform: ObjectTransform, opacity: number) {
-      const currentObject = objectState.get(object) ?? (computedDepth > 0 ? object : undefined);
+      const currentObject =
+        objectState.get(object) ?? (computedDepth > 0 ? resolveLiveProps(object) : undefined);
       if (currentObject === undefined) {
         return;
       }

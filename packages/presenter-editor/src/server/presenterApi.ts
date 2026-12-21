@@ -16,6 +16,8 @@ export const PRESENTER = {
   extendSlide: "extendSlide",
   group: "Group",
   text: "Text",
+  /** Animates a text object, like `Text.retype(title, "Hello")` */
+  retype: "retype",
   color: "Color",
   image: "Image",
   anchor: "Anchor",
@@ -73,12 +75,6 @@ export const PRESENTER_ENTRY_COMPONENTS: Readonly<Record<string, readonly string
 
 /** Properties that components take as their first argument, like the text in `Text("Hello")`. */
 export const CONTENT_KEYS: readonly string[] = ["text", "latex"];
-
-/**
- * The property of text objects that's a number to show instead of their text. It's their first
- * argument when it's a number, like `Text(85)`, which is where `CONTENT_KEYS` are too.
- */
-export const TEXT_VALUE_KEY = "value";
 
 /** Options of components that aren't shown, since they're set in other ways. */
 export const IGNORED_OPTIONS: ReadonlySet<string> = new Set([

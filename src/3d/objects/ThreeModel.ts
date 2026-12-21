@@ -1,3 +1,4 @@
+import { LiveProps } from "../../live/values/LiveValue";
 import { Color } from "../../types/Color";
 import { SlideObject } from "../../types/SlideObject";
 import { rememberModelNodes } from "../utils/modelNodes";
@@ -37,7 +38,7 @@ export interface ThreeModel extends ThreeMesh {
   readonly debugNames: boolean;
 }
 
-export function ThreeModel(props: Partial<ThreeModel> | null = null): ThreeModel {
+export function ThreeModel(props: LiveProps<ThreeModel> | null = null): ThreeModel {
   const model: ThreeModel = SlideObject({
     objectType: ThreeObjectType.MODEL,
     ...THREE_MESH_DEFAULTS,
@@ -50,7 +51,7 @@ export function ThreeModel(props: Partial<ThreeModel> | null = null): ThreeModel
     clipTime: 0,
     clipLoop: false,
     debugNames: false,
-    ...props,
+    ...(props as Partial<ThreeModel> | null),
   });
   rememberModelNodes(model);
   return model;

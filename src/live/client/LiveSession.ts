@@ -1,6 +1,6 @@
 import { DeckHost, getDeckChannel, runDeckCommand } from "../../navigator/NavigatorBridge";
+import { warnOnce } from "../../utils/core/warnOnce";
 import { getSpeakerNotes } from "../../utils/slide/getSpeakerNotes";
-import { LiveInput } from "../inputs/LiveInput";
 import {
   BuildPosition,
   CHANNELS,
@@ -10,6 +10,8 @@ import {
   RemoteChannel,
   RemoteInput,
 } from "../protocol/channels";
+import { INPUT_LIMITS } from "../protocol/inputs";
+import { LogEntry } from "../protocol/log";
 import {
   AudienceState,
   ClientMessage,
@@ -81,7 +83,14 @@ export class LiveSession {
   private error: LiveSocketError | null = null;
   private key: string | null = null;
   private epoch: string | null = null;
+  /** The epoch of the room this is connected to, which may still have to be given its log back. */
+  private relayEpoch: string | null = null;
   private publicUrl: string | null = null;
+  /**
+   * While the relay is being given back what it lost: whether the log it had when this joined is
+   * still to come, or the one with what it was given. The first would replace this copy with nothing.
+   */
+  private restoring: "joining" | "sent" | null = null;
   private presence = NO_PRESENCE;
   private credential: LiveCredential | null;
   private tunnelStatus: LiveSessionStatus["tunnelStatus"] = "off";
@@ -100,6 +109,7 @@ export class LiveSession {
     this.host = host;
     this.config = config;
     this.credential = config.credential ?? loadStoredCredential(config);
+    this.key = readStorage(storageKey(config, "key"));
     liveStore.setSampleData(config.sampleData);
     this.isLive = loadIsLive(config);
 
@@ -110,16 +120,20 @@ export class LiveSession {
         type: "join",
         protocol: LIVE_PROTOCOL_VERSION,
         role: "presenter",
-        credential: this.getCredential(),
+        ...(this.credential === null ? {} : { credential: this.credential }),
+        ...(this.key === null ? {} : { key: this.key }),
         ...(config.maxResponses === null ? {} : { maxEntries: config.maxResponses }),
       }),
       onMessage: (message) => this.handleMessage(message),
       onStatus: (status, error) => {
         this.status = status;
         this.error = error;
-        if (status === "refused" && error?.code === "not-allowed") {
-          // A stored key may be out of date, like after the relay's secret changed
-          writeStorage(storageKey(config, "key"), null);
+        if (status === "refused") {
+          this.handleRefusal(error);
+        }
+        if (status === "refused" || status === "waiting") {
+          this.presence = NO_PRESENCE;
+          liveStore.setViewers(0);
         }
         host.onChange();
       },
@@ -152,7 +166,7 @@ export class LiveSession {
       room: config.room,
       audienceUrl: this.getAudienceUrl(),
       remoteUrl:
-        this.key === null || !this.isLive
+        this.key === null || !this.isLive || this.epoch === null
           ? null
           : `${this.getPageUrl(RELAY_PATHS.remote(config.room))}#key=${encodeURIComponent(this.key)}`,
       presence: this.presence,
@@ -202,8 +216,10 @@ export class LiveSession {
     if (trimmed.length === 0) {
       return;
     }
-    // Invites are two parts with a dot between; anything else is taken as the relay's secret
-    this.credential = /^[\w-]+\.[\w-]+$/.test(trimmed) ? { invite: trimmed } : { secret: trimmed };
+    // Invites are an id and its signature, with a dot between; anything else is the relay's secret
+    this.credential = /^[\w-]+\.[\w-]{22}$/.test(trimmed)
+      ? { invite: trimmed }
+      : { secret: trimmed };
     storeCredential(this.config, this.credential);
     this.socket.retry();
   }
@@ -275,7 +291,7 @@ export class LiveSession {
     const remoteInputs = this.getRemoteInputs(position);
     const audience: AudienceState = {
       ...this.getAudience(),
-      inputs: remoteInputs.filter((input) => input.open).map((input) => input.spec),
+      inputs: getOpenInputs(remoteInputs),
     };
     const audienceText = JSON.stringify(audience);
     if (audienceText !== this.lastAudience) {
@@ -309,6 +325,7 @@ export class LiveSession {
       inputs,
       sampleData: liveStore.isSampleData,
       audienceUrl: this.getAudienceUrl(),
+      joinScreen: this.host.isJoinScreenShown(),
     };
   }
 
@@ -349,26 +366,26 @@ export class LiveSession {
     return input?.overlay ?? false;
   }
 
-  /** Returns the inputs on the current build and for the whole talk, and whether each is open. */
+  /**
+   * Returns the inputs on the current build and for the whole talk, and whether each is open. An
+   * input can be both, and then the slide decides only if it says whether the input is open.
+   */
   private getRemoteInputs(position: BuildPosition): RemoteInput[] {
-    const result: RemoteInput[] = [];
-    const seen = new Set<string>();
-    const add = (input: LiveInput, scope: RemoteInput["scope"]) => {
-      if (seen.has(input.id)) {
-        return;
-      }
-      seen.add(input.id);
-      const isOpen = this.overrides.get(input.id) ?? input.open;
-      result.push({ spec: input.spec, open: isOpen, scope });
-    };
-    for (const input of this.host.inputsAt(position)) {
-      add(input, "slide");
-    }
-    // Inputs for the whole talk are open unless the remote closes them
-    for (const input of this.config.inputs) {
-      add({ ...input, open: true }, "talk");
-    }
-    return result;
+    const talkInputs = new Map(this.config.inputs.map((input) => [input.id, input]));
+    const slideInputs = new Map(this.host.inputsAt(position).map((input) => [input.id, input]));
+    return Array.from(new Map([...slideInputs, ...talkInputs]).keys(), (id) => {
+      const slideInput = slideInputs.get(id);
+      const talkInput = talkInputs.get(id);
+      const isOpen =
+        this.overrides.get(id) ??
+        slideInput?.open ??
+        (talkInput === undefined ? false : (talkInput.open ?? true));
+      return {
+        spec: (slideInput ?? talkInput!).spec,
+        open: isOpen,
+        scope: talkInput === undefined ? "slide" : "talk",
+      };
+    });
   }
 
   private handleMessage(message: ServerMessage): void {
@@ -377,6 +394,13 @@ export class LiveSession {
         this.handleHello(message);
         return;
       case "log":
+        if (this.restoring !== null && message.reset) {
+          this.restoring = this.restoring === "joining" ? "sent" : null;
+          if (this.restoring !== null) {
+            return;
+          }
+          this.epoch = this.relayEpoch;
+        }
         liveStore.addEntries(message.entries, message.reset);
         this.host.onRelayMessage(message);
         return;
@@ -391,12 +415,25 @@ export class LiveSession {
         this.host.onChange();
         return;
       }
+      case "reaction-totals":
+        if (this.restoring === null) {
+          liveStore.setReactionTotals(message.totals);
+          this.host.onRelayMessage(message);
+        }
+        return;
       case "reaction":
         liveStore.addReaction(message.reaction);
         if (this.shouldShowReaction(message.reaction.input)) {
           this.host.showReaction(message.reaction.emoji);
         }
         this.host.onRelayMessage(message);
+        return;
+      case "error":
+        if (message.about?.type === "restore") {
+          this.restoring = null;
+          this.epoch = this.relayEpoch;
+        }
+        console.warn(`Live: ${message.message}`);
         return;
       case "message":
         if (message.channel === CHANNELS.command) {
@@ -410,6 +447,21 @@ export class LiveSession {
     }
   }
 
+  private handleRefusal(error: LiveSocketError | null): void {
+    if (error?.code !== "not-allowed" && error?.code !== "room-deleted") {
+      return;
+    }
+    // The key may be out of date, like after the relay's secret changed
+    this.key = null;
+    writeStorage(storageKey(this.config, "key"), null);
+    if (error.code === "room-deleted") {
+      // Going live again starts over, rather than giving back what was deleted
+      this.epoch = null;
+      liveStore.addEntries([], true);
+      liveStore.setReactionTotals({});
+    }
+  }
+
   private handleHello(hello: HelloMessage): void {
     if (hello.key !== undefined) {
       this.key = hello.key;
@@ -418,10 +470,15 @@ export class LiveSession {
     this.publicUrl = hello.publicUrl;
 
     // The relay lost the room, like after a restart, so give it back the responses so far
-    if (this.epoch !== null && this.epoch !== hello.epoch && liveStore.entries.length > 0) {
-      this.send({ type: "restore", entries: liveStore.entries });
+    this.restoring = null;
+    this.relayEpoch = hello.epoch;
+    if (this.epoch !== null && this.epoch !== hello.epoch) {
+      this.restore(hello.limits.controlMessageBytes);
     }
-    this.epoch = hello.epoch;
+    // If the connection drops partway through, everything is given back again after reconnecting
+    if (this.restoring === null) {
+      this.epoch = hello.epoch;
+    }
 
     liveStore.setAudienceUrl(this.getAudienceUrl());
     this.lastAudience = "";
@@ -429,6 +486,21 @@ export class LiveSession {
     this.publishDeck();
     this.update();
     this.host.onChange();
+  }
+
+  /** Gives the relay the responses and reactions so far, in parts that it accepts. */
+  private restore(maxBytes: number): void {
+    const { entries } = liveStore;
+    const reactions = liveStore.getReactionTotals();
+    if (entries.length === 0 && Object.keys(reactions).length === 0) {
+      return;
+    }
+    this.restoring = "joining";
+    const parts = splitEntries(entries, maxBytes / 2);
+    parts.forEach((part, index) => {
+      const done = index === parts.length - 1;
+      this.send({ type: "restore", entries: part, done, ...(done && { reactions }) });
+    });
   }
 
   private publishDeck(): void {
@@ -464,10 +536,6 @@ export class LiveSession {
     }, delay);
   }
 
-  private getCredential(): LiveCredential {
-    return this.credential ?? { key: readStorage(storageKey(this.config, "key")) ?? "" };
-  }
-
   private getPageUrl(path: string): string {
     return getPageUrl(this.publicUrl ?? this.config.url, path);
   }
@@ -483,6 +551,34 @@ export class LiveSession {
   private send(message: ClientMessage): void {
     this.socket.send(message);
   }
+}
+
+/** Returns the inputs to open on phones, up to as many as a relay takes. */
+function getOpenInputs(inputs: readonly RemoteInput[]): AudienceState["inputs"] {
+  const open = inputs.filter((input) => input.open).map((input) => input.spec);
+  if (open.length > INPUT_LIMITS.openInputs) {
+    warnOnce(
+      `Live: ${open.length} inputs are open at once, and the most is ${INPUT_LIMITS.openInputs}, so the audience doesn't see the rest.`,
+    );
+  }
+  return open.slice(0, INPUT_LIMITS.openInputs);
+}
+
+/** Splits a log into parts of up to about `maxBytes` each, with at least one part. */
+function splitEntries(entries: readonly LogEntry[], maxBytes: number): LogEntry[][] {
+  const encoder = new TextEncoder();
+  const parts: LogEntry[][] = [[]];
+  let bytes = 0;
+  for (const entry of entries) {
+    const entryBytes = encoder.encode(JSON.stringify(entry)).length + 1;
+    if (bytes + entryBytes > maxBytes && bytes > 0) {
+      parts.push([]);
+      bytes = 0;
+    }
+    parts.at(-1)!.push(entry);
+    bytes += entryBytes;
+  }
+  return parts;
 }
 
 function sanitizePointer(data: unknown): PointerChannel {

@@ -1,6 +1,6 @@
 import { createListeners } from "../../utils/core/createListeners";
 import { LiveResponse, LogEntry, ResponseLog } from "../protocol/log";
-import { ReactionEvent } from "../protocol/messages";
+import { ReactionEvent, ReactionTotals } from "../protocol/messages";
 import { LiveData, LiveDataSource } from "./LiveValue";
 
 /** How long reactions count as recent, in milliseconds. */
@@ -113,6 +113,19 @@ export class LiveStore {
     this.totals.set(reaction.input, totals);
     this.changed();
     this.scheduleExpiry();
+  }
+
+  /** How many of each reaction have arrived, by input. */
+  getReactionTotals(): ReactionTotals {
+    return Object.fromEntries(Array.from(this.totals, ([input, counts]) => [input, { ...counts }]));
+  }
+
+  /** Replaces how many of each reaction have arrived with the relay's count. */
+  setReactionTotals(totals: ReactionTotals): void {
+    this.totals = new Map(
+      Object.entries(totals).map(([input, counts]) => [input, { ...counts }] as const),
+    );
+    this.changed();
   }
 
   setAudienceUrl(url: string | null): void {

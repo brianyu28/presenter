@@ -31,6 +31,7 @@ const STATUS_LABELS: Record<LiveSocketStatus, string> = {
   connecting: "Connecting…",
   connected: "Live",
   reconnecting: "Reconnecting…",
+  waiting: "Waiting",
   refused: "Not connected",
   closed: "Not connected",
 };
@@ -58,12 +59,12 @@ export function createStatus(): {
 /** The refusal to show when the relay closes a socket without saying why. */
 export const ENDED = { code: "not-allowed", message: "The relay ended the connection." } as const;
 
-/** A full-page message, like when the relay refuses the socket, with Try again if it can retry. */
+/** A full-page message, like when the relay refuses the socket, with a button if it can retry. */
 export function notice(
   mark: keyof typeof ICONS,
   heading: string,
   text: string,
-  retry: (() => void) | null,
+  button: { readonly label: string; readonly onclick: () => void } | null,
 ): HTMLElement {
   return h(
     "div",
@@ -71,17 +72,7 @@ export function notice(
     h("div", { class: "notice-mark" }, icon(mark)),
     h("h2", null, heading),
     h("p", null, text),
-    retry ? h("button", { class: "button", type: "button", onclick: retry }, "Try again") : null,
+    button &&
+      h("button", { class: "button", type: "button", onclick: button.onclick }, button.label),
   );
-}
-
-/** Makes a random id for a viewer, 22 base64url characters long. */
-export function randomId(): string {
-  const bytes = new Uint8Array(16);
-  crypto.getRandomValues(bytes);
-  let binary = "";
-  for (const byte of bytes) {
-    binary += String.fromCharCode(byte);
-  }
-  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }

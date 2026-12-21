@@ -64,9 +64,16 @@ export interface Project {
   readonly packages: string[];
 }
 
-/** Returns what kind of value an option has, which says how it can be edited. */
-export function getOptionType(ts: TypeScript, project: Project, type: ts.Type): OptionType {
+/**
+ * Returns what kind of value an option has, which says how it can be edited. An option that could
+ * also be a live value, from the audience, is edited as the kind of value that it otherwise is.
+ */
+export function getOptionType(ts: TypeScript, project: Project, fullType: ts.Type): OptionType {
   const { checker, constants } = project;
+  const types = (fullType.isUnion() ? fullType.types : [fullType]).filter(
+    ({ symbol }) => symbol?.name !== "LiveValue",
+  );
+  const [type = fullType] = types.length === 1 ? types : [];
   const { BooleanLike, NumberLike, StringLike } = ts.TypeFlags;
   if (checker.isArrayType(type)) {
     const item = getListItemType(
@@ -76,8 +83,7 @@ export function getOptionType(ts: TypeScript, project: Project, type: ts.Type): 
     );
     return item === null ? { kind: "other" } : { kind: "list", item };
   }
-  const types = type.isUnion() ? type.types : [type];
-  if (type.aliasSymbol?.name === "TextContent" || isTextOrNumber(ts, checker, types)) {
+  if (type.aliasSymbol?.name === "TextContent" || isTextContent(ts, checker, types)) {
     return { kind: "text" };
   }
   if (types.every(({ flags }) => flags & BooleanLike)) {
@@ -146,11 +152,11 @@ function getListItemType(
 }
 
 /**
- * Whether a type is text or a number, like the first argument of `Text`, which is
- * `TextContent | number`. TypeScript flattens that union, losing the name `TextContent`, so text is
+ * Whether a type is text, or could be a number instead, like the first argument of `Text`.
+ * TypeScript flattens unions like `TextContent | number`, losing the name `TextContent`, so text is
  * recognized as a string along with lists of paragraphs.
  */
-function isTextOrNumber(ts: TypeScript, checker: ts.TypeChecker, types: ts.Type[]): boolean {
+function isTextContent(ts: TypeScript, checker: ts.TypeChecker, types: ts.Type[]): boolean {
   const { NumberLike, StringLike } = ts.TypeFlags;
   const others = types.filter(({ flags }) => !(flags & NumberLike));
   const lists = others.filter((type) => checker.isArrayType(type));
@@ -160,7 +166,6 @@ function isTextOrNumber(ts: TypeScript, checker: ts.TypeChecker, types: ts.Type[
     return items.some((member) => member.getProperty("units") !== undefined);
   };
   return (
-    others.length < types.length &&
     others.some(({ flags }) => flags & StringLike) &&
     lists.length > 0 &&
     lists.every(isParagraphList) &&

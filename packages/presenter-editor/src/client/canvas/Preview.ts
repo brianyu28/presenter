@@ -29,7 +29,10 @@ export class Preview {
     this.changes = entries.flatMap(({ object, values }) =>
       Object.entries(values).map(([key, value]) => {
         const { currentValue, holder, isNew } = this.editor.source.getTarget(object, key);
-        return { key, props: holder.props, value, initialValue: currentValue, isNew };
+        const { props } = holder;
+        // An animation that gives a text object text replaces its number without setting it
+        const isAdded = isNew || !(key in props);
+        return { key, props, value, initialValue: currentValue, isNew: isAdded };
       }),
     );
     this.apply();

@@ -1,4 +1,4 @@
-import type { SlideObject } from "presenter";
+import type { NumberFormat, SlideObject, TextContent } from "presenter";
 
 import { planParagraphBuilds } from "../animation/paragraphBuilds";
 import { FRAME_TOLERANCE, getBuildStart } from "../animation/video";
@@ -8,12 +8,13 @@ import { getMovement } from "../canvas/handles";
 import type { Bounds, Point } from "../canvas/hitTesting";
 import type { Editor } from "../editor";
 import { createElement } from "../interface/dom";
-import { getHolder, getObjectAtPath } from "../session/objects";
+import { getAnimations, getHeldValue, getHolder, getObjectAtPath } from "../session/objects";
 import type { Session } from "../session/PresentationFrame";
 import type { SelectedObject } from "../session/Selection";
-import { getShownText, getTextValue } from "../text/numberText";
-import { areEqual } from "../values";
+import { getTextValue, isPercentFormat, simplifyFormat } from "../text/numberText";
+import { areEqual, shiftDecimal, simplifyNumber } from "../values";
 import {
+  CALCULATED_SETTINGS,
   DRAG_SETTINGS,
   EditSettings,
   getPropertySource,
@@ -22,8 +23,15 @@ import {
   PlannedEdit,
   PropertySource,
   Target,
-  withRemovals,
 } from "./planEdit";
+import {
+  getContentTargets,
+  getFormatTargets,
+  getUnusedFormatTargets,
+  isPlainNumber,
+  TEXT_KEYS,
+  TextHolder,
+} from "./textTargets";
 import { getValueCode } from "./valueCode";
 
 /** New values for an object's properties, by their names. */
@@ -55,32 +63,91 @@ export class PropertyEdits {
   /**
    * Changes the number that the selected text shows. Text that doesn't show one yet becomes a
    * number, like `Text(85)`, and clearing the number turns it back into text that says what the
-   * number did.
+   * number did, in whatever gives it the number, like an animation.
    */
   changeTextValue(value: number | null): void {
-    const { messages, selection, source } = this.editor;
+    const { selection, source } = this.editor;
     const object = selection.main?.object;
     if (object === undefined) {
       return;
     }
     const state = source.getEditedState(object);
-    if (value !== null || getTextValue(state) === null) {
+    if (value !== null) {
       this.change({ value });
+    } else if (getTextValue(state) !== null) {
+      this.change({ text: source.getShownContent(state), value: null });
+    }
+  }
+
+  /**
+   * Changes how the selected text writes its number. A number like 85 is meant as 85% when its
+   * format becomes a percentage, which is 0.85 in the code, so it's divided by 100 in the same edit.
+   */
+  changeTextFormat(format: NumberFormat | null): void {
+    const { edits, messages, selection, source } = this.editor;
+    const object = selection.main?.object;
+    if (object === undefined) {
       return;
     }
-    const { holder, isNew } = source.getTarget(object, "value");
-    if (holder.isAnimation || isNew) {
-      messages.showNote("Turn this back into text in its start state, rather than in a build.");
-      void this.editor.propertiesPanel.update();
-      return;
+    void edits.run(
+      async () => {
+        await source.loadSources([object]);
+        const state = source.getEditedState(object);
+        const value = getTextValue(state);
+        const isPercent = isPercentFormat(format) && !isPercentFormat(state["format"]);
+        const scaled = isPercent ? this.getScaledHolders(object) : [];
+        const isScaled = value !== null && scaled !== null && scaled.length > 0;
+        const didChange = await this.changeSelected(
+          [{ format, ...(isScaled && { value: shiftDecimal(value, -2) }) }],
+          INPUT_SETTINGS,
+        );
+        if (didChange && scaled === null) {
+          messages.showNote(
+            "This number couldn’t be divided by 100 here. As a percentage, 1 is 100%.",
+          );
+        }
+      },
+      { key: "change format" },
+    );
+  }
+
+  /**
+   * Returns what gives a text object the numbers that become 100 times as large when its format
+   * becomes a percentage, if they need to be divided to make up for it. There aren't any if they
+   * could be fractions already, since none is more than 1. Returns null if they need to be divided
+   * but some of them can't be, like ones that come from other code.
+   */
+  private getScaledHolders(object: SlideObject): TextHolder[] | null {
+    const { slide, source } = this.editor;
+    const context = source.getTextContext();
+    const { holder } = source.getFormatHolder(object);
+    const animations = getAnimations(slide!, object);
+    // The format stays the same until an animation changes it
+    const later = holder.isAnimation
+      ? animations.slice(animations.findIndex((animation) => animation === holder.source) + 1)
+      : animations;
+    const end = later.findIndex(({ props }) => "format" in props);
+    const holders = [
+      holder,
+      ...(end === -1 ? later : later.slice(0, end)).map((animation) => ({
+        source: animation,
+        props: animation.props as Record<string, unknown>,
+        isAnimation: true,
+      })),
+    ]
+      .filter(({ props }) => getTextValue(props) !== null)
+      .map((other) => source.getTextHolder(other));
+    const current = getTextValue(source.getEditedState(object));
+    // An animation that only sets a format is for a number from before it, in another format
+    const isEarlier = holder.isAnimation && getTextValue(holder.props) === null;
+    const numbers = holders.map((other) => getTextValue(other.holder.props)!);
+    if (
+      [...numbers, ...(isEarlier ? [current ?? 0] : [])].every((number) => Math.abs(number) <= 1)
+    ) {
+      return [];
     }
-    // The text's first argument gives its number or its text, so changing it to text is enough
-    const isContent = source.isValueContent(object);
-    this.change({
-      text: getShownText(state),
-      ...(!isContent && { value: null }),
-      ...(state["format"] != null && { format: null }),
-    });
+    const canScale = !isEarlier && holders.every((other) => isPlainNumber(context, other));
+    return canScale ? holders : null;
   }
 
   align(edge: Edge): Promise<void> {
@@ -93,14 +160,17 @@ export class PropertyEdits {
 
   // Actions for the edit queue
 
-  /** Changes each selected object, starting with the main one, as a single edit. */
-  async changeSelected(values: PropertyValues[], settings: EditSettings): Promise<void> {
+  /**
+   * Changes each selected object, starting with the main one, as a single edit. Returns whether
+   * they were changed.
+   */
+  async changeSelected(values: PropertyValues[], settings: EditSettings): Promise<boolean> {
     const changes = this.editor.selection
       .getAll()
       .map((selected, index) => ({ selected, values: values[index] ?? {} }))
       .filter((change) => Object.keys(change.values).length > 0);
     if (changes.length === 0 || this.editor.agents.isLocked()) {
-      return;
+      return false;
     }
     const { propertiesPanel, preview, source } = this.editor;
     // Shows the change right away, since working out how to make it takes a moment
@@ -119,6 +189,7 @@ export class PropertyEdits {
         void propertiesPanel.update();
       }
     }
+    return didChange;
   }
 
   /** Changes only what's selected, as part of the last edit, if that's possible. */
@@ -157,7 +228,7 @@ export class PropertyEdits {
         source.isEditingSharedCode,
       ),
     }));
-    const plan = planEdit(session!.runtime, targets, INPUT_SETTINGS);
+    const plan = planEdit(session!.runtime, targets, CALCULATED_SETTINGS);
     return [plan?.edit, plan?.alternative].find((option) => option?.subject === "") ?? null;
   }
 
@@ -213,7 +284,7 @@ export class PropertyEdits {
       isCorrect: this.createCheck([{ selected, edit: plan.edit }], this.getCheckedBuild()),
     });
     if (didSucceed) {
-      this.describeEdit(change, plan, users, settings.isMovement === true, canAnimate);
+      this.describeEdit(change, plan, users, settings, canAnimate);
     }
     return didSucceed;
   }
@@ -342,34 +413,88 @@ export class PropertyEdits {
     const { preview, session, source } = this.editor;
     const { object } = selected;
     // Code needs to be compared with the values that it gives
-    const targets = preview.withoutPreview(() =>
-      Object.entries(values).map(([key, value]): Target => ({
-        key,
-        value,
-        currentValue: source.getTarget(object, key).currentValue,
-        source: source.getSource(object, key),
-      })),
-    );
+    const isText = object.objectType === "Text";
+    const targets = preview.withoutPreview(() => [
+      ...(isText ? this.getTextTargets(object, values) : []),
+      ...Object.entries(values)
+        .filter(([key]) => !isText || !TEXT_KEYS.has(key))
+        .map(([key, value]): Target => ({
+          key,
+          value,
+          currentValue: source.getTarget(object, key).currentValue,
+          source: source.getSource(object, key),
+        })),
+    ]);
     const plan = planEdit(session!.runtime, targets, settings);
-    if (plan === null || object.objectType !== "Text") {
+    if (plan === null || !isText) {
       return { targets, plan };
     }
+    // What a text object shows is planned by where it is in the code, but checked by its properties
+    const textValues = Object.entries(values).filter(([key]) => TEXT_KEYS.has(key));
+    const withTextValues = (edit: PlannedEdit): PlannedEdit => ({
+      ...edit,
+      expected: {
+        ...Object.fromEntries(Object.entries(edit.expected).filter(([key]) => key in values)),
+        ...Object.fromEntries(textValues),
+      },
+    });
     return {
       targets,
       plan: {
-        edit: withRemovals(plan.edit, targets),
-        alternative: plan.alternative && withRemovals(plan.alternative, targets),
+        edit: withTextValues(plan.edit),
+        alternative: plan.alternative && withTextValues(plan.alternative),
       },
     };
   }
 
-  /** Returns what checks that edits gave objects the values that they were meant to have. */
-  /** The build that an edit's values are checked at, which is the start if that's what changed. */
+  /** Returns what to change for what a text object shows, and how it writes its number. */
+  private getTextTargets(object: SlideObject, values: PropertyValues): Target[] {
+    const { source } = this.editor;
+    const context = source.getTextContext();
+    const targets: Target[] = [];
+    const { format, text, value } = values;
+    const isNumber = typeof value === "number";
+    if (isNumber || text !== undefined) {
+      const holder = source.getContentHolder(object, isNumber);
+      const wasNumber = getTextValue(holder.holder.props) !== null;
+      const content = getContentTargets(context, holder, isNumber ? value : (text as TextContent));
+      targets.push(...content);
+      const isNumberLater = getAnimations(this.editor.slide!, object).some(
+        (animation) =>
+          animation !== holder.holder.source &&
+          getTextValue(animation.props as Record<string, unknown>) !== null,
+      );
+      if (!isNumber && wasNumber && !holder.holder.isAnimation && !isNumberLater) {
+        const formatHolder = source.getFormatHolder(object);
+        targets.push(...getUnusedFormatTargets(context, formatHolder, content[0]!.source));
+      }
+    }
+    if (format !== undefined) {
+      const formatHolder = source.getFormatHolder(object);
+      targets.push(...getFormatTargets(context, formatHolder, format as NumberFormat | null));
+      if (isNumber) {
+        // The format was given along with a number to divide it for a percentage, like any others
+        const { holder } = source.getContentHolder(object, true);
+        const others = (this.getScaledHolders(object) ?? []).filter(
+          (other) => other.holder.source !== holder.source,
+        );
+        targets.push(
+          ...others.flatMap((other) =>
+            getContentTargets(context, other, shiftDecimal(getTextValue(other.holder.props)!, -2)),
+          ),
+        );
+      }
+    }
+    return targets;
+  }
+
+  /** Returns the build that an edit's values are checked at, which is the start if that's what changed. */
   private getCheckedBuild(): number {
     const { build, position } = this.editor;
     return build.isChangingStart ? 0 : position.buildIndex;
   }
 
+  /** Returns what checks that edits gave objects the values that they were meant to have. */
   private createCheck(
     planned: { selected: SelectedObject; edit: PlannedEdit }[],
     buildIndex = 0,
@@ -382,10 +507,11 @@ export class PropertyEdits {
           slide !== undefined &&
           object !== null &&
           Object.entries(edit.expected).every(([key, value]) =>
-            areEqual(
-              getHolder(slide, buildIndex, object, key).props[key],
+            isExpected(
+              key,
+              getHeldValue(getHolder(slide, buildIndex, object, key), key),
               value,
-              EXPECTED_TOLERANCE,
+              object.objectType,
             ),
           )
         );
@@ -399,7 +525,7 @@ export class PropertyEdits {
     { selected, values }: ObjectChange,
     { alternative, edit }: Plan,
     users: string[],
-    isMovement: boolean,
+    { isExact = false, isMovement = false, tolerance }: EditSettings,
     canAnimate: boolean,
   ): void {
     const { animations, messages, position } = this.editor;
@@ -413,11 +539,20 @@ export class PropertyEdits {
       return;
     }
     const scope = canAnimate ? "this from the start of the slide" : "only this object";
+    // Values are as round in an animation as they were in the edit
+    const animatedValues = Object.fromEntries(
+      Object.entries(values).map(([key, value]) => [
+        key,
+        typeof value === "number" && !isExact
+          ? simplifyNumber(value, Math.min(tolerance, 0.5))
+          : value,
+      ]),
+    );
     messages.showNote(
       sentences.join(" ") || `${verb} ${scope}.`,
       alternative !== null && this.createAlternativeButton(selected, alternative),
       canAnimate &&
-        createElement("button", { onclick: () => void animations.animateInstead(values) }, [
+        createElement("button", { onclick: () => void animations.animateInstead(animatedValues) }, [
           `Animate in build ${position.buildIndex} instead`,
         ]),
     );
@@ -489,4 +624,16 @@ function getUsageText(users: string[]): string {
   return users.length === 0
     ? ""
     : `, which ${users.length === 1 ? "1 presentation uses" : `${users.length} presentations use`}`;
+}
+
+/** Whether a property has the value that it was meant to have after an edit. */
+function isExpected(key: string, actual: unknown, expected: unknown, objectType: string): boolean {
+  if (objectType === "Text" && key === "format") {
+    // Options that are left out are the same as ones that are written with their defaults
+    return areEqual(simplifyFormat(actual), simplifyFormat(expected));
+  }
+  const isNumber = objectType === "Text" && key === "value" && typeof expected === "number";
+  // The number that a text shows is never rounded to be simpler
+  const tolerance = isNumber ? 1e-9 * Math.max(1, Math.abs(expected)) : EXPECTED_TOLERANCE;
+  return areEqual(actual, expected, tolerance);
 }

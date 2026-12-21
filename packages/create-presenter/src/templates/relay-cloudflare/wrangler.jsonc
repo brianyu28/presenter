@@ -14,8 +14,8 @@
   // "routes": [{ "pattern": "live.example.com", "custom_domain": true }],
   "vars": {
     // "true" lets anyone open rooms, without the relay's secret or an invite
-    "RELAY_OPEN": "false",
+    "PRESENTER_RELAY_OPEN": "false",
     // How long rooms are kept after their presenter last left, like "30d", or "never"
-    "EXPIRE_AFTER": "30d",
+    "PRESENTER_RELAY_EXPIRE_AFTER": "30d",
   },
 }

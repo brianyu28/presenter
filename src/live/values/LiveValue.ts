@@ -36,7 +36,7 @@ export interface LiveDataSource {
 export interface LiveData {
   /** Whether this is sample data, rather than real responses. */
   readonly isSample: boolean;
-  /** When this data changed, in milliseconds since the page loaded, for values that decay. */
+  /** When this data changed, in milliseconds since 1970, for values that decay. */
   readonly time: number;
   /** Returns an input's responses, oldest first. */
   responses(source: LiveDataSource): readonly LiveResponse[];
@@ -55,12 +55,23 @@ export const liveValueRegistry = ((globalThis as Record<symbol, unknown>)[
   Symbol.for("presenter.liveValueRegistry")
 ] ??= { exists: false }) as { exists: boolean };
 
-/** Makes a live value from a function that reads it. */
+/**
+ * Makes a live value from a function that reads it. The function runs once each time the data
+ * changes, so what it returns should depend only on the data.
+ */
 export function LiveValue<T>(read: (data: LiveData) => T): LiveValue<T> {
   liveValueRegistry.exists = true;
+  // Slides are drawn many times between changes to the data, so each value is computed once for all
+  let last: { readonly data: LiveData; readonly value: T } | null = null;
+  const readOnce = (data: LiveData): T => {
+    if (last?.data !== data) {
+      last = { data, value: read(data) };
+    }
+    return last.value;
+  };
   return {
-    [LIVE_VALUE]: read,
-    map: (transform) => LiveValue((data) => transform(read(data))),
+    [LIVE_VALUE]: readOnce,
+    map: (transform) => LiveValue((data) => transform(readOnce(data))),
   };
 }
 

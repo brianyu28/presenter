@@ -1,6 +1,6 @@
 import type { TextContent, TextParagraph, TextUnit } from "presenter";
 
-import type { Expression } from "../../shared/protocol";
+import { Expression, TEXT_CONTENT } from "../../shared/protocol";
 import { isPlainFormat } from "../text/numberText";
 import { areEqual, ENUMS, getHexString, isColor } from "../values";
 
@@ -41,7 +41,7 @@ export function getValueCode(key: string, value: unknown): ValueCode | null {
     }
     return Number.isFinite(value) ? { text: String(value), imports: [] } : null;
   }
-  if (key === "text" && Array.isArray(value)) {
+  if ((key === "text" || key === TEXT_CONTENT) && Array.isArray(value)) {
     return getTextCode(value as Exclude<TextContent, string>, null);
   }
   if (key === "latex" && typeof value === "string") {

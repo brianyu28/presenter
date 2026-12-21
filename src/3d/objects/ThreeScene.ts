@@ -1,3 +1,4 @@
+import { LiveProps } from "../../live/values/LiveValue";
 import { Anchor, DEFAULT_ANCHOR } from "../../types/Anchor";
 import { Color } from "../../types/Color";
 import { SlideObject } from "../../types/SlideObject";
@@ -67,7 +68,7 @@ export interface ThreeScene extends SlideObject {
   readonly renderer: ThreeSceneRenderer;
 }
 
-export type ThreeSceneProps = Partial<Omit<ThreeScene, "objectType" | "meshes" | "renderer">>;
+export type ThreeSceneProps = LiveProps<Omit<ThreeScene, "objectType" | "meshes" | "renderer">>;
 
 export function ThreeScene(meshes: ThreeMesh[], props: ThreeSceneProps | null = null): ThreeScene {
   return SlideObject({
@@ -108,6 +109,6 @@ export function ThreeScene(meshes: ThreeMesh[], props: ThreeSceneProps | null = 
     toneMapping: ThreeToneMapping.NONE,
     exposure: 1,
     renderer: THREE_SCENE_RENDERER,
-    ...props,
+    ...(props as Partial<ThreeScene> | null),
   });
 }

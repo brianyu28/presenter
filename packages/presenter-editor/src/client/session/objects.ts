@@ -1,7 +1,5 @@
 import type { Presentation, Slide, SlideObject } from "presenter";
 
-import { getShownText } from "../text/numberText";
-
 /** The type of animation that only waits, so doesn't have an object. */
 type Animation = Exclude<Slide["animations"][number], unknown[]>;
 export type ObjectAnimation = Extract<Animation, { object: SlideObject }>;
@@ -102,28 +100,49 @@ export function findAncestry(siblings: SlideObject[], object: SlideObject): Slid
   return null;
 }
 
-/** Returns what gives an object's property its value, after a number of a slide's builds. */
+/** Returns the animations of an object, in the order that they happen. */
+export function getAnimations(slide: Slide, object: SlideObject): ObjectAnimation[] {
+  return slide.animations
+    .flat()
+    .filter(
+      (animation): animation is ObjectAnimation =>
+        "object" in animation && animation.object === object,
+    );
+}
+
+/**
+ * Returns what gives an object's property its value, after a number of a slide's builds. Text that
+ * an animation gives an object replaces its number, so that's what gives its `value` then.
+ */
 export function getHolder(
   slide: Slide,
   buildIndex: number,
   object: SlideObject,
   key: string,
 ): Holder {
+  const isTextValue = key === "value" && object.objectType === "Text";
   const animation = slide.animations
     .slice(0, buildIndex)
     .flat()
     .findLast(
       (candidate): candidate is ObjectAnimation =>
-        "object" in candidate && candidate.object === object && key in candidate.props,
+        "object" in candidate &&
+        candidate.object === object &&
+        (key in candidate.props || (isTextValue && "text" in candidate.props)),
     );
   return animation === undefined
     ? { source: object, props: object as unknown as Record<string, unknown>, isAnimation: false }
     : { source: animation, props: animation.props, isAnimation: true };
 }
 
-/** Returns a name for an object, including what it says if it's text. */
-export function getLabel(object: SlideObject, name: string = object.objectType): string {
-  const text = getFirstText(getShownText(object as unknown as Record<string, unknown>))?.trim();
+/** Returns the value that something gives a property, which is null for a number that it replaces. */
+export function getHeldValue({ props }: Holder, key: string): unknown {
+  return key === "value" && !(key in props) && "text" in props ? null : props[key];
+}
+
+/** Returns a name for an object, including what it says if there's any text in it. */
+export function getLabel(name: string, content: unknown): string {
+  const text = getFirstText(content)?.trim();
   if (!text) {
     return name;
   }

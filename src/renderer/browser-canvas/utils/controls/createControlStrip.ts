@@ -121,6 +121,12 @@ const STYLES = `
 .presenter-controls [hidden] {
   display: none;
 }
+@media (pointer: coarse) {
+  .presenter-controls button {
+    width: 44px;
+    height: 44px;
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   .presenter-controls {
     transition: none;
@@ -221,6 +227,7 @@ export function createControlStrip(container: HTMLElement, actions: Actions): Co
     scheduleHide();
   });
   element.addEventListener("focusin", show);
+  element.addEventListener("focusout", scheduleHide);
 
   return {
     update(state) {

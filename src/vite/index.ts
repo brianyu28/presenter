@@ -2,7 +2,7 @@ import { randomBytes } from "crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "fs";
 import { IncomingMessage, ServerResponse } from "http";
 import { join, resolve } from "path";
-import type { Plugin, ResolvedConfig } from "vite";
+import { loadEnv, Plugin, ResolvedConfig } from "vite";
 
 import {
   INJECTED_LIVE_CONFIG_KEY,
@@ -15,7 +15,7 @@ import { LiveCredential } from "../live/protocol/messages";
 import { parseDuration } from "../live/relay/parseDuration";
 
 export interface PresenterPluginOptions {
-  /** Where live talks connect while developing, for decks that set `live` on their renderer. */
+  /** Where live presentations connect while developing, for decks that set `live` on their renderer. */
   readonly live?: PresenterLiveOptions;
 }
 
@@ -33,8 +33,8 @@ export interface PresenterLiveOptions {
    */
   readonly tunnel?: boolean;
   /**
-   * How long the relay on this computer keeps a talk's responses after its presenter last left,
-   * like `"30d"` or `"12h"`, or `"never"`. Defaults to `"30d"`.
+   * How long the relay on this computer keeps responses after the presenter last left, like `"30d"`
+   * or `"12h"`, or `"never"`. Defaults to `"30d"`.
    */
   readonly expireAfter?: string;
 }
@@ -46,8 +46,9 @@ const API_PATH = "/__presenter/live";
 const DATA_DIRECTORY = ".presenter";
 
 /**
- * Presenter.js's Vite plugin. It runs a relay on this computer for live talks while developing, but
- * only once a deck with `live` set asks for one, so decks that aren't live start nothing.
+ * Presenter.js's Vite plugin. While developing, it runs a relay on this computer for live
+ * presentations, but only once a deck with `live` set asks for one, so decks that aren't live start
+ * nothing.
  */
 export function presenter(options: PresenterPluginOptions = {}): Plugin {
   const liveOptions = options.live ?? {};
@@ -72,7 +73,7 @@ export function presenter(options: PresenterPluginOptions = {}): Plugin {
         dataDirectory: join(getDataDirectory(root), "live"),
         expireAfter: parseDuration(liveOptions.expireAfter ?? "30d"),
       });
-      log(`relay at ${colorUrl(started.publicUrl ?? `http://localhost:${started.port}`)}`);
+      log(`relay at ${colorUrl(started.networkUrl ?? `http://localhost:${started.port}`)}`);
       if (liveOptions.tunnel ?? isTrue(env.PRESENTER_TUNNEL)) {
         openTunnel().catch((error: unknown) =>
           log(`couldn't start a tunnel: ${String(error)}`, true),
@@ -140,7 +141,7 @@ export function presenter(options: PresenterPluginOptions = {}): Plugin {
 
     configResolved(resolvedConfig) {
       config = resolvedConfig;
-      env = loadPresenterEnv(resolvedConfig.envDir || resolvedConfig.root, resolvedConfig.mode);
+      env = loadEnv(resolvedConfig.mode, resolvedConfig.envDir, "PRESENTER_");
     },
 
     configureServer(server) {
@@ -150,12 +151,12 @@ export function presenter(options: PresenterPluginOptions = {}): Plugin {
       });
 
       server.middlewares.use(API_PATH, (request, response, next) => {
-        if (!isFromThisComputer(request)) {
-          sendJson(response, 403, { error: "Only this computer can use this." });
+        if (!isFromThisComputer(request) || !isFromThisSite(request)) {
+          sendJson(response, 403, { error: "Only a presentation on this computer can use this." });
           return;
         }
         if (isLiveOff()) {
-          sendJson(response, 404, { error: "Live talks are off here." });
+          sendJson(response, 404, { error: "Live presentations are off here." });
           return;
         }
         const url = new URL(request.url ?? "/", "http://localhost");
@@ -241,7 +242,7 @@ function getDataDirectory(root: string): string {
   const directory = resolve(root, DATA_DIRECTORY);
   if (!existsSync(directory)) {
     mkdirSync(directory, { recursive: true });
-    writeFileSync(join(directory, ".gitignore"), "# Live talk data and secrets\n*\n");
+    writeFileSync(join(directory, ".gitignore"), "# Data and secrets of live presentations\n*\n");
   }
   return directory;
 }
@@ -262,31 +263,6 @@ function getLocalRelaySecret(root: string): string {
   return secret;
 }
 
-/** Reads `PRESENTER_` variables from the environment and from `.env` files, like Vite does. */
-function loadPresenterEnv(directory: string, mode: string): Record<string, string> {
-  const result: Record<string, string> = {};
-  for (const name of [".env", ".env.local", `.env.${mode}`, `.env.${mode}.local`]) {
-    let text: string;
-    try {
-      text = readFileSync(join(directory, name), "utf8");
-    } catch {
-      continue;
-    }
-    for (const line of text.split(/\r?\n/)) {
-      const match = /^\s*(?:export\s+)?(PRESENTER_[A-Z0-9_]+)\s*=\s*(.*?)\s*$/.exec(line);
-      if (match !== null) {
-        result[match[1]!] = match[2]!.replace(/^(['"])(.*)\1$/, "$2");
-      }
-    }
-  }
-  for (const [key, value] of Object.entries(process.env)) {
-    if (key.startsWith("PRESENTER_") && value !== undefined) {
-      result[key] = value;
-    }
-  }
-  return result;
-}
-
 function isTrue(value: string | undefined): boolean {
   return value !== undefined && /^(1|true|yes|on)$/i.test(value);
 }
@@ -300,6 +276,23 @@ function isFromThisComputer(request: IncomingMessage): boolean {
   const isLoopback = address === "127.0.0.1" || address === "::1" || address === "::ffff:127.0.0.1";
   const host = (request.headers.host ?? "").replace(/:\d+$/, "");
   return isLoopback && (host === "localhost" || host === "127.0.0.1" || host === "[::1]");
+}
+
+/**
+ * Whether a request comes from one of the dev server's own pages, rather than from another website
+ * or a different server on this computer, since the answer can have the relay's secret in it.
+ */
+function isFromThisSite({ headers }: IncomingMessage): boolean {
+  const site = headers["sec-fetch-site"];
+  if (site !== undefined) {
+    return site === "same-origin" || site === "none";
+  }
+  // Older browsers only say where a request is from if it's another site or changes something
+  try {
+    return headers.origin === undefined || new URL(headers.origin).host === headers.host;
+  } catch {
+    return false;
+  }
 }
 
 function sendJson(response: ServerResponse, status: number, body: unknown): void {

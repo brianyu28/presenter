@@ -1,4 +1,5 @@
 import { COMPUTED_OBJECT_RENDERER, isComputedObject } from "../../../computed/defineObject";
+import { resolveLiveProps } from "../../../live/values/resolveLiveValues";
 import { SlideObject } from "../../../types/SlideObject";
 import { warnOnce } from "../../../utils/core/warnOnce";
 import {
@@ -14,6 +15,7 @@ type SharedRendererArgs = Pick<
   | "createPath2D"
   | "getCurrentObject"
   | "imageById"
+  | "loadMissingImage"
   | "renderScale"
   | "slide"
   | "slideSize"
@@ -42,7 +44,7 @@ export function createObjectRenderer({
   ): void {
     const object =
       sharedArgs.getCurrentObject(originalObject) ??
-      (computedDepth > 0 ? originalObject : undefined);
+      (computedDepth > 0 ? resolveLiveProps(originalObject) : undefined);
     if (object === undefined || skippedObjects?.has(originalObject)) {
       return;
     }
@@ -70,8 +72,10 @@ export function createObjectRenderer({
           renderObject(child, childOpacity, childContext),
       });
     } catch (error) {
-      // Report the innermost object that failed, rather than the groups that contain it
-      throw error instanceof RenderObjectError
+      // Report the innermost object that failed, rather than the groups that contain it. Objects that
+      // a computed object drew are made anew each time, so it's reported instead, to be left out.
+      throw error instanceof RenderObjectError &&
+        sharedArgs.getCurrentObject(error.object) !== undefined
         ? error
         : new RenderObjectError(originalObject, error);
     } finally {

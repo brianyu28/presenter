@@ -8,18 +8,24 @@ export interface SlideStrip {
   setOpen(isOpen: boolean): void;
   /** Marks the current slide, and scrolls to it, after the deck moves. */
   update(): void;
+  /** Draws the thumbnails again soon, like after live values change what's on the slides. */
+  redraw(): void;
   destroy(): void;
 }
+
+/** How long to wait to draw thumbnails again, since live values can change every frame. */
+const REDRAW_DELAY = 500;
 
 /** A row of every slide, to jump to one. Thumbnails are drawn as they scroll into view. */
 export function createSlideStrip(host: NavigatorHost, state: ControllerState): SlideStrip {
   const { presentation } = host;
-  const strip = h("div", { class: "nav-strip", role: "list", "aria-label": "Slides" });
+  const strip = h("div", { class: "nav-strip" });
   const element = h(
     "nav",
     { class: "nav-strip-panel", "aria-label": "All slides", hidden: true },
     strip,
   );
+  let redrawTimer: ReturnType<typeof setTimeout> | null = null;
   /** The slide that's marked, or -1 to mark it again. */
   let marked = -1;
 
@@ -49,7 +55,6 @@ export function createSlideStrip(host: NavigatorHost, state: ControllerState): S
           {
             class: "thumb",
             type: "button",
-            role: "listitem",
             onclick: () => state.command({ action: "goto", slide: index, build: 0 }),
           },
           canvas,
@@ -71,7 +76,11 @@ export function createSlideStrip(host: NavigatorHost, state: ControllerState): S
     }
     marked = slide;
     Array.from(strip.children).forEach((thumb, index) => {
-      thumb.toggleAttribute("aria-current", index === slide);
+      if (index === slide) {
+        thumb.setAttribute("aria-current", "true");
+      } else {
+        thumb.removeAttribute("aria-current");
+      }
     });
     strip.children[slide]?.scrollIntoView({ block: "nearest", inline: "center" });
   }
@@ -90,6 +99,18 @@ export function createSlideStrip(host: NavigatorHost, state: ControllerState): S
       update();
     },
     update,
-    destroy: () => thumbnailObserver.disconnect(),
+    redraw: () => {
+      redrawTimer ??= setTimeout(() => {
+        redrawTimer = null;
+        // Observing one again draws it if it's in view, or else once it is
+        strip.querySelectorAll("canvas").forEach((canvas) => thumbnailObserver.observe(canvas));
+      }, REDRAW_DELAY);
+    },
+    destroy: () => {
+      thumbnailObserver.disconnect();
+      if (redrawTimer !== null) {
+        clearTimeout(redrawTimer);
+      }
+    },
   };
 }

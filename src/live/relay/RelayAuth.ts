@@ -1,4 +1,3 @@
-import { LiveCredential } from "../protocol/messages";
 import type { Invite, InviteStore } from "./storage";
 
 export interface RelayAuthOptions {
@@ -10,19 +9,20 @@ export interface RelayAuthOptions {
   readonly invites?: Pick<InviteStore, "get">;
 }
 
-/** How a presenter's credential checks out for a room. */
-export type ClaimResult =
-  /** The credential holds the room. With a key, the room's key is the one given. */
-  { readonly allowed: true; readonly key: string | null } | { readonly allowed: false };
+/**
+ * Whose a room is: someone with the relay's secret, whoever holds an invite, or anyone, if an open
+ * relay let them open it without either.
+ */
+export type RoomOwner =
+  | { readonly type: "secret" }
+  | { readonly type: "invite"; readonly id: string }
+  | { readonly type: "open" };
 
 const encoder = new TextEncoder();
 
 /**
  * Who may open rooms on a relay. Joining a room is always open, since that's what the audience
  * does, but opening one isn't, unless the relay is open.
- *
- * On a locked relay, a room's key is derived from the relay's secret and the room's name, so the
- * relay doesn't need to store keys, and remotes only ever get the key to one room.
  */
 export class RelayAuth {
   readonly open: boolean;
@@ -41,50 +41,44 @@ export class RelayAuth {
     this.invites = invites ?? null;
   }
 
-  /** Whether rooms' keys come from the secret, rather than being made when a room opens. */
-  get derivesKeys(): boolean {
-    return this.secret !== null && !this.open;
-  }
-
-  /** Returns a room's key on a locked relay. */
-  async roomKey(room: string): Promise<string> {
-    return (await this.sign(`presenter-room:${room}`)).slice(0, 22);
-  }
-
   /**
-   * Checks a presenter's credential for a room: the secret, an invite that covers the room, or on
-   * a locked relay, the room's key. Open relays keep rooms' keys themselves, so they check them.
+   * Returns who a presenter's credential shows them to be, as the owner they'd be of a new room, or
+   * `null` if it's wrong or an invite that doesn't cover the room.
    */
-  async claim(room: string, credential: LiveCredential): Promise<ClaimResult> {
-    if ("key" in credential) {
-      return (await this.isRoomKey(room, credential.key))
-        ? { allowed: true, key: credential.key }
-        : { allowed: false };
+  async identify(room: string, credential: unknown): Promise<RoomOwner | null> {
+    if (typeof credential !== "object" || credential === null) {
+      return null;
     }
-    const invite = "invite" in credential ? await this.verifyInvite(credential.invite) : null;
-    const allowed =
-      "secret" in credential
-        ? this.isSecret(credential.secret)
-        : invite !== null && room.startsWith(invite.prefix);
-    if (!allowed) {
-      return { allowed: false };
+    const { secret, invite: token } = credential as { secret?: unknown; invite?: unknown };
+    if (secret !== undefined) {
+      return this.isSecret(secret) ? { type: "secret" } : null;
     }
-    return { allowed: true, key: this.derivesKeys ? await this.roomKey(room) : null };
+    const invite = await this.verifyInvite(token);
+    return invite !== null && room.startsWith(invite.prefix)
+      ? { type: "invite", id: invite.id }
+      : null;
+  }
+
+  /** Whether a room's owner may still open it, so that its key still works. */
+  async isAllowed(owner: RoomOwner): Promise<boolean> {
+    switch (owner.type) {
+      case "secret":
+        return this.secret !== null;
+      case "invite":
+        return (await this.findInvite(owner.id)) !== null;
+      case "open":
+        return this.open;
+    }
   }
 
   /** Whether this is the relay's secret, which also lets someone manage its rooms. */
-  isSecret(secret: string): boolean {
+  isSecret(secret: unknown): boolean {
     return this.secret !== null && safeEqual(secret, this.secret);
   }
 
   /** Whether the relay has a secret, which its admin page needs. */
   get hasSecret(): boolean {
     return this.secret !== null;
-  }
-
-  /** Checks a room's key on a locked relay. */
-  async isRoomKey(room: string, key: string): Promise<boolean> {
-    return this.derivesKeys && safeEqual(key, await this.roomKey(room));
   }
 
   /**
@@ -96,16 +90,19 @@ export class RelayAuth {
   }
 
   /** Returns the invite a token is for, or `null` if it's forged, deleted or has expired. */
-  async verifyInvite(token: string, now: number = Date.now()): Promise<Invite | null> {
+  async verifyInvite(token: unknown): Promise<Invite | null> {
     const [id, ...rest] = typeof token === "string" ? token.split(".") : [];
-    if (this.secret === null || this.invites === null || id === undefined || rest.length !== 1) {
+    if (this.secret === null || id === undefined || rest.length !== 1) {
       return null;
     }
-    if (!safeEqual(token, await this.inviteToken(id))) {
-      return null;
-    }
-    const invite = await this.invites.get(id);
-    return invite === null || (invite.expires !== null && invite.expires < now) ? null : invite;
+    return safeEqual(token, await this.inviteToken(id)) ? this.findInvite(id) : null;
+  }
+
+  private async findInvite(id: string): Promise<Invite | null> {
+    const invite = this.secret === null ? null : ((await this.invites?.get(id)) ?? null);
+    return invite === null || (invite.expires !== null && invite.expires <= Date.now())
+      ? null
+      : invite;
   }
 
   private async sign(message: string): Promise<string> {
@@ -124,19 +121,20 @@ export class RelayAuth {
   }
 }
 
-/** Returns a hash of a key, to store instead of the key itself. */
-export async function hashKey(key: string): Promise<string> {
-  const digest = await crypto.subtle.digest("SHA-256", encoder.encode(key));
-  return base64UrlEncode(new Uint8Array(digest));
-}
-
 /** Returns a random string with `bytes` bytes of randomness, safe for URLs. */
 export function randomToken(bytes: number = 16): string {
   return base64UrlEncode(crypto.getRandomValues(new Uint8Array(bytes)));
 }
 
+const ROOM_KEY_PATTERN = /^[\w-]{22,64}$/;
+
+/** Whether a string can be a room's key: at least as long as ones from `randomToken`. */
+export function isRoomKey(key: unknown): key is string {
+  return typeof key === "string" && ROOM_KEY_PATTERN.test(key);
+}
+
 /** Compares two strings in time that doesn't depend on where they differ. */
-function safeEqual(a: string, b: string): boolean {
+export function safeEqual(a: unknown, b: string): boolean {
   if (typeof a !== "string") {
     return false;
   }

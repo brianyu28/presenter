@@ -5,18 +5,25 @@ import { LiveSocket, LiveSocketStatus } from "../../client/LiveSocket";
 import { InputSpec } from "../../protocol/inputs";
 import {
   AudienceState,
+  FATAL_ERRORS,
   LIVE_PROTOCOL_VERSION,
   LiveErrorCode,
   ServerMessage,
 } from "../../protocol/messages";
+import { announce } from "../shared/announce";
 import { h, icon, load, prefersReducedMotion, replace, save } from "../shared/dom";
-import { createStatus, ENDED, getRelayLocation, notice, randomId } from "../shared/relay";
+import { randomId } from "../shared/randomId";
+import { createStatus, ENDED, getRelayLocation, notice } from "../shared/relay";
 import { openSheet } from "../shared/sheet";
+import { update } from "../shared/update";
 import { Card, CardContext, createCard } from "./cards";
+import { QuestionBoard } from "./QuestionBoard";
 
 type ReactionsInput = Extract<InputSpec, { kind: "reactions" }>;
 
 const MAX_NAME_LENGTH = 40;
+/** How long after a vote is confirmed the list of questions should count it, in milliseconds. */
+const VOTE_SETTLE_DELAY = 1500;
 const NAME_KEY = "presenter-live:name";
 
 const relay = getRelayLocation();
@@ -26,7 +33,7 @@ const nameButton = h("button", { class: "name-button", type: "button", hidden: t
 const main = h("main", { class: "main", id: "main" });
 const reactionsBar = h("div", { class: "reactions-bar", hidden: true });
 const floaters = h("div", { class: "floaters", "aria-hidden": "true" });
-const toast = h("div", { class: "toast", role: "status", "aria-live": "polite", hidden: true });
+const toast = h("div", { class: "toast", hidden: true });
 
 document.body.append(
   h("header", { class: "top" }, h("div", { class: "top-main" }, title, status.element), nameButton),
@@ -55,8 +62,8 @@ const answers = new Map<string, unknown[]>();
 const pending = new Map<string, unknown[]>();
 /** Cards for inputs, kept while they're closed, with anything typed into them. */
 const cards = new Map<string, Card>();
-/** The input of the last message that could be refused, since errors don't say which it was. */
-let lastTarget: { input: string; respond: boolean } | null = null;
+/** Public lists of questions, by input. */
+const boards = new Map<string, QuestionBoard>();
 /** The name this connection last told the relay, or `undefined` before it knows. */
 let sentName: string | null | undefined;
 let connection: LiveSocketStatus = "connecting";
@@ -64,19 +71,16 @@ let refusal: { code: LiveErrorCode; message: string } | null = null;
 
 const context: CardContext = {
   respond(input, value) {
-    lastTarget = { input: input.id, respond: true };
     if (!socket?.send({ type: "respond", input: input.id, value })) {
       return false;
     }
     pending.set(input.id, [...(pending.get(input.id) ?? []), value]);
     return true;
   },
-  vote(input, entry, up) {
-    lastTarget = { input: input.id, respond: false };
-    return socket?.send({ type: "vote", entry, up }) ?? false;
-  },
+  vote: (entry, up) => socket?.send({ type: "vote", entry, up }) ?? false,
   answers: (id) => answers.get(id) ?? [],
   isPending: (id) => (pending.get(id)?.length ?? 0) > 0,
+  board: boardFor,
 };
 
 const socket = relay
@@ -92,16 +96,13 @@ const socket = relay
       onStatus: (next, error) => {
         connection = next;
         status.set(next);
-        if (next !== "connected" && pending.size > 0) {
-          // Unconfirmed answers may not have arrived; let viewers send them again
+        if (next !== "connected") {
+          // Unconfirmed answers and votes may not have arrived; let viewers send them again
           pending.clear();
-          for (const card of cards.values()) {
-            card.update();
-          }
+          boards.forEach((board) => board.forgetVotes());
+          cards.forEach((card) => card.update());
         }
-        if (next === "refused") {
-          refusal = error ?? ENDED;
-        }
+        refusal = next === "waiting" || next === "refused" ? (error ?? ENDED) : null;
         render();
       },
     })
@@ -111,7 +112,6 @@ function receive(message: ServerMessage): void {
   switch (message.type) {
     case "hello":
       sentName = null;
-      refusal = null;
       return;
     case "audience":
       audience = message.audience;
@@ -123,9 +123,7 @@ function receive(message: ServerMessage): void {
       for (const [id, values] of Object.entries(message.responses)) {
         answers.set(id, values.slice());
       }
-      for (const card of cards.values()) {
-        card.update();
-      }
+      cards.forEach((card) => card.update());
       return;
     case "received": {
       // The relay handles messages in order, so this confirms the oldest answer sent
@@ -138,43 +136,62 @@ function receive(message: ServerMessage): void {
       return;
     }
     case "board":
-      cards.get(message.input)?.board?.(message.items);
+      boardFor(message.input).receive(message);
+      cards.get(message.input)?.update();
       return;
+    case "own-questions": {
+      const board = boardFor(message.input);
+      if (board.receiveOwn(message.items, message.voted)) {
+        setTimeout(() => {
+          board.settle();
+          cards.get(message.input)?.update();
+        }, VOTE_SETTLE_DELAY);
+      }
+      cards.get(message.input)?.update();
+      return;
+    }
     case "reacted":
       if (Math.random() < reactionShare()) {
         float(message.emoji, Math.random(), false);
       }
       return;
     case "error":
-      onError(message.code, message.message);
+      onError(message);
       return;
     default:
       return;
   }
 }
 
-/** Errors not worth a toast: malformed messages, and refusals, which the page shows in full. */
-const QUIET_ERRORS: readonly LiveErrorCode[] = [
-  "bad-message",
-  "not-allowed",
-  "room-not-found",
-  "room-full",
-  "relay-full",
-];
+function boardFor(id: string): QuestionBoard {
+  let board = boards.get(id);
+  if (board === undefined) {
+    board = new QuestionBoard();
+    boards.set(id, board);
+  }
+  return board;
+}
 
-function onError(code: LiveErrorCode, message: string): void {
+/** Errors not worth a toast: malformed messages, and refusals, which the page shows in full. */
+const QUIET_ERRORS: ReadonlySet<LiveErrorCode> = new Set(["bad-message", ...FATAL_ERRORS]);
+
+function onError({ code, message, about }: Extract<ServerMessage, { type: "error" }>): void {
   if (code === "name-required") {
     name = null;
     render();
   }
-  const target = lastTarget;
-  if (target?.respond) {
-    pending.get(target.input)?.shift();
+  let input: string | undefined;
+  if (about?.type === "respond") {
+    input = about.input;
+    pending.get(input)?.shift();
+  } else if (about?.type === "vote") {
+    const { entry } = about;
+    input = Array.from(boards.keys()).find((id) => boardFor(id).has(entry));
+    boards.forEach((board) => board.forgetVotes(entry));
   }
-  const card = target === null ? undefined : cards.get(target.input);
-  if (card !== undefined && card.element.isConnected) {
-    card.error(message);
-  } else if (!QUIET_ERRORS.includes(code)) {
+  const card = input === undefined ? undefined : cards.get(input);
+  card?.error(message);
+  if (!card?.element.isConnected && !QUIET_ERRORS.has(code)) {
     showToast(message);
   }
 }
@@ -255,6 +272,7 @@ function editName(): void {
             class: "button ghost wide",
             type: "button",
             onclick: () => {
+              dismissNamePrompt();
               setName(null);
               close();
             },
@@ -266,6 +284,11 @@ function editName(): void {
 }
 
 nameButton.addEventListener("click", editName);
+
+function dismissNamePrompt(): void {
+  nameDismissed = true;
+  save(dismissedKey, "1");
+}
 
 // Drawing the page
 
@@ -284,9 +307,10 @@ function render(): void {
     );
     return;
   }
-  if (connection === "refused" && refusal !== null) {
+  if (refusal !== null) {
     const [heading, text] = REFUSALS[refusal.code] ?? ["Can't join this talk", refusal.message];
-    showOnly(notice("people", heading, text, retry));
+    const label = connection === "waiting" ? "Try now" : "Try again";
+    showOnly(notice("people", heading, text, { label, onclick: () => socket?.retry() }));
     return;
   }
   if (audience === null) {
@@ -318,15 +342,10 @@ function render(): void {
   );
 
   if (names === "required" && name === null) {
-    showOnly(
-      h(
-        "section",
-        { class: "card name-gate" },
-        h("h2", { class: "prompt" }, "What's your name?"),
-        nameForm({ submitLabel: "Continue", required: true }),
-      ),
-    );
-    main.querySelector<HTMLInputElement>("input")?.focus();
+    if (!nameGate.isConnected) {
+      showOnly(nameGate);
+      nameGate.querySelector("input")?.focus();
+    }
     return;
   }
 
@@ -337,6 +356,7 @@ function render(): void {
   drawReactions(reactions);
 
   const children: HTMLElement[] = [];
+  const opened: string[] = [];
   if (names === "optional" && name === null && !nameDismissed) {
     children.push(namePrompt);
   }
@@ -344,6 +364,9 @@ function render(): void {
     const card = cardFor(input);
     if (card !== null) {
       children.push(card.element);
+      if (!card.element.isConnected) {
+        opened.push(card.title);
+      }
     }
   }
   if (inputs.length === 0) {
@@ -351,24 +374,15 @@ function render(): void {
     children.push(waiting);
   }
 
-  // Only move elements when the order changes, so focused fields keep the keyboard open
-  const current = Array.from(main.children);
-  if (
-    current.length !== children.length ||
-    current.some((child, index) => child !== children[index])
-  ) {
-    for (const child of current) {
-      if (!children.includes(child as HTMLElement)) {
-        child.remove();
-      }
-    }
-    children.forEach((child, index) => {
-      if (main.children[index] !== child) {
-        main.insertBefore(child, main.children[index] ?? null);
-      }
-    });
+  update(main, children);
+  if (hasDrawn && opened.length > 0) {
+    announce(`New question: ${opened.join(", ")}`);
   }
+  hasDrawn = true;
 }
+
+/** Whether the talk's inputs have been shown, after which new ones are announced. */
+let hasDrawn = false;
 
 function cardFor(input: InputSpec): Card | null {
   const existing = cards.get(input.id);
@@ -382,9 +396,18 @@ function cardFor(input: InputSpec): Card | null {
   return card;
 }
 
+// Kept between draws, so that updates don't disturb a name that's half typed
+
+const nameGate = h(
+  "section",
+  { class: "card name-gate", keep: true },
+  h("h2", { class: "prompt" }, "What's your name?"),
+  nameForm({ submitLabel: "Continue", required: true }),
+);
+
 const namePrompt = h(
   "section",
-  { class: "card name-prompt" },
+  { class: "card name-prompt", keep: true },
   h(
     "div",
     { class: "name-prompt-head" },
@@ -396,8 +419,7 @@ const namePrompt = h(
         type: "button",
         "aria-label": "Skip",
         onclick: () => {
-          nameDismissed = true;
-          save(dismissedKey, "1");
+          dismissNamePrompt();
           render();
         },
       },
@@ -415,21 +437,18 @@ function dots(): HTMLElement {
 const waitingHeading = h("h2");
 const waiting = h(
   "div",
-  { class: "waiting" },
+  { class: "waiting", keep: true },
   dots(),
   waitingHeading,
   h("p", { class: "muted" }, "Questions will appear here."),
 );
 
 const REFUSALS: Partial<Record<LiveErrorCode, [string, string]>> = {
-  "room-not-found": [
-    "This talk hasn't started, or has ended",
-    "Check with the presenter, then try again.",
-  ],
-  "room-full": ["This talk is full", "Too many people have joined. Try again in a little while."],
+  "room-not-found": ["This talk hasn't started yet", "This page joins by itself when it does."],
+  "room-full": ["This talk is full", "This page joins by itself when there's room."],
   "relay-full": [
     "The server is busy",
-    "Too many talks are running right now. Try again in a little while.",
+    "Too many talks are running right now. This page joins by itself when there's room.",
   ],
   "unsupported-protocol": [
     "This page is out of date",
@@ -441,15 +460,7 @@ const REFUSALS: Partial<Record<LiveErrorCode, [string, string]>> = {
 function showOnly(element: HTMLElement): void {
   drawReactions([]);
   nameButton.hidden = true;
-  replace(main, element);
-}
-
-function retry(): void {
-  refusal = null;
-  connection = "connecting";
-  status.set("connecting");
-  render();
-  socket?.retry();
+  update(main, element);
 }
 
 // Reactions
@@ -510,7 +521,6 @@ function react(input: InputSpec, emoji: string, button: HTMLElement): void {
     button.classList.add("cooling");
     return;
   }
-  lastTarget = { input: input.id, respond: false };
   if (!socket?.send({ type: "react", input: input.id, emoji })) {
     showToast("You're not connected right now.");
     return;
@@ -556,6 +566,7 @@ let toastTimer: ReturnType<typeof setTimeout> | null = null;
 function showToast(text: string): void {
   toast.textContent = text;
   toast.hidden = false;
+  announce(text);
   if (toastTimer !== null) {
     clearTimeout(toastTimer);
   }

@@ -5,13 +5,14 @@ import {
   NumberCode,
   PropertyTrace,
   StaticValue,
+  TEXT_CONTENT,
   TextLineCode,
   TraceRequest,
   TraceStep,
 } from "../shared/protocol";
 import { Located, Node, withoutTypes } from "./ast";
 import { Access, findBinding, findFunction, getName, getOwnerName } from "./bindings";
-import { CHANGING_ANIMATIONS, CONTENT_KEYS, PRESENTER, TEXT_VALUE_KEY } from "./presenterApi";
+import { CHANGING_ANIMATIONS, CONTENT_KEYS, PRESENTER } from "./presenterApi";
 import { SourceFiles } from "./SourceFiles";
 import {
   getCalleeName,
@@ -44,12 +45,19 @@ interface Ref {
   readonly canExtend: boolean;
   /** The property's name, if the code is a property like `{ x }` */
   readonly shorthand: string | null;
+  /** Whether the code is the value of an object's property */
+  readonly isProperty: boolean;
+  /** Whether something else would give the property a value if the code didn't */
+  readonly hasFallback: boolean;
 }
 
 /** The code for a value, or why there isn't any. */
 type Result = Ref | "absent" | "unknown";
 
 const MAX_DEPTH = 100;
+
+/** What a text object shows, and how */
+const TEXT_KEY = new RegExp(`^(${TEXT_CONTENT}|text|value|format(\\..+)?)$`);
 
 /**
  * Follows properties of an object back through the code that gave them their values: constants,
@@ -76,6 +84,7 @@ export function traceProperties(
 
 class Tracer {
   private readonly steps: TraceStep[] = [];
+  private isFindingFallback = false;
   private depth = 0;
   /** A component that uses the value in more than one place, so that changing it affects them all */
   private component: string | null = null;
@@ -87,7 +96,7 @@ class Tracer {
   ) {}
 
   trace(key: string, result: string | null): PropertyTrace {
-    const start = key === TEXT_VALUE_KEY || key === "text" ? this.findTextFrame() : 0;
+    const start = TEXT_KEY.test(key) ? this.findTextFrame() : 0;
     const frame = this.frames[start];
     if (frame === undefined || result === null) {
       return { steps: [], hasValue: false };
@@ -96,54 +105,57 @@ class Tracer {
     const { call, module } = frame;
     const args = call.arguments.map(withoutTypes);
     const getArgument = (node: Located) => this.createRef(module, start, node, { canExtend: true });
-    let hasValue = false;
     // The first argument of an animation is the object that it's for
-    const isAnimation = CHANGING_ANIMATIONS.includes(getCalleeName(call.callee) ?? "");
-    const isContent = CONTENT_KEYS.includes(key) && result === "" && !isAnimation;
-    const content = args[0] && args[0].type !== "ObjectExpression" ? args[0] : null;
-    if (isContent && content !== null) {
-      hasValue = this.traceValue(getArgument(content));
-    } else if (key === TEXT_VALUE_KEY && isTextCall(call) && result === "") {
-      // A number is a text object's first argument, like `Text(85)`, unless its props set it
-      const properties = this.getPropertiesArgument(start, args.slice(1));
-      if (properties !== null && this.traceKey(getArgument(properties), key)) {
-        return { steps: this.steps, hasValue: true };
-      }
-      this.steps.length = 0;
-      this.component = null;
-      if (content === null) {
-        // Without a first argument, there's nowhere to put a number without changing the text
-        return { steps: [], hasValue: false };
-      }
-      hasValue = this.traceValue(getArgument(content));
-      return { steps: this.steps, hasValue, isContent: true };
-    } else {
-      const properties = this.getPropertiesArgument(start, args);
-      // By convention, a component that returns a `group` takes its properties as `groupProps`
-      const parentKey = result === "" ? null : `${result}Props`;
-      if (properties === null) {
-        if (parentKey === null) {
-          this.addCallStep(start, [key]);
-        }
-      } else if (parentKey === null) {
-        hasValue = this.traceKey(getArgument(properties), key);
-      } else {
-        const parent = this.find(getArgument(properties), parentKey, [key]);
-        this.steps.length = 0;
-        hasValue = typeof parent === "object" && this.traceKey(parent, key);
-      }
+    const isRetyping = isRetypeCall(call);
+    const isAnimation =
+      isRetyping || CHANGING_ANIMATIONS.includes(getCalleeName(call.callee) ?? "");
+    if (key === TEXT_CONTENT || isRetyping) {
+      const content = isRetyping ? args[1] : isAnimation ? undefined : args[0];
+      const isContent =
+        content !== undefined && !["ObjectExpression", "SpreadElement"].includes(content.type);
+      const hasValue =
+        key === TEXT_CONTENT && result === "" && isContent && this.traceValue(getArgument(content));
+      return { steps: this.steps, hasValue };
     }
-    return { steps: this.steps, hasValue, ...(isContent && content !== null && { isContent }) };
+    const isContent = CONTENT_KEYS.includes(key) && result === "" && !isAnimation;
+    if (isContent && args[0] && args[0].type !== "ObjectExpression") {
+      return { hasValue: this.traceValue(getArgument(args[0])), steps: this.steps };
+    }
+
+    // A number that's the first argument of `Text` isn't one of its properties
+    const isTextValue = key === "value" && isTextCall(call);
+    const properties = this.getPropertiesArgument(start, isTextValue ? args.slice(1) : args);
+    const [name, option] = key.split(".") as [string, string?];
+    let hasValue = false;
+    if (properties === null) {
+      if (result === "" && option === undefined) {
+        this.addCallStep(start, [key]);
+      }
+    } else if (result === "" && option === undefined) {
+      hasValue = this.traceKey(getArgument(properties), key);
+    } else {
+      // By convention, a component that returns a `group` takes its properties as `groupProps`
+      const [parentKey, childKey] = option === undefined ? [`${result}Props`, key] : [name, option];
+      const parent =
+        option !== undefined && result !== ""
+          ? "unknown"
+          : this.find(getArgument(properties), parentKey, [childKey]);
+      this.steps.length = 0;
+      hasValue = typeof parent === "object" && this.traceKey(parent, childKey);
+    }
+    return { steps: this.steps, hasValue };
   }
 
   /**
-   * Returns the call to `Text` that created a text object, whose first argument is its text or its
-   * number. Calls inside Presenter.js's own `Text` come before it when Presenter.js is traced too,
-   * like when it's linked from another directory. Returns the first call if there isn't one.
+   * Returns the call to `Text` or `Text.retype` that created a text object or its animation, whose
+   * arguments say what it shows. Calls inside Presenter.js's own functions come before it when
+   * Presenter.js is traced too, like when it's linked from another directory. Returns the first
+   * call if there isn't one.
    */
   private findTextFrame(): number {
     const index = this.frames.findIndex(
-      ({ call }, frameIndex) => isTextCall(call) && this.isObjectResult(frameIndex),
+      ({ call }, frameIndex) =>
+        (isTextCall(call) || isRetypeCall(call)) && this.isObjectResult(frameIndex),
     );
     return index === -1 ? 0 : index;
   }
@@ -239,7 +251,7 @@ class Tracer {
   }
 
   private findInLiteral(object: Ref, node: ObjectExpression, keys: string[]): Result {
-    const [key, ...childKeys] = keys as [string, ...string[]];
+    const [key] = keys;
     const isKey = (property: Node) =>
       property.type !== "SpreadElement" &&
       "key" in property &&
@@ -249,28 +261,74 @@ class Tracer {
     }
 
     // Later properties replace earlier ones
-    for (const property of node.properties.toReversed()) {
-      if (property.type === "SpreadElement") {
-        const spread = { ...object, node: withoutTypes(property.argument), canExtend: false };
-        const result = this.find({ ...spread, omitted: [] }, key, childKeys);
-        if (result !== "absent") {
-          return result;
-        }
-      } else if (property.type !== "ObjectProperty" || property.computed) {
-        if (property.computed || isKey(property)) {
-          return "unknown";
-        }
-      } else if (isKey(property)) {
-        return {
-          ...object,
-          node: withoutTypes(property.value),
-          omitted: [],
-          canExtend: true,
-          shorthand: property.shorthand ? key : null,
-        };
+    const properties = node.properties.toReversed();
+    for (const [index, property] of properties.entries()) {
+      const result = this.findInProperty(object, property, keys);
+      if (typeof result === "object" && !result.hasFallback) {
+        const hasFallback = this.hasFallback(object, properties.slice(index + 1), keys);
+        return { ...result, hasFallback };
+      }
+      if (result !== "absent") {
+        return result;
       }
     }
     return "absent";
+  }
+
+  /** Finds the code for an object's property in one of the object's properties or spreads. */
+  private findInProperty(
+    object: Ref,
+    property: ObjectExpression["properties"][number],
+    [key, ...childKeys]: string[],
+  ): Result {
+    if (property.type === "SpreadElement") {
+      const node = withoutTypes(property.argument);
+      return this.find({ ...object, node, canExtend: false, omitted: [] }, key!, childKeys);
+    }
+    if (property.computed) {
+      return "unknown";
+    }
+    if (getName(property.key) !== key) {
+      return "absent";
+    }
+    if (property.type !== "ObjectProperty") {
+      return "unknown";
+    }
+    return {
+      ...object,
+      node: withoutTypes(property.value),
+      omitted: [],
+      canExtend: true,
+      shorthand: property.shorthand ? key : null,
+      isProperty: true,
+      hasFallback: false,
+    };
+  }
+
+  /** Whether earlier properties or spreads could give a property a value if a later one didn't. */
+  private hasFallback(
+    object: Ref,
+    properties: ObjectExpression["properties"],
+    keys: string[],
+  ): boolean {
+    // Whether a fallback has its own fallback doesn't matter
+    if (this.isFindingFallback) {
+      return false;
+    }
+    const { component, depth } = this;
+    const stepCount = this.steps.length;
+    this.isFindingFallback = true;
+    const isFound = properties.some(
+      (property) => this.findInProperty(object, property, keys) !== "absent",
+    );
+    const isPossible = this.steps
+      .slice(stepCount)
+      .some(({ action }) => action.type === "replace" && action.spreadKey !== null);
+    this.isFindingFallback = false;
+    this.steps.length = stepCount;
+    this.component = component;
+    this.depth = depth;
+    return isFound || isPossible;
   }
 
   /** Returns the code for what a name refers to. `keys` are what will be looked for in it. */
@@ -352,18 +410,20 @@ class Tracer {
         return result;
       }
       if (access.type === "default") {
+        // Like Presenter.js's own `props = null`, which spreads in as nothing
+        const isEmpty =
+          (access.node.type === "ObjectExpression" && access.node.properties.length === 0) ||
+          access.node.type === "NullLiteral" ||
+          (access.node.type === "Identifier" && access.node.name === "undefined");
         if (result === "absent") {
           const allKeys = [...getKeys(accesses.slice(index)), ...keys];
-          // Like Presenter.js's own `props = null`, which spreads in as nothing
-          const isEmpty =
-            (access.node.type === "ObjectExpression" && access.node.properties.length === 0) ||
-            access.node.type === "NullLiteral" ||
-            (access.node.type === "Identifier" && access.node.name === "undefined");
           if (allKeys.length > 0 && !isEmpty) {
             // Giving some of an object's properties would lose the rest of the default
             this.steps.length = 0;
           }
           result = this.createRef(scope.module, scope.frame, access.node);
+        } else {
+          result = { ...result, hasFallback: result.hasFallback || !isEmpty };
         }
       } else if (result !== "absent") {
         if (access.type === "key") {
@@ -391,6 +451,8 @@ class Tracer {
       omitted: [],
       canExtend: false,
       shorthand: null,
+      isProperty: false,
+      hasFallback: false,
       ...options,
     };
   }
@@ -420,11 +482,14 @@ class Tracer {
     this.addPropertyStep(this.createRef(module, frameIndex, call), "call", keys);
   }
 
-  private getExpression({ module, node, shorthand }: Ref): Expression {
+  private getExpression({ hasFallback, isProperty, module, node, shorthand }: Ref): Expression {
     const { end, start } = node;
     const text = module.code.slice(start, end);
-    const base = { start, end, text, shorthand, numberCode: getNumberCode(module, node) };
-    const value = getStaticValue(node);
+    const isRemovable = isProperty && !hasFallback;
+    const numberCode = getNumberCode(module, node);
+    const base = { start, end, text, shorthand, isRemovable, numberCode };
+    const staticValue = getStaticValue(node);
+    const value = staticValue === undefined ? getStaticRecord(node) : staticValue;
     if (value !== undefined) {
       return { ...base, kind: "value", value };
     }
@@ -445,6 +510,15 @@ class Tracer {
 /** Whether a call is to `Text`, which takes text or a number as its first argument. */
 function isTextCall(call: Located<CallExpression>): boolean {
   return getCalleeName(call.callee) === PRESENTER.text;
+}
+
+/** Whether a call is to `Text.retype`, which takes a text object and then what to change it to. */
+function isRetypeCall({ callee }: Located<CallExpression>): boolean {
+  return (
+    callee.type === "MemberExpression" &&
+    getCalleeName(callee) === PRESENTER.retype &&
+    getCalleeName(callee.object) === PRESENTER.text
+  );
 }
 
 /** Reads the code for text with parts that have their own styles, or returns null if it's not. */
@@ -576,4 +650,23 @@ export function getStaticValue(node: Node): StaticValue | undefined {
     default:
       return getNumber(node) ?? undefined;
   }
+}
+
+/** Returns an object of values that are all written out in full, or `undefined` if it isn't one. */
+function getStaticRecord(node: Node): Record<string, StaticValue> | undefined {
+  if (node.type !== "ObjectExpression") {
+    return undefined;
+  }
+  const record: Record<string, StaticValue> = {};
+  for (const property of node.properties) {
+    const name =
+      property.type === "ObjectProperty" && !property.computed ? getName(property.key) : null;
+    const value =
+      property.type === "ObjectProperty" ? getStaticValue(withoutTypes(property.value)) : undefined;
+    if (name === null || value === undefined) {
+      return undefined;
+    }
+    record[name] = value;
+  }
+  return record;
 }

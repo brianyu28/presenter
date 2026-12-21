@@ -1,5 +1,5 @@
 import { InputSpec } from "./inputs";
-import { BoardItem, LogEntry } from "./log";
+import { BoardItem, LogEntry, OwnQuestion } from "./log";
 
 /**
  * The live protocol: JSON messages over one WebSocket per device. Every relay speaks it, whether
@@ -10,17 +10,25 @@ import { BoardItem, LogEntry } from "./log";
  */
 export const LIVE_PROTOCOL_VERSION = 1;
 
+/**
+ * The oldest version that relays and clients still understand. Each side tells the other its
+ * version and refuses only ones older than this, so that a relay keeps working with newer decks.
+ */
+export const OLDEST_PROTOCOL_VERSION = 1;
+
+/** Whether this version of the protocol can talk to another one. */
+export function isSupportedProtocol(version: unknown): boolean {
+  return Number.isInteger(version) && (version as number) >= OLDEST_PROTOCOL_VERSION;
+}
+
 /** Who's connecting: the deck on the presenter's laptop, a phone remote, or an audience member. */
 export type LiveRole = "presenter" | "remote" | "viewer";
 
-/** How a presenter proves it may open a room. */
-export type LiveCredential =
-  /** The relay's own secret. */
-  | { readonly secret: string }
-  /** An invite signed with the relay's secret. */
-  | { readonly invite: string }
-  /** The room's key, which the relay gave when the room was opened before. */
-  | { readonly key: string };
+/**
+ * How a presenter proves it may open a room: with the relay's secret, which opens any room, or an
+ * invite signed with it, which opens new rooms and ones the same invite opened before.
+ */
+export type LiveCredential = { readonly secret: string } | { readonly invite: string };
 
 /** Who a published message goes to. "controls" is the presenter and every remote. */
 export type LiveAudience = "all" | "viewers" | "remotes" | "presenter" | "controls";
@@ -62,7 +70,10 @@ export interface JoinMessage {
   readonly credential?: LiveCredential;
   /** For the presenter: most entries the room's log should hold, up to the relay's limit. */
   readonly maxEntries?: number;
-  /** For a remote: the room's key. */
+  /**
+   * The room's key. A remote needs it. A presenter gives the one it was given before, which opens
+   * the room again without a credential, or keeps remotes' links working if the relay lost the room.
+   */
   readonly key?: string;
   /** For a viewer: a random id their browser keeps, so their answers survive reloads. */
   readonly participant?: string;
@@ -101,8 +112,16 @@ export type ClientMessage =
   | ({ readonly type: "review"; readonly entry: number } & ReviewChange)
   /** From the presenter or a remote: clears one input's responses, or all of them. */
   | { readonly type: "clear"; readonly input: string | null }
-  /** From the presenter, after the relay lost the room's log, like when it restarted. */
-  | { readonly type: "restore"; readonly entries: readonly LogEntry[] }
+  /**
+   * From the presenter, after the relay lost the room's log, like when it restarted. A long log is
+   * sent in parts, and the relay answers the last one, with `done`, with the log it has now.
+   */
+  | {
+      readonly type: "restore";
+      readonly entries: readonly LogEntry[];
+      readonly reactions?: ReactionTotals;
+      readonly done: boolean;
+    }
   /** From a viewer. */
   | { readonly type: "respond"; readonly input: string; readonly value: unknown }
   | { readonly type: "vote"; readonly entry: number; readonly up: boolean }
@@ -141,10 +160,24 @@ export interface ReactionEvent {
   readonly time: number;
 }
 
+/** How many of each reaction arrived, by input and then by emoji. */
+export type ReactionTotals = Readonly<Record<string, Readonly<Record<string, number>>>>;
+
+/** The message that an error is about, if it's about one. */
+export type ErrorSubject =
+  | { readonly type: "respond" | "react"; readonly input: string }
+  | { readonly type: "vote"; readonly entry: number }
+  | { readonly type: "review" | "clear" | "audience" | "publish" | "restore" };
+
 export type ServerMessage =
   | HelloMessage
   | { readonly type: "pong" }
-  | { readonly type: "error"; readonly code: LiveErrorCode; readonly message: string }
+  | {
+      readonly type: "error";
+      readonly code: LiveErrorCode;
+      readonly message: string;
+      readonly about?: ErrorSubject;
+    }
   /** Something published on a channel. */
   | { readonly type: "message"; readonly channel: string; readonly data: unknown }
   | { readonly type: "audience"; readonly audience: AudienceState }
@@ -152,10 +185,30 @@ export type ServerMessage =
   | { readonly type: "log"; readonly entries: readonly LogEntry[]; readonly reset: boolean }
   | { readonly type: "presence"; readonly presence: Presence }
   | { readonly type: "reaction"; readonly reaction: ReactionEvent }
+  /** For the presenter and remotes, when they join and after a clear: every reaction so far. */
+  | { readonly type: "reaction-totals"; readonly totals: ReactionTotals }
   /** For a viewer: their own answers so far, by input. */
   | { readonly type: "mine"; readonly responses: Readonly<Record<string, unknown[]>> }
-  /** For a viewer: a public list of questions. */
-  | { readonly type: "board"; readonly input: string; readonly items: readonly BoardItem[] }
+  /**
+   * For viewers: a public list of questions, the same for everyone. With `reset`, `items` is the
+   * whole list; otherwise it's the ones that are new or changed, and `removed` are ones to drop.
+   */
+  | {
+      readonly type: "board";
+      readonly input: string;
+      readonly items: readonly BoardItem[];
+      readonly removed: readonly number[];
+      /** How many questions there are, which can be more than the list holds. */
+      readonly total: number;
+      readonly reset: boolean;
+    }
+  /** For a viewer: the questions they asked, and the ones they upvoted, on a public list. */
+  | {
+      readonly type: "own-questions";
+      readonly input: string;
+      readonly items: readonly OwnQuestion[];
+      readonly voted: readonly number[];
+    }
   /** For a viewer: someone's reaction, on inputs whose reactions are public. */
   | { readonly type: "reacted"; readonly input: string; readonly emoji: string }
   /** For a viewer: an answer was accepted. */
@@ -166,6 +219,8 @@ export type LiveErrorCode =
   | "unsupported-protocol"
   | "not-allowed"
   | "room-not-found"
+  /** For the presenter, whose room was deleted along with its responses. */
+  | "room-deleted"
   | "room-full"
   | "relay-full"
   | "too-many-messages"
@@ -174,11 +229,21 @@ export type LiveErrorCode =
   | "log-full"
   | "name-required";
 
-/** Errors that end a connection, rather than refusing one message. */
+/**
+ * Errors that end a connection, rather than refusing one message. A `bad-message` ends it only
+ * when joining.
+ */
 export const FATAL_ERRORS: ReadonlySet<LiveErrorCode> = new Set([
-  "bad-message",
   "unsupported-protocol",
   "not-allowed",
+  "room-not-found",
+  "room-deleted",
+  "room-full",
+  "relay-full",
+]);
+
+/** Fatal errors that can pass by themselves, so clients keep trying, slowly. */
+export const TEMPORARY_ERRORS: ReadonlySet<LiveErrorCode> = new Set([
   "room-not-found",
   "room-full",
   "relay-full",

@@ -2,6 +2,7 @@ import { readFileSync } from "fs";
 import { builtinModules } from "module";
 import { join } from "path";
 import dts from "unplugin-dts/vite";
+import { fileURLToPath } from "url";
 import { defineConfig, Plugin } from "vite";
 
 import { buildLivePages, LIVE_PAGES, LIVE_PAGES_DIRECTORY } from "./scripts/buildLivePages.mjs";
@@ -11,6 +12,10 @@ const { version } = JSON.parse(readFileSync(new URL("./package.json", import.met
 export default defineConfig({
   // Relays show which version they run on their admin page
   define: { __PRESENTER_VERSION__: JSON.stringify(version) },
+  // Its version for browsers, which Vite would choose, only throws an error
+  resolve: {
+    alias: { ws: fileURLToPath(new URL("node_modules/ws/wrapper.mjs", import.meta.url)) },
+  },
   build: {
     lib: {
       entry: {
@@ -23,6 +28,7 @@ export default defineConfig({
         markdown: "src/markdown/index.ts",
         live: "src/live/index.ts",
         relay: "src/live/relay/index.ts",
+        "relay-cloudflare": "src/live/relay/cloudflare/index.ts",
         vite: "src/vite/index.ts",
         cli: "src/export/cli/cli.ts",
       },
@@ -30,6 +36,8 @@ export default defineConfig({
       fileName: (format, entryName) => `${entryName}.${format === "es" ? "mjs" : "js"}`,
     },
     minify: false,
+    // Leaves alone where ws looks for faster native versions of its own code, which it can do without
+    commonjsOptions: { ignore: ["bufferutil", "utf-8-validate"] },
     rollupOptions: {
       // Other dependencies are small, so they're included in the build
       external: [
@@ -37,6 +45,7 @@ export default defineConfig({
         "pptxgenjs",
         "skia-canvas",
         "vite",
+        "cloudflare:workers",
         /^three(\/|$)/,
         /^@mathjax\//,
       ],
@@ -44,7 +53,12 @@ export default defineConfig({
   },
   plugins: [
     livePages(),
-    dts({ entryRoot: "src", include: ["src"], exclude: ["**/*.test.ts", "src/live/pages/**"] }),
+    dts({
+      entryRoot: "src",
+      include: ["src"],
+      exclude: ["**/*.test.ts", "src/live/pages/**"],
+      aliasesExclude: ["ws"],
+    }),
   ],
 });
 

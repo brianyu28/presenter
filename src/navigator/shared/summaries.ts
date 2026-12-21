@@ -1,12 +1,16 @@
-import { Child, h, icon } from "../../live/pages/shared/dom";
+import { Child, h, icon, plural } from "../../live/pages/shared/dom";
 import { InputSpec, QuestionsSpec, TextSpec } from "../../live/protocol/inputs";
 import { LiveResponse, ResponseLog, sortQuestions } from "../../live/protocol/log";
 import { ReactionEvent, ReviewChange } from "../../live/protocol/messages";
 
 /** What summaries need from the page, to moderate responses. */
 export interface SummaryContext {
+  readonly canModerate: boolean;
   review(entry: number, change: ReviewChange): void;
-  /** Reactions since the remote or navigator connected. */
+  /** How many of a group's responses to list. */
+  limit(group: string): number;
+  showMore(group: string): void;
+  /** How many reactions there have been, and the latest. */
   reactions(input: string): {
     readonly totals: ReadonlyMap<string, number>;
     readonly recent: readonly ReactionEvent[];
@@ -99,7 +103,7 @@ export function summarize(log: ResponseLog, spec: InputSpec, context: SummaryCon
                   null,
                   h("span", { class: "reaction-emoji" }, reaction.emoji),
                   h("span", { class: "feed-name" }, reaction.name ?? "Someone"),
-                  h("span", { class: "feed-time" }, ago(reaction.time)),
+                  timeAgo(reaction.time, "feed-time"),
                 ),
               ),
             ),
@@ -193,8 +197,6 @@ function distribution(
   );
 }
 
-const MAX_LISTED = 50;
-
 /**
  * Text responses or questions in groups, featured, awaiting approval, shown and hidden, with
  * buttons to moderate them. Questions are sorted by votes and can be marked answered.
@@ -208,6 +210,7 @@ function moderatedGroups(
   const isQuestions = spec.kind === "questions";
   const review = (response: LiveResponse, change: ReviewChange) => () =>
     context.review(response.id, change);
+  const isDisabled = !context.canModerate;
   const isShown = (response: LiveResponse) =>
     moderated ? response.approved === true : response.approved !== false;
   // As slides see them: the latest ones featured, up to the most the input allows
@@ -228,6 +231,15 @@ function moderatedGroups(
   const shown = rest.filter(isShown);
   const hidden = rest.filter((response) => response.approved === false);
   const votes = (response: LiveResponse) => (isQuestions ? response.votes : undefined);
+  const star = (isFeatured: boolean, onclick: () => void) =>
+    starButton(isFeatured, onclick, isDisabled);
+  const action = (label: string, tone: "approve" | "hide" | "secondary", onclick: () => void) =>
+    h("button", { class: `action ${tone}`, type: "button", disabled: isDisabled, onclick }, label);
+  const group = (
+    heading: string | null,
+    items: readonly LiveResponse[],
+    draw: (response: LiveResponse) => HTMLElement,
+  ) => listGroup(heading, items, draw, context);
   return [
     group("Featured", featured, (response) =>
       item(
@@ -267,31 +279,44 @@ function moderatedGroups(
   ];
 }
 
-function group(
+function listGroup(
   heading: string | null,
   responses: readonly LiveResponse[],
   draw: (response: LiveResponse) => HTMLElement,
+  context: SummaryContext,
 ): Child {
   if (responses.length === 0) {
     return null;
   }
-  const extra = responses.length - MAX_LISTED;
+  const key = heading ?? "";
+  const limit = context.limit(key);
+  const extra = responses.length - limit;
   return h(
     "div",
-    { class: "group", "data-group": heading?.toLowerCase().split(" ")[0] ?? null },
+    { class: "group", key, "data-group": heading?.toLowerCase().split(" ")[0] ?? null },
     heading === null ? null : h("p", { class: "group-head" }, `${heading} · ${responses.length}`),
-    h("ul", { class: "responses" }, responses.slice(0, MAX_LISTED).map(draw)),
-    extra > 0 ? h("p", { class: "more" }, `And ${extra} more`) : null,
+    h("ul", { class: "responses" }, responses.slice(0, limit).map(draw)),
+    extra > 0
+      ? h(
+          "button",
+          { class: "action secondary more", type: "button", onclick: () => context.showMore(key) },
+          `Show more (${extra.toLocaleString()})`,
+        )
+      : null,
   );
 }
 
 function item(response: LiveResponse, actions: readonly Child[], votes?: number): HTMLElement {
   return h(
     "li",
-    { class: "response", "data-answered": response.answered ? "" : null },
+    { class: "response", key: String(response.id), "data-answered": response.answered ? "" : null },
     votes === undefined
       ? null
-      : h("span", { class: "votes", "aria-label": `${votes} votes` }, String(votes)),
+      : h(
+          "span",
+          { class: "votes", role: "img", "aria-label": plural(votes, "vote", "votes") },
+          String(votes),
+        ),
     h(
       "div",
       { class: "response-main" },
@@ -301,7 +326,7 @@ function item(response: LiveResponse, actions: readonly Child[], votes?: number)
         { class: "response-meta" },
         response.name ?? "Anonymous",
         " · ",
-        ago(response.time),
+        timeAgo(response.time),
         response.answered ? " · Answered" : null,
       ),
       h("div", { class: "actions" }, actions),
@@ -310,28 +335,21 @@ function item(response: LiveResponse, actions: readonly Child[], votes?: number)
 }
 
 /** A star that features a response, or that's filled and stops featuring it. */
-function star(isFeatured: boolean, onclick: () => void): HTMLElement {
-  const label = isFeatured ? "Unfeature" : "Feature";
+function starButton(isFeatured: boolean, onclick: () => void, disabled: boolean): HTMLElement {
   return h(
     "button",
     {
       class: "action star",
       type: "button",
-      title: label,
-      "aria-label": label,
+      title: isFeatured ? "Unfeature" : "Feature",
+      // The label stays the same, since being pressed says the rest
+      "aria-label": "Feature",
       "aria-pressed": String(isFeatured),
+      disabled,
       onclick,
     },
     icon("star", isFeatured ? "icon filled" : "icon"),
   );
-}
-
-function action(
-  label: string,
-  tone: "approve" | "hide" | "secondary",
-  onclick: () => void,
-): HTMLElement {
-  return h("button", { class: `action ${tone}`, type: "button", onclick }, label);
 }
 
 function numbers(responses: readonly LiveResponse[]): number[] {
@@ -352,6 +370,21 @@ function median(values: readonly number[]): number {
 
 function format(value: number): string {
   return value.toLocaleString(undefined, { maximumFractionDigits: 2 });
+}
+
+/** How long ago something was, which `updateTimes` keeps current. */
+function timeAgo(time: number, className: string = ""): HTMLElement {
+  return h("span", { class: className || undefined, "data-time": String(time) }, ago(time));
+}
+
+/** Updates how long ago things in an element were. */
+export function updateTimes(element: Element): void {
+  for (const time of element.querySelectorAll<HTMLElement>("[data-time]")) {
+    const text = ago(Number(time.dataset.time));
+    if (time.textContent !== text) {
+      time.textContent = text;
+    }
+  }
 }
 
 function ago(time: number): string {

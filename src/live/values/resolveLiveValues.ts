@@ -1,6 +1,9 @@
+import { Text } from "../../objects/Text";
 import { Animate } from "../../types/Animate";
 import { Easing } from "../../types/Easing";
 import { SlideObject } from "../../types/SlideObject";
+import { isDeepEqual } from "../../utils/core/isDeepEqual";
+import { getCountingDecimals, VALUE_DECIMALS } from "../../utils/objects/text/getTextContent";
 import { liveStore } from "./liveStore";
 import { isLiveValue, LIVE_VALUE, LiveData, LiveValue, liveValueRegistry } from "./LiveValue";
 
@@ -27,16 +30,15 @@ function pick(object: object, keys: readonly string[]): Props {
   return Object.fromEntries(keys.map((key) => [key, (object as Props)[key]]));
 }
 
-function read(object: object, keys: readonly string[], data: LiveData): Props {
-  return Object.fromEntries(
-    keys.map((key) => [key, readSafely((object as Props)[key] as LiveValue<unknown>, data)]),
-  );
-}
-
 /** Returns an object with its live values read, or the object itself if it has none. */
 export function resolveLiveProps<T extends object>(object: T): T {
   const keys = getLiveKeys(object);
-  return keys === null ? object : { ...object, ...read(object, keys, liveStore.data()) };
+  if (keys === null) {
+    return object;
+  }
+  const data = liveStore.data();
+  const values = keys.map((key) => [key, readSafely((object as Props)[key], data)]);
+  return { ...object, ...Object.fromEntries(values) };
 }
 
 /** Returns the live values among an object's properties, to put back after resolving them. */
@@ -45,17 +47,56 @@ export function getLiveProps(object: object): Props | null {
   return keys === null ? null : pick(object, keys);
 }
 
-interface LiveTransition {
+/** How a live value is changing, where it's used. */
+interface LiveChange {
   /** The live store's version that `to` was read at. */
   version: number;
   start: number;
-  from: Props;
-  to: Props;
+  from: unknown;
+  to: unknown;
   /** What was last drawn, to change from smoothly if the data changes again partway. */
-  shown: Props;
+  shown: unknown;
+  /** For a number that a text object is counting, how many decimal places it was drawn with. */
+  shownDecimals: number | null;
 }
 
-const transitions = new WeakMap<SlideObject, LiveTransition>();
+/**
+ * Changes by object, then live value, then property. A build can give a property another live value,
+ * and previews can draw other builds than the one that's showing, so each has its own.
+ */
+const changes = new WeakMap<SlideObject, WeakMap<object, Map<string, LiveChange>>>();
+
+function getChange(original: SlideObject, key: string, value: object, data: LiveData): LiveChange {
+  let byValue = changes.get(original);
+  if (byValue === undefined) {
+    byValue = new WeakMap();
+    changes.set(original, byValue);
+  }
+  let byKey = byValue.get(value);
+  if (byKey === undefined) {
+    byKey = new Map();
+    byValue.set(value, byKey);
+  }
+
+  const { version } = liveStore;
+  let change = byKey.get(key);
+  if (change === undefined) {
+    const to = readSafely(value, data);
+    change = { version, start: -Infinity, from: to, to, shown: to, shownDecimals: null };
+    byKey.set(key, change);
+  } else if (change.version !== version) {
+    const to = readSafely(value, data);
+    // Lists are read anew when anything changes, which isn't a change if they hold the same things
+    if (!isDeepEqual(change.to, to)) {
+      const isFinished = liveStore.changedAt - change.start >= LIVE_CHANGE_DURATION;
+      change.from = isFinished ? change.to : change.shown;
+      change.to = to;
+      change.start = liveStore.changedAt;
+    }
+    change.version = version;
+  }
+  return change;
+}
 
 /**
  * Reads the live values in a slide's object state, as the last step of finding how a slide looks.
@@ -80,42 +121,36 @@ export function resolveObjectState(
     if (keys === null) {
       continue;
     }
-    const target = read(state, keys, data);
-
-    let transition = transitions.get(original);
-    if (transition === undefined || !haveSameKeys(transition.to, target)) {
-      transition = {
-        version: liveStore.version,
-        start: -Infinity,
-        from: target,
-        to: target,
-        shown: target,
-      };
-      transitions.set(original, transition);
-    } else if (transition.version !== liveStore.version) {
-      if (!shallowEqual(transition.to, target)) {
-        transition.from = transition.shown;
-        transition.to = target;
-        transition.start = liveStore.changedAt;
+    const values: Props = {};
+    // Properties that began to change at the same time animate together, like a text object's
+    // `text` and `value` when a live value goes from one to the other
+    const running = new Map<number, [key: string, change: LiveChange][]>();
+    for (const key of keys) {
+      const change = getChange(original, key, (state as unknown as Props)[key] as object, data);
+      if (now - change.start < LIVE_CHANGE_DURATION) {
+        values[key] = change.from;
+        const others = running.get(change.start) ?? [];
+        running.set(change.start, [...others, [key, change]]);
+      } else {
+        values[key] = change.to;
+        change.shown = change.to;
+        change.shownDecimals = null;
       }
-      transition.version = liveStore.version;
     }
 
-    const elapsed = now - transition.start;
-    if (elapsed >= LIVE_CHANGE_DURATION || shallowEqual(transition.from, transition.to)) {
-      transition.shown = transition.to;
-      objectState.set(original, { ...state, ...transition.to } as SlideObject);
-      continue;
+    let object = { ...state, ...values } as SlideObject;
+    for (const [start, group] of running) {
+      const decimals = group.find(([key]) => key === "value")?.[1].shownDecimals ?? null;
+      const from = decimals === null ? object : { ...object, [VALUE_DECIMALS]: decimals };
+      const to = Object.fromEntries(group.map(([key, { to }]) => [key, to]));
+      const proportion = Easing.CUBIC(Math.max(0, now - start) / LIVE_CHANGE_DURATION);
+      object = animateObject(from, Animate(original, to, LIVE_CHANGE_DURATION), proportion);
+      for (const [key, change] of group) {
+        change.shown = (object as unknown as Props)[key];
+        change.shownDecimals = key === "value" ? getCountingDecimals(object as Text) : null;
+      }
     }
-
-    const proportion = Easing.CUBIC(Math.max(0, elapsed) / LIVE_CHANGE_DURATION);
-    const animated = animateObject(
-      { ...state, ...transition.from } as SlideObject,
-      Animate(original, transition.to as Partial<SlideObject>, LIVE_CHANGE_DURATION),
-      proportion,
-    );
-    transition.shown = pick(animated, keys);
-    objectState.set(original, animated);
+    objectState.set(original, object);
   }
 }
 
@@ -127,25 +162,11 @@ export function isLiveChangeRunning(): boolean {
   return performance.now() - liveStore.changedAt < LIVE_CHANGE_DURATION;
 }
 
-function readSafely(value: LiveValue<unknown>, data: LiveData): unknown {
+function readSafely(value: unknown, data: LiveData): unknown {
   try {
-    return value[LIVE_VALUE](data);
+    return (value as LiveValue<unknown>)[LIVE_VALUE](data);
   } catch (error) {
     console.error("A live value couldn't be read:", error);
     return undefined;
   }
-}
-
-function haveSameKeys(a: Props, b: Props): boolean {
-  const aKeys = Object.keys(a);
-  return aKeys.length === Object.keys(b).length && aKeys.every((key) => key in b);
-}
-
-function shallowEqual(a: Props, b: Props): boolean {
-  for (const key in b) {
-    if (!Object.is(a[key], b[key])) {
-      return false;
-    }
-  }
-  return true;
 }

@@ -16,9 +16,18 @@ export function getTextContent(text: Text): TextContent {
     return text.text;
   }
   const format = text.format ?? null;
+  const decimals = getCountingDecimals(text);
   if (typeof format === "function") {
-    return format(value);
+    return format(decimals === null ? value : roundForFunction(value, decimals));
   }
-  const decimals = (text as Text & { [VALUE_DECIMALS]?: number })[VALUE_DECIMALS] ?? null;
   return formatNumber(value, format, decimals);
+}
+
+/** Returns how many decimal places a text object's number has while it counts, or null otherwise. */
+export function getCountingDecimals(text: Text): number | null {
+  return (text as Text & { [VALUE_DECIMALS]?: number })[VALUE_DECIMALS] ?? null;
+}
+
+function roundForFunction(value: number, decimals: number): number {
+  return Number(value.toFixed(Math.min(decimals, 10)));
 }

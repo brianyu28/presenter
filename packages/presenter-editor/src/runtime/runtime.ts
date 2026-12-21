@@ -1,4 +1,4 @@
-import type { BrowserCanvasRenderer, SlideObject } from "presenter";
+import type { BrowserCanvasRenderer, SlideObject, Text } from "presenter";
 
 import { ListSite, SiteId, THREE_MODULE_URL } from "../shared/protocol";
 
@@ -56,6 +56,9 @@ const MAX_RESULT_SIZE = 5000;
 export class Runtime {
   renderer: BrowserCanvasRenderer | null = null;
 
+  /** The presentation's own copy of Presenter.js, which might be from before some of its functions */
+  library: Partial<typeof import("presenter")> | null = null;
+
   /** The calls that led to each object and animation, starting with the innermost. */
   readonly framesByObject = new WeakMap<object, Frame[]>();
 
@@ -112,6 +115,19 @@ export class Runtime {
       this.lists.push({ site, parentSite, elements: elements as object[][] });
     }
     return items;
+  }
+
+  /** Returns what a text object shows, which is written the same way as on the slide. */
+  getTextContent(text: Text): unknown {
+    try {
+      const content = this.library?.getTextContent?.(text);
+      if (content !== undefined) {
+        return content;
+      }
+    } catch {
+      // A format can be a function that doesn't work for every number
+    }
+    return typeof text.value === "number" ? String(text.value) : text.text;
   }
 
   /**

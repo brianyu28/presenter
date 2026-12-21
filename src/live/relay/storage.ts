@@ -22,12 +22,15 @@ export interface RelayStorage {
   readonly persistent: boolean;
 }
 
-/** An invite, which lets someone open rooms without the relay's secret until it's deleted. */
+/**
+ * An invite, which lets someone open new rooms without the relay's secret, and only those rooms,
+ * until it's deleted.
+ */
 export interface Invite {
   readonly id: string;
   /** Who it's for, as a note to the relay's owner. */
   readonly name: string;
-  /** Rooms it can open must start with this, like "alice-". Empty allows any room. */
+  /** The rooms' names must start with this, like "alice-". Empty allows any room. */
   readonly prefix: string;
   /** When it was made, in milliseconds since 1970. */
   readonly created: number;

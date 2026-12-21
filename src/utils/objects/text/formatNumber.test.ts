@@ -1,0 +1,13 @@
+import { formatNumber } from "./formatNumber";
+
+test("numbers are written with the decimal places they have, unless they don't end", () => {
+  expect(formatNumber(3.14159, null)).toBe("3.14159");
+  expect(formatNumber(0.1 + 0.2, null)).toBe("0.3");
+  expect(formatNumber(1 / 3, null)).toBe("0.333");
+  expect(formatNumber(1 / 3, { style: "percent" })).toBe("33.3%");
+});
+
+test("a format that isn't valid still shows the number", () => {
+  jest.spyOn(console, "warn").mockImplementation(() => {});
+  expect(formatNumber(3.5, { minimumFractionDigits: 2, maximumFractionDigits: 1 })).toBe("3.5");
+});

@@ -1,3 +1,4 @@
+import { LiveProps } from "../../live/values/LiveValue";
 import { SlideObject } from "../../types/SlideObject";
 import { THREE_MESH_DEFAULTS, ThreeMesh } from "./ThreeMesh";
 import { ThreeObjectType } from "./ThreeObjectType";
@@ -16,7 +17,7 @@ export interface ThreePresenterGroup extends ThreeMesh {
 
 export function ThreePresenterGroup(
   objects: SlideObject[],
-  props: Partial<Omit<ThreePresenterGroup, "objects">> | null = null,
+  props: LiveProps<Omit<ThreePresenterGroup, "objects">> | null = null,
 ): ThreePresenterGroup {
   return SlideObject({
     objectType: ThreeObjectType.PRESENTER_GROUP,
@@ -27,6 +28,6 @@ export function ThreePresenterGroup(
     textureWidth: null,
     textureHeight: null,
     doubleSided: true,
-    ...props,
+    ...(props as Partial<ThreePresenterGroup> | null),
   });
 }

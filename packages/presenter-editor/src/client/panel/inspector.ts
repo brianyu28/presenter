@@ -153,6 +153,8 @@ const LABELS: Record<string, string> = {
   fontStyle: "Style",
   lineSpacing: "Line spacing",
   letterSpacing: "Letter spacing",
+  value: "Value",
+  format: "Format",
   length: "Letters shown",
   paragraphs: "Paragraphs shown",
   bulletedList: "Bulleted list",
@@ -267,6 +269,8 @@ function getPropertyLabel(key: string): string {
 
 interface FieldProps {
   readonly key: string;
+  /** What to call the property, if it's not what it's usually called */
+  readonly label?: string;
   readonly input: HTMLElement;
   /** Code that the value comes from, which opens the code when it's clicked */
   readonly hint: Child;
@@ -284,17 +288,18 @@ export function createField({
   isLocked,
   isWide = isWideInput(input),
   key,
+  label: name = getPropertyLabel(key),
 }: FieldProps): HTMLElement {
   const classNames = ["field", isAnimated && "animated", isLocked && "locked"];
   if (input instanceof HTMLInputElement && input.type === "checkbox") {
     // A checkbox's label goes after it, as it does everywhere else
     return createElement("div", { className: [...classNames, "check"].filter(Boolean).join(" ") }, [
-      createElement("label", { title: key }, [input, getPropertyLabel(key)]),
+      createElement("label", { title: key }, [input, name]),
       hint,
     ]);
   }
   // Every other kind of field has its label above it, so that labels are never cut short
-  const label = createElement("label", { title: key }, [getPropertyLabel(key)]);
+  const label = createElement("label", { title: key }, [name]);
   label.addEventListener("click", () => input.focus());
   return createElement(
     "div",
@@ -320,6 +325,8 @@ export function makeScrubbable(
   onPreview: (value: number) => void,
   onCommit: (value: number) => void,
   onCancel: () => void,
+  /** How much the number changes for each pixel */
+  step = FRACTION_KEYS.test(key) ? 0.01 : 1,
 ): void {
   label.classList.add("scrub");
   label.addEventListener("pointerdown", (event) => {
@@ -329,8 +336,7 @@ export function makeScrubbable(
     event.preventDefault();
     const startValue = input.valueAsNumber;
     const startX = event.clientX;
-    const step = FRACTION_KEYS.test(key) ? 0.01 : 1;
-    const places = step < 1 ? 2 : 0;
+    const places = Math.max(0, -Math.round(Math.log10(step)));
     let value = startValue;
     let hasMoved = false;
     label.setPointerCapture(event.pointerId);

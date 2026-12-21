@@ -48,6 +48,10 @@
       "import": "./dist/relay.mjs",
       "require": "./dist/relay.js"
     },
+    "./relay/cloudflare": {
+      "types": "./dist/live/relay/cloudflare/index.d.ts",
+      "import": "./dist/relay-cloudflare.mjs"
+    },
     "./vite": {
       "types": "./dist/vite/index.d.ts",
       "import": "./dist/vite.mjs",
@@ -85,7 +89,8 @@
     "@mathjax/src": "^4.1.3",
     "pptxgenjs": "^4.0.1",
     "skia-canvas": "^4.0.2",
-    "three": ">=0.185.1"
+    "three": ">=0.185.1",
+    "vite": ">=6"
   },
   "peerDependenciesMeta": {
     "@mathjax/mathjax-newcm-font": {
@@ -102,6 +107,9 @@
     },
     "three": {
       "optional": true
+    },
+    "vite": {
+      "optional": true
     }
   },
   "devDependencies": {
@@ -113,6 +121,7 @@
     "@types/jest": "^30.0.0",
     "@types/node": "^25.5.2",
     "@types/three": "^0.187.0",
+    "@types/ws": "^8.18.2",
     "d3-ease": "^3.0.1",
     "esbuild": "0.25.12",
     "eslint": "^9.35.0",
@@ -135,7 +144,8 @@
     "typescript-eslint": "^8.58.0",
     "unplugin-dts": "^1.1.2",
     "uqr": "0.1.3",
-    "vite": "^6.4.3"
+    "vite": "^6.4.3",
+    "ws": "^8.23.2"
   },
   "lint-staged": {
     "**/*": [

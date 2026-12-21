@@ -78,7 +78,7 @@ export interface Text extends SlideObject, TextStyle {
   /**
    * How to write `value`: the options of `Intl.NumberFormat`, with an optional `prefix`, `suffix`
    * and `locale`, or a function that returns the text to show. If `null`, writes the number in
-   * "en-US" with as many decimal places as it has. While a number counts, it's rounded to as many
+   * "en-US" with as many decimal places as it has, or 3 for numbers like a third. While a number counts, it's rounded to as many
    * decimal places as the numbers it's counting between, unless the format says how to round.
    */
   readonly format: TextFormat | null;
