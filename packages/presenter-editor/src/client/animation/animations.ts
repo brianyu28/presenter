@@ -1,5 +1,6 @@
-import type { Slide } from "presenter";
+import type { Interpolator, Slide } from "presenter";
 
+import type { TextInterpolatorName } from "../../shared/protocol";
 import { areEqual } from "../values";
 
 export type Build = Slide["animations"][number];
@@ -162,4 +163,30 @@ export function getClockText(milliseconds: number): string {
 /** Writes what an animation is and does, like “Fade in – Title”. */
 export function getPartText({ label, name }: { label: string; name: string }): string {
   return label === "" ? name : `${name} – ${label}`;
+}
+
+/**
+ * Returns which of Presenter.js's interpolators for text an animation uses, null if it fades text as
+ * usual, or "custom" if it has one of its own. The presentation has its own copies of them, so
+ * they're told apart by what they do.
+ */
+export function getTextInterpolator(animation: Animation): TextInterpolatorName | "custom" | null {
+  const interpolators = (animation as { interpolators?: Interpolator<unknown>[] | null })
+    .interpolators;
+  try {
+    const interpolator = interpolators?.find(({ check }) => check("abcd", "text"));
+    if (interpolator === undefined) {
+      return null;
+    }
+    // Retyping erases back to "ab" and then types, while switching changes at once
+    const halfway = interpolator.interpolate("abcd", "abxy", 0.5, "text");
+    const start = interpolator.interpolate("abcd", "abxy", 0, "text");
+    return halfway === "ab"
+      ? "retypeText"
+      : halfway === "abxy" && start === "abcd"
+        ? "switchText"
+        : "custom";
+  } catch {
+    return "custom";
+  }
 }

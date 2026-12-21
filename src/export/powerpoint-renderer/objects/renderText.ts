@@ -9,6 +9,7 @@ import { Size } from "../../../types/Size";
 import { getBoundingBox } from "../../../utils/layout/getBoundingBox";
 import { clampCornerRadius } from "../../../utils/objects/rectangle/clampCornerRadius";
 import { getTextBoxStyle, isTextBoxVisible } from "../../../utils/objects/text/getTextBoxStyle";
+import { getTextContent } from "../../../utils/objects/text/getTextContent";
 import { getTextLines } from "../../../utils/objects/text/getTextLines";
 import { getTextStyleFromText } from "../../../utils/objects/text/getTextStyleFromText";
 import { PowerPointObjectRenderer } from "../types/PowerPointObjectRenderer";
@@ -180,7 +181,7 @@ function getPptxTextForBlock(
   targetOpacity: number,
 ) {
   const style = getTextStyleFromText(text);
-  const lines = getTextLines(text.text).map((line) => {
+  const lines = getTextLines(getTextContent(text)).map((line) => {
     const [measurements = []] = getTextUnitMeasurements([line.units], style, ctx);
     // PowerPoint's line spacing is a multiple of the font's own line height, not the font size
     const lineAdvance = Math.max(...measurements.map((unit) => unit.lineAdvance));

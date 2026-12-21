@@ -60,19 +60,23 @@ export function createPropertyInput(
     return select;
   }
 
-  // A 3D scene's shadow floor is optional, and text's box can fit its text. Either is left empty.
+  // A 3D scene's shadow floor is optional, and text's box can fit its text. Either is left empty,
+  // as is the number of text that shows its text instead.
   const emptyLabel =
     key === "shadowFloorY"
       ? "None"
       : objectType === "Text" && (key === "width" || key === "height")
         ? "Fit"
-        : null;
+        : objectType === "Text" && key === "value"
+          ? "None"
+          : null;
   if (emptyLabel !== null && (value === null || typeof value === "number")) {
     const input = createElement("input", {
       type: "number",
       step: "any",
       placeholder: emptyLabel,
-      value: value === null ? "" : String(Number(value.toFixed(3))),
+      ...(key === "value" && { title: "A number to show instead of the text" }),
+      value: value === null ? "" : String(key === "value" ? value : Number(value.toFixed(3))),
       onchange: () => {
         // Something that isn't a number yet, like "-", reads as empty, which would clear it
         if (input.validity.badInput) {

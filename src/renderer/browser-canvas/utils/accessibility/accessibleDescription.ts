@@ -3,6 +3,7 @@ import { ObjectType } from "../../../../types/ObjectType";
 import { Slide } from "../../../../types/Slide";
 import { SlideObject } from "../../../../types/SlideObject";
 import { getParagraphOpacity } from "../../../../utils/objects/text/getParagraphOpacity";
+import { getTextContent } from "../../../../utils/objects/text/getTextContent";
 import { getUnitsLength } from "../../../../utils/objects/text/getTextContentLength";
 import { getTextLines } from "../../../../utils/objects/text/getTextLines";
 import { getObjectChildren } from "../../../../utils/presentation/getObjectChildren";
@@ -81,7 +82,7 @@ function isTextObject(object: SlideObject): object is Text {
 function getTextDescription(text: Text): string {
   let remainingLength = text.length;
 
-  return getTextLines(text.text)
+  return getTextLines(getTextContent(text))
     .flatMap(({ marker, paragraph, units }) => {
       // Paragraphs that are fading in are described, so that they're read out as soon as they appear
       if (getParagraphOpacity(text.paragraphs, paragraph) === 0) {

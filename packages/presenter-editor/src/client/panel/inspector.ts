@@ -16,7 +16,7 @@ interface PropertyGroup {
 const GROUPS: readonly PropertyGroup[] = [
   {
     name: "Text",
-    keys: ["text", "alignment", "lineSpacing"],
+    keys: ["text", "value", "format", "alignment", "lineSpacing"],
     minorKeys: ["length", "paragraphs"],
     objectType: "Text",
   },
@@ -209,6 +209,8 @@ export function groupProperties(
   objectType: string,
   properties: [string, unknown][],
   isSetInCode: (key: string) => boolean,
+  /** Whether a property that's usually shown is rarely needed for this object */
+  isMinorHere: (key: string) => boolean = () => false,
 ): GroupedProperties[] {
   const remaining = new Map(properties);
   const take = (keys: readonly string[]) =>
@@ -229,8 +231,9 @@ export function groupProperties(
   const groups = definitions
     .filter((group) => group.objectType === undefined || group.objectType === objectType)
     .map(({ isMinor = false, keys, minorKeys = [], name }) => {
-      const main = take(keys);
-      const minor = take(minorKeys);
+      const taken = take(keys);
+      const main = taken.filter(([key]) => !isMinorHere(key));
+      const minor = [...taken.filter((entry) => !main.includes(entry)), ...take(minorKeys)];
       // Anything that the code sets is worth seeing
       const shown = minor.filter(([key]) => isSetInCode(key));
       return {

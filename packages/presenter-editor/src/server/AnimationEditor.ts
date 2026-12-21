@@ -31,6 +31,7 @@ import {
   SlideCode,
 } from "./SlideCode";
 import { getCalleeName, SourceModule, SourceModules } from "./SourceModules";
+import { setTextInterpolator } from "./textInterpolators";
 import { getStaticValue } from "./traceProperties";
 
 type Request<K extends keyof Api> = Parameters<Api[K]>[0];
@@ -209,6 +210,16 @@ export class AnimationEditor {
       path: [],
       properties: [{ key, text }],
     });
+    return this.slideCode.apply(draft);
+  }
+
+  setTextInterpolator({
+    interpolator,
+    site,
+  }: Request<"setTextInterpolator">): Promise<HistoryState> {
+    const { call, module } = this.slideCode.getCall(site);
+    const draft = this.slideCode.createDraft(module);
+    setTextInterpolator(draft, call, interpolator);
     return this.slideCode.apply(draft);
   }
 

@@ -1,6 +1,7 @@
 import type { TextContent, TextParagraph, TextUnit } from "presenter";
 
 import type { Expression } from "../../shared/protocol";
+import { isPlainFormat } from "../text/numberText";
 import { areEqual, ENUMS, getHexString, isColor } from "../values";
 
 type TextLineCode = Extract<Expression, { kind: "text" }>["lines"][number];
@@ -46,9 +47,21 @@ export function getValueCode(key: string, value: unknown): ValueCode | null {
   if (key === "latex" && typeof value === "string") {
     return { text: getLatexCode(value), imports: [] };
   }
+  if (key === "format" && isPlainFormat(value)) {
+    return { text: getRecordCode(value), imports: [] };
+  }
   return value === null || ["string", "boolean"].includes(typeof value)
     ? { text: JSON.stringify(value), imports: [] }
     : null;
+}
+
+/** Returns code for an object of plain values, like a number format's options. */
+function getRecordCode(record: object): string {
+  const entries = Object.entries(record).map(
+    ([name, value]) =>
+      `${/^[A-Za-z_$][\w$]*$/.test(name) ? name : JSON.stringify(name)}: ${JSON.stringify(value)}`,
+  );
+  return entries.length === 0 ? "{}" : `{ ${entries.join(", ")} }`;
 }
 
 /**

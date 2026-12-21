@@ -1560,6 +1560,29 @@ details.group:not([open]) > summary {
   margin: 0;
 }
 
+/* How a text writes its number: its kind, then decimals, then what goes before and after it */
+.format-input {
+  display: grid;
+  gap: 6px 8px;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+}
+
+.format-input :is(input, select) {
+  width: 100%;
+}
+
+.format-part {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.format-part > span {
+  color: var(--muted);
+  font-size: 11px;
+}
+
 /* Fields for the lines that the cursor is on, right below the text */
 .bullet-fields {
   grid-column: 1 / -1;
@@ -2086,6 +2109,31 @@ summary:hover {
 
 .equation-status.error {
   color: light-dark(#c62828, #ff6b6b);
+}
+
+/* Changes the number that a text shows, below or above the text */
+.number-editor {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: var(--shadow-popover);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  position: absolute;
+  width: 200px;
+  z-index: 2;
+}
+
+.number-field {
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.number-status {
+  color: var(--muted);
+  font-size: 11px;
 }
 
 .text-field {

@@ -11,9 +11,10 @@ import {
   TraceStep,
 } from "../../shared/protocol";
 import { Holder } from "../session/objects";
+import { getTextValue } from "../text/numberText";
 import { HelperTarget, solveHelper } from "./solveHelper";
 import { areEqual, simplifyNumber } from "../values";
-import { getTextCode, getValueCode, isPresenterConstant } from "./valueCode";
+import { getTextCode, getValueCode, isPlainCode, isPresenterConstant } from "./valueCode";
 
 /** A way to change the code that gives a property its value. */
 type Edit = { readonly module: ModuleKey } & (
@@ -216,6 +217,55 @@ export function getNewPropertySource(
   const copyCount = runtime.callCounts.get(step.site) ?? 1;
   const choice = { edits: getEdits(step, false, false), subject: null, copyCount, item: null };
   return { ...NO_SOURCE, site: step.site, choice };
+}
+
+/**
+ * Returns what a property is compared with to find the code that gives it its value. A text
+ * object's first argument gives its number if it's a number, like `Text(85)`, or else its text, so
+ * either property can change it, which turns text into a number or back.
+ */
+export function getContentHolder(
+  holder: Holder,
+  key: string,
+  traces: Record<string, PropertyTrace> | undefined,
+): Holder {
+  if (holder.isAnimation || traces?.[key]?.isContent !== true || !["text", "value"].includes(key)) {
+    return holder;
+  }
+  const { props } = holder;
+  // Unless the number is set in the text's props, the first argument could be what gives it
+  const isValueContent = traces["value"]?.isContent === true;
+  const content = isValueContent ? (getTextValue(props) ?? props["text"]) : props["text"];
+  return { ...holder, props: { ...props, [key]: content } };
+}
+
+/** Properties of text objects that are left out of the code, rather than written as `null`. */
+const REMOVABLE_TEXT_KEYS = new Set(["value", "format"]);
+
+/**
+ * Removes a text's number or its format from its props when it no longer has one, rather than
+ * writing `value: null` or `format: null`, which is what they are when they're left out.
+ */
+export function withRemovals(edit: PlannedEdit, targets: Target[]): PlannedEdit {
+  let { changes } = edit;
+  for (const { key, source, value } of targets) {
+    const removal =
+      value === null && REMOVABLE_TEXT_KEYS.has(key) && source.text !== null
+        ? getRemoval(source, source.text)
+        : null;
+    const index = changes.findIndex(
+      (change) =>
+        change.type === "replace" &&
+        removal?.type === "remove-property" &&
+        change.module === removal.module &&
+        change.start === removal.start &&
+        change.end === removal.end,
+    );
+    if (removal !== null && index !== -1) {
+      changes = changes.with(index, removal);
+    }
+  }
+  return { ...edit, changes };
 }
 
 /** Returns a change that removes a property, if its value is written out where it's set. */
@@ -423,7 +473,9 @@ function getReplacedCode(edits: Edit[]): string | null {
   for (const edit of edits) {
     if (edit.type === "replace") {
       const { expression } = edit;
-      if (!isReplaceable(expression) && !/^[\w$.]+$/.test(expression.text)) {
+      // Code that's only a value, like a format's options, isn't lost when it's replaced
+      const isLost = !isReplaceable(expression) && !isPlainCode(expression.text);
+      if (isLost && !/^[\w$.]+$/.test(expression.text)) {
         return expression.text;
       }
     }

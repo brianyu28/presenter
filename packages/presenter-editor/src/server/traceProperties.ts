@@ -11,7 +11,7 @@ import {
 } from "../shared/protocol";
 import { Located, Node, withoutTypes } from "./ast";
 import { Access, findBinding, findFunction, getName, getOwnerName } from "./bindings";
-import { CHANGING_ANIMATIONS, CONTENT_KEYS } from "./presenterApi";
+import { CHANGING_ANIMATIONS, CONTENT_KEYS, PRESENTER, TEXT_VALUE_KEY } from "./presenterApi";
 import { SourceFiles } from "./SourceFiles";
 import {
   getCalleeName,
@@ -24,6 +24,8 @@ import {
 
 interface Frame {
   readonly site: string;
+  /** Where the object is in what the call returned, which is "" if it's the object itself */
+  readonly result: string | null;
   readonly module: SourceModule;
   readonly call: Located<CallExpression>;
 }
@@ -59,12 +61,12 @@ export function traceProperties(
   { frames, keys }: TraceRequest,
 ): Record<string, PropertyTrace> {
   const calls: Frame[] = [];
-  for (const { site } of frames) {
+  for (const { result, site } of frames) {
     const found = modules.getCall(site);
     if (found === null) {
       break;
     }
-    calls.push({ site, ...found });
+    calls.push({ site, result, ...found });
   }
   const result = frames[0]?.result ?? null;
   return Object.fromEntries(
@@ -85,27 +87,43 @@ class Tracer {
   ) {}
 
   trace(key: string, result: string | null): PropertyTrace {
-    const [frame] = this.frames;
+    const start = key === TEXT_VALUE_KEY || key === "text" ? this.findTextFrame() : 0;
+    const frame = this.frames[start];
     if (frame === undefined || result === null) {
       return { steps: [], hasValue: false };
     }
 
     const { call, module } = frame;
     const args = call.arguments.map(withoutTypes);
-    const getArgument = (node: Located) => this.createRef(module, 0, node, { canExtend: true });
+    const getArgument = (node: Located) => this.createRef(module, start, node, { canExtend: true });
     let hasValue = false;
     // The first argument of an animation is the object that it's for
     const isAnimation = CHANGING_ANIMATIONS.includes(getCalleeName(call.callee) ?? "");
     const isContent = CONTENT_KEYS.includes(key) && result === "" && !isAnimation;
-    if (isContent && args[0] && args[0].type !== "ObjectExpression") {
-      hasValue = this.traceValue(getArgument(args[0]));
+    const content = args[0] && args[0].type !== "ObjectExpression" ? args[0] : null;
+    if (isContent && content !== null) {
+      hasValue = this.traceValue(getArgument(content));
+    } else if (key === TEXT_VALUE_KEY && isTextCall(call) && result === "") {
+      // A number is a text object's first argument, like `Text(85)`, unless its props set it
+      const properties = this.getPropertiesArgument(start, args.slice(1));
+      if (properties !== null && this.traceKey(getArgument(properties), key)) {
+        return { steps: this.steps, hasValue: true };
+      }
+      this.steps.length = 0;
+      this.component = null;
+      if (content === null) {
+        // Without a first argument, there's nowhere to put a number without changing the text
+        return { steps: [], hasValue: false };
+      }
+      hasValue = this.traceValue(getArgument(content));
+      return { steps: this.steps, hasValue, isContent: true };
     } else {
-      const properties = this.getPropertiesArgument(frame, args);
+      const properties = this.getPropertiesArgument(start, args);
       // By convention, a component that returns a `group` takes its properties as `groupProps`
       const parentKey = result === "" ? null : `${result}Props`;
       if (properties === null) {
         if (parentKey === null) {
-          this.addCallStep(0, [key]);
+          this.addCallStep(start, [key]);
         }
       } else if (parentKey === null) {
         hasValue = this.traceKey(getArgument(properties), key);
@@ -115,11 +133,29 @@ class Tracer {
         hasValue = typeof parent === "object" && this.traceKey(parent, key);
       }
     }
-    return { steps: this.steps, hasValue };
+    return { steps: this.steps, hasValue, ...(isContent && content !== null && { isContent }) };
+  }
+
+  /**
+   * Returns the call to `Text` that created a text object, whose first argument is its text or its
+   * number. Calls inside Presenter.js's own `Text` come before it when Presenter.js is traced too,
+   * like when it's linked from another directory. Returns the first call if there isn't one.
+   */
+  private findTextFrame(): number {
+    const index = this.frames.findIndex(
+      ({ call }, frameIndex) => isTextCall(call) && this.isObjectResult(frameIndex),
+    );
+    return index === -1 ? 0 : index;
+  }
+
+  /** Whether a call returned the object itself, rather than something that it's part of. */
+  private isObjectResult(frameIndex: number): boolean {
+    return this.frames[frameIndex]?.result === "";
   }
 
   /** Returns the argument that gives an object's properties. */
-  private getPropertiesArgument({ module }: Frame, args: Located[]): Located | null {
+  private getPropertiesArgument(frameIndex: number, args: Located[]): Located | null {
+    const { module } = this.frames[frameIndex]!;
     const objects = args.filter(({ type }) => type === "ObjectExpression");
     // An animation's properties come before its options
     const object = args.length > 2 ? objects[0] : objects.at(-1);
@@ -131,7 +167,7 @@ class Tracer {
     }
     // A single argument could be something else, like the object to animate
     const [argument] = args;
-    const target = argument && this.follow(this.createRef(module, 0, argument), []);
+    const target = argument && this.follow(this.createRef(module, frameIndex, argument), []);
     this.steps.length = 0;
     return typeof target === "object" && target.node.type === "ObjectExpression" ? argument! : null;
   }
@@ -404,6 +440,11 @@ class Tracer {
     const lines = getTextLines(module.code, node);
     return lines === null ? { ...base, kind: "other" } : { ...base, kind: "text", lines };
   }
+}
+
+/** Whether a call is to `Text`, which takes text or a number as its first argument. */
+function isTextCall(call: Located<CallExpression>): boolean {
+  return getCalleeName(call.callee) === PRESENTER.text;
 }
 
 /** Reads the code for text with parts that have their own styles, or returns null if it's not. */

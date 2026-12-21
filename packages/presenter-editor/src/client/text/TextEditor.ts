@@ -15,6 +15,8 @@ import {
   withPlaceholder,
   TextStyle,
 } from "./styledText";
+import { NumberEditor } from "./NumberEditor";
+import { getTextValue } from "./numberText";
 import { StyledTextField } from "./StyledTextField";
 import { getTextBoxPadding, hasTextBox } from "./textBox";
 import { TextToolbar } from "./TextToolbar";
@@ -45,12 +47,16 @@ const TOOLBAR_GAP = 8;
 /** Changes text on the slide, where it is. */
 export class TextEditor {
   private current: OpenText | null = null;
+  /** Changes the number of text that shows one, rather than its text */
+  private readonly numbers: NumberEditor;
 
-  constructor(private readonly editor: Editor) {}
+  constructor(private readonly editor: Editor) {
+    this.numbers = new NumberEditor(editor);
+  }
 
   /** Whether an element is part of the text that's being edited, or its toolbar. */
   contains(element: Element): boolean {
-    return this.current?.element.contains(element) ?? false;
+    return (this.current?.element.contains(element) ?? false) || this.numbers.contains(element);
   }
 
   /** Lets a text object's text be changed, as part of an action. */
@@ -66,6 +72,10 @@ export class TextEditor {
     const bounds = session?.hitTester.getBounds(object);
     const canvasRect = session?.renderer.state.canvas?.getBoundingClientRect();
     const state = source.getCurrentState(object);
+    if (getTextValue(state) !== null) {
+      this.numbers.open(object);
+      return;
+    }
     const text = getStyledText(state["text"]);
     if (!drawing || !bounds || !canvasRect) {
       return;
@@ -156,6 +166,7 @@ export class TextEditor {
 
   /** Stops changing the text, if any is open, and saves it if it's different. */
   close(shouldSave: boolean): void {
+    this.numbers.close(shouldSave);
     if (this.current === null) {
       return;
     }

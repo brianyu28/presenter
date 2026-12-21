@@ -10,7 +10,12 @@ import {
 } from "../../shared/protocol";
 import { api } from "../api";
 import type { Editor } from "../editor";
-import { getNewPropertySource, getPropertySource, PropertySource } from "../edits/planEdit";
+import {
+  getContentHolder,
+  getNewPropertySource,
+  getPropertySource,
+  PropertySource,
+} from "../edits/planEdit";
 import { areEqual } from "../values";
 import { getHolder, getLabel, Holder } from "./objects";
 import type { SelectedObject } from "./Selection";
@@ -231,17 +236,23 @@ export class SourceInfo {
 
   getSource(object: SlideObject, key: string): PropertySource {
     const { holder, isNew } = this.getTarget(object, key);
-    const trace = this.traces.get(holder.source)?.[key];
+    const traces = this.traces.get(holder.source);
+    const trace = traces?.[key];
     if (isNew) {
       return getNewPropertySource(this.editor.session!.runtime, trace);
     }
     return getPropertySource(
       this.editor.session!.runtime,
       trace,
-      holder,
+      getContentHolder(holder, key, traces),
       key,
       this.isEditingSharedCode,
     );
+  }
+
+  /** Whether a text object's number is its first argument, like `Text(85)`, where its text is too. */
+  isValueContent(object: SlideObject): boolean {
+    return this.traces.get(object)?.["value"]?.isContent === true;
   }
 
   /** Returns the calls to show as where an object or animation comes from. */

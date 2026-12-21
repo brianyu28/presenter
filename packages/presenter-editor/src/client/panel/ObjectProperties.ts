@@ -7,6 +7,8 @@ import { getPathKey } from "../session/objects";
 import { getStyledText, getTextContent, replaceString, TextRange } from "../text/styledText";
 import { createBulletFields } from "./bulletFields";
 import { createField, groupProperties, makeScrubbable } from "./inspector";
+import { isNumberText } from "../text/numberText";
+import { createFormatInput } from "./formatInput";
 import { createCodeHint } from "./panelParts";
 import { createPropertyInput } from "./propertyInput";
 import { isPlainCode } from "../edits/valueCode";
@@ -16,6 +18,8 @@ import { getThreeApi } from "../three/threeApi";
 const HIDDEN_KEYS = new Set(["objectType", "description"]);
 const FIRST_KEYS = [
   "text",
+  "value",
+  "format",
   "latex",
   "x",
   "y",
@@ -37,13 +41,24 @@ export class ObjectProperties {
   /** Creates sections for an object's properties, with the ones that are rarely changed hidden. */
   createSections(object: SlideObject): HTMLElement[] {
     const { source } = this.editor;
-    const properties = Object.entries(source.getEditedState(object))
+    const state = source.getEditedState(object);
+    // Text that shows a number has a format for it instead of its text
+    const isNumber = isNumberText(object.objectType, state);
+    const shownKeys = isNumber ? NUMBER_TEXT_KEYS : PLAIN_TEXT_KEYS;
+    const properties = Object.entries(state)
       .filter(
-        ([key, value]) => !HIDDEN_KEYS.has(key) && isSimpleValue(key, value, object.objectType),
+        ([key, value]) =>
+          !HIDDEN_KEYS.has(key) &&
+          (object.objectType !== "Text" || shownKeys[key] !== false) &&
+          (isSimpleValue(key, value, object.objectType) || shownKeys[key] === true),
       )
       .sort(([a], [b]) => getKeyOrder(a) - getKeyOrder(b));
-    const isSetInCode = (key: string) => source.getSource(object, key).text !== null;
-    const groups = groupProperties(object.objectType, properties, isSetInCode);
+    // Text's first argument is where its number would go, but that doesn't make it set
+    const isSetInCode = (key: string) =>
+      !(key === "value" && !isNumber) && source.getSource(object, key).text !== null;
+    // Most text doesn't show a number, so its field is out of the way until it's needed
+    const isMinorHere = (key: string) => key === "value" && !isNumber;
+    const groups = groupProperties(object.objectType, properties, isSetInCode, isMinorHere);
 
     const createFields = (entries: [string, unknown][]) =>
       createElement(
@@ -163,15 +178,15 @@ export class ObjectProperties {
     const { choice, site, text } = source.getSource(object, key);
     // Text can only change where the code already has it, rather than as a new option
     const isLocked = key === "text" ? !source.canChangeText(object) : choice === null;
+    const isText = object.objectType === "Text";
+    const onChange = (newValue: unknown) =>
+      isText && key === "value"
+        ? propertyEdits.changeTextValue(newValue as number | null)
+        : propertyEdits.change({ [key]: newValue });
     const input =
       (key === "clip" ? this.createClipInput(object, value) : null) ??
-      createPropertyInput(
-        key,
-        value,
-        (newValue) => propertyEdits.change({ [key]: newValue }),
-        () => styles.getColors(),
-        object.objectType,
-      ) ??
+      (isText && key === "format" ? createFormatInput(value, onChange) : null) ??
+      createPropertyInput(key, value, onChange, () => styles.getColors(), object.objectType) ??
       createElement("span", { className: "complex" }, ["Edit in code"]);
     input.setAttribute("aria-label", key);
     for (const control of [input, ...input.querySelectorAll("button, input, select")]) {
@@ -209,6 +224,17 @@ export class ObjectProperties {
     return field;
   }
 }
+
+/**
+ * Properties of text objects that are shown (true) or hidden (false) when it shows a number, or
+ * when it shows its text, beyond the ones that are shown for any object.
+ */
+const NUMBER_TEXT_KEYS: Readonly<Record<string, boolean>> = {
+  text: false,
+  value: true,
+  format: true,
+};
+const PLAIN_TEXT_KEYS: Readonly<Record<string, boolean>> = { value: true, format: false };
 
 /** Properties of 3D objects that are often null, which still have fields */
 const OPTIONAL_KEYS = new Set(["clip", "shadowFloorY"]);

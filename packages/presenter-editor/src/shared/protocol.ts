@@ -66,6 +66,11 @@ export interface TextLineCode {
   } | null)[];
 }
 
+/** Presenter.js's interpolators for text, which change it in other ways than fading. */
+export const TEXT_INTERPOLATORS = ["retypeText", "switchText"] as const;
+
+export type TextInterpolatorName = (typeof TEXT_INTERPOLATORS)[number];
+
 /** Somewhere that a property could be changed. */
 export interface TraceStep {
   /** The call that the code is part of, or that's in the function that it's part of */
@@ -105,6 +110,11 @@ export interface PropertyTrace {
   readonly steps: TraceStep[];
   /** Whether the last step is what gives the value */
   readonly hasValue: boolean;
+  /**
+   * Whether the code is a text object's first argument, like `Text(85)`, which gives its `text` or
+   * its `value`, depending on whether it's a number
+   */
+  readonly isContent?: boolean;
 }
 
 export interface TraceRequest {
@@ -763,6 +773,14 @@ export interface Api {
     key: string;
     text: string;
     imports: string[];
+  }): Result<HistoryState>;
+  /**
+   * Changes how an animation changes text, by which of Presenter.js's text interpolators is in its
+   * `interpolators`, or none of them for the usual fade.
+   */
+  setTextInterpolator(request: {
+    site: SiteId;
+    interpolator: TextInterpolatorName | null;
   }): Result<HistoryState>;
 
   getSettings(request: Record<string, never>): SettingsFiles;

@@ -1,6 +1,12 @@
 import type { SlideObject } from "presenter";
 
-import type { ComponentCall, ComponentOption, NewAnimation, SiteId } from "../../shared/protocol";
+import type {
+  ComponentCall,
+  ComponentOption,
+  NewAnimation,
+  SiteId,
+  TextInterpolatorName,
+} from "../../shared/protocol";
 import { api } from "../api";
 import type { Editor } from "../editor";
 import { Child, createElement } from "../interface/dom";
@@ -10,6 +16,7 @@ import { createLocationButton, createTitle } from "../panel/panelParts";
 import { findItem } from "../session/lists";
 import { getHolder } from "../session/objects";
 import type { SelectedObject } from "../session/Selection";
+import { getShownText } from "../text/numberText";
 import { getParagraphTexts } from "../text/styledText";
 import { AnimationChoice, createChangeChoice, CreatorTiming } from "./AnimationEdits";
 import {
@@ -19,6 +26,7 @@ import {
   getPartText,
   getParts,
   getSchedule,
+  getTextInterpolator,
 } from "./animations";
 import { ARRAY_METHOD } from "./CurrentBuild";
 import { createEasingPicker } from "./easingPicker";
@@ -299,7 +307,9 @@ export class AnimationControls {
       return [];
     }
     const key = "paragraphs";
-    const count = getParagraphTexts((object as { text?: unknown }).text).length;
+    const count = getParagraphTexts(
+      getShownText(object as unknown as Record<string, unknown>),
+    ).length;
     const { buildIndex } = this.editor.position;
     const { isAnimation, props } = getHolder(this.editor.slide, buildIndex, object, key);
     const value = props[key];
@@ -517,14 +527,69 @@ export class AnimationControls {
       });
       const call = this.editor.build.getAnimationCall(animation)!;
       const isCopied = (this.editor.session!.runtime.callCounts.get(call.id) ?? 1) > 1;
+      const textInput = this.createTextChangeInput(animation, partIndex);
       rows.push(
         // Copies often have a different delay each, which changing them all would lose
         ...(isCopied ? [] : createRow("delay", "In milliseconds", createTimeInput("delay", delay))),
         ...createRow("easing", "How the speed changes", select),
+        ...(textInput === null ? [] : createRow("text", "How the text changes", textInput)),
         ...createRow("wait", "Finish this before starting whatever comes next", checkbox),
       );
     }
     return createElement("dl", {}, rows);
+  }
+
+  /**
+   * Creates a choice of how an animation that changes text does it: fading from the old text to the
+   * new, erasing and typing, or all at once. Numbers count instead of fading. Returns null if the
+   * animation doesn't change what a text shows.
+   */
+  private createTextChangeInput(animation: Animation, partIndex: number): HTMLElement | null {
+    const { position, slide } = this.editor;
+    if (animation.type !== "Animate" || animation.object.objectType !== "Text" || slide === null) {
+      return null;
+    }
+    const props = animation.props as Record<string, unknown>;
+    if (!("text" in props) && !("value" in props)) {
+      return null;
+    }
+    const { object } = animation;
+    const before = getHolder(slide, position.buildIndex - 1, object, "value").props["value"];
+    const isCounting =
+      !("text" in props) && typeof props["value"] === "number" && typeof before === "number";
+    const current = getTextInterpolator(animation);
+    const choices: { value: TextInterpolatorName | null; name: string; title: string }[] = [
+      isCounting
+        ? { value: null, name: "Count", title: "Count from one number to the other" }
+        : { value: null, name: "Fade", title: "Fade the old text out and the new text in" },
+      { value: "retypeText", name: "Retype", title: "Erase what changes, then type the rest" },
+      { value: "switchText", name: "Instant", title: "Change the text as soon as this starts" },
+    ];
+    if (current === "custom") {
+      return createElement(
+        "select",
+        {
+          disabled: true,
+          title: "This animation has an interpolator of its own, so it can only be changed in code",
+        },
+        [createElement("option", { selected: true }, ["Custom"])],
+      );
+    }
+    const select = createElement(
+      "select",
+      {
+        onchange: () => {
+          const choice = choices[select.selectedIndex];
+          if (choice !== undefined && choice.value !== current) {
+            void this.editor.animations.setTextInterpolator(partIndex, choice.value);
+          }
+        },
+      },
+      choices.map(({ name, title, value }) =>
+        createElement("option", { selected: value === current, title }, [name]),
+      ),
+    );
+    return select;
   }
 }
 

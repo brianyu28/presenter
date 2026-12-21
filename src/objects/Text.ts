@@ -2,15 +2,21 @@ import { Alignment, DEFAULT_ALIGNMENT } from "../types/Alignment";
 import { Anchor, DEFAULT_ANCHOR } from "../types/Anchor";
 import { Animate, AnimationParams } from "../types/Animate";
 import { Color, DEFAULT_COLOR } from "../types/Color";
+import { TextFormat } from "../types/NumberFormat";
 import { ObjectType } from "../types/ObjectType";
 import { SlideObject } from "../types/SlideObject";
 import { TextContent } from "../types/TextContent";
 import { DEFAULT_TEXT_STYLE, TextStyle } from "../types/TextStyle";
 import { DEFAULT_VERTICAL_ALIGNMENT, VerticalAlignment } from "../types/VerticalAlignment";
+import { retypeText } from "../utils/interpolate/textInterpolators";
 
 /**
  * Text, in a box that's as big as the text unless `width` or `height` are set. The box is invisible
  * unless it has a `backgroundColor` or a `borderWidth`.
+ *
+ * A text object can show a number instead, as `value`, written with `format`. Animating `value`
+ * counts from one number to the other. Animating `text` fades the old text out and the new text in,
+ * unless the animation's `interpolators` include `retypeText` or `switchText`.
  */
 export interface Text extends SlideObject, TextStyle {
   readonly objectType: typeof ObjectType.TEXT;
@@ -59,7 +65,22 @@ export interface Text extends SlideObject, TextStyle {
    */
   readonly paragraphs: number | null;
 
+  /** What the text object shows, unless it has a `value`. */
   readonly text: TextContent;
+
+  /**
+   * A number to show instead of `text`, written with `format`. When it animates, it counts from
+   * one number to the other. If `null`, shows `text`.
+   */
+  readonly value: number | null;
+
+  /**
+   * How to write `value`: the options of `Intl.NumberFormat`, with an optional `prefix`, `suffix`
+   * and `locale`, or a function that returns the text to show. If `null`, writes the number in
+   * "en-US" with as many decimal places as it has. While a number counts, it's rounded to as many
+   * decimal places as the numbers it's counting between, unless the format says how to round.
+   */
+  readonly format: TextFormat | null;
 
   /** Where the text goes, between the top and bottom of the box, when `height` is set. */
   readonly verticalAlignment: VerticalAlignment;
@@ -74,10 +95,15 @@ export interface Text extends SlideObject, TextStyle {
   readonly y: number;
 }
 
+/**
+ * Creates a text object that shows text, or a number, which is its `value`. For example,
+ * `Text(0.85, { format: { style: "percent" } })` shows "85%".
+ */
 export function Text(
-  text: TextContent = "",
+  text: TextContent | number = "",
   props: Partial<Omit<Text, "objectType" | "text">> | null = null,
 ): Text {
+  const content = typeof text === "number" ? { text: "", value: text } : { text, value: null };
   return SlideObject({
     objectType: ObjectType.TEXT,
     alignment: DEFAULT_ALIGNMENT,
@@ -92,7 +118,8 @@ export function Text(
     paddingX: 0,
     paddingY: 0,
     paragraphs: null,
-    text,
+    ...content,
+    format: null,
     verticalAlignment: DEFAULT_VERTICAL_ALIGNMENT,
     width: null,
     x: 0,
@@ -101,6 +128,24 @@ export function Text(
     ...props,
   });
 }
+
+/**
+ * Changes text by erasing it back to where the old and new text start to differ, then typing the
+ * rest of the new text.
+ */
+Text.retype = (
+  text: Text,
+  content: TextContent | number,
+  animationParams: AnimationParams<Text> | number = {},
+) => {
+  const params =
+    typeof animationParams === "number" ? { duration: animationParams } : animationParams;
+  const props = typeof content === "number" ? { value: content } : { text: content, value: null };
+  return Animate(text, props, {
+    ...params,
+    interpolators: [retypeText, ...(params.interpolators ?? [])],
+  });
+};
 
 /** Animates text from its current length until all of it is shown. */
 Text.writeOn = (text: Text, animationParams: AnimationParams<Text> = {}) =>

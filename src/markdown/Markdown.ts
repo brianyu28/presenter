@@ -2,7 +2,9 @@ import { Text } from "../objects/Text";
 import { parseMarkdown } from "./parseMarkdown";
 import { PartialMarkdownTheme } from "./types/MarkdownTheme";
 
-export interface MarkdownProps extends Partial<Omit<Text, "objectType" | "text">> {
+export interface MarkdownProps extends Partial<
+  Omit<Text, "objectType" | "text" | "value" | "format">
+> {
   /** Styles to use instead of the defaults, for each kind of Markdown element. */
   readonly theme?: PartialMarkdownTheme | undefined;
 }

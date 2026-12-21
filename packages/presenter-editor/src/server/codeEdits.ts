@@ -1,12 +1,13 @@
+import type { ObjectExpression } from "@babel/types";
 import type MagicString from "magic-string";
 
 import { AddTarget, Change, Range } from "../shared/protocol";
-import { Located, walk } from "./ast";
+import { Located, Node, walk } from "./ast";
 import { EditorError } from "./EditorError";
 import { ImportEditor } from "./ImportEditor";
 import { insertIntoList, removeFromList } from "./listEdits";
 import { PRESENTER } from "./presenterApi";
-import { SourceModule } from "./SourceModules";
+import { getCalleeName, SourceModule } from "./SourceModules";
 
 /** Makes changes to a file, all of which have to be for that file. */
 export function applyChanges(
@@ -17,6 +18,7 @@ export function applyChanges(
 ): void {
   const importedNames = changes.flatMap((change) => (change.type === "import" ? change.name : []));
   const getCode = (text: string) => imports.addCode(importedNames, text);
+  const removals: Range[] = [];
   for (const change of changes) {
     switch (change.type) {
       case "import":
@@ -40,10 +42,11 @@ export function applyChanges(
         break;
       }
       case "remove-property":
-        removeProperty(output, module, change);
+        removals.push(change);
         break;
     }
   }
+  removeProperties(output, module, removals);
 }
 
 /** Returns the spaces before the first thing on the line that a place in some code is on. */
@@ -51,20 +54,43 @@ function getIndentation(code: string, position: number): string {
   return /^[^\S\n]*/.exec(code.slice(code.lastIndexOf("\n", position - 1) + 1))![0];
 }
 
-function removeProperty(output: MagicString, module: SourceModule, { end, start }: Range): void {
-  walk(module.ast.program, (node) => {
-    if (node.type === "ObjectExpression") {
-      const properties = node.properties as Located[];
-      const property = properties.find((candidate) => {
-        const value = candidate.type === "ObjectProperty" && (candidate.value as Located);
-        return value && value.start === start && value.end === end;
-      });
-      if (property !== undefined) {
-        removeFromList(output, module.code, properties, [property]);
+/**
+ * Removes properties, given where their values are. A text object's props that are left with
+ * nothing in them go too, like `Text("Hi", {})`, which is the same as `Text("Hi")`.
+ */
+function removeProperties(output: MagicString, module: SourceModule, ranges: Range[]): void {
+  const objects = new Map<Located, { removed: Located[]; parent: Node | null }>();
+  for (const { end, start } of ranges) {
+    walk(module.ast.program, (node, parent) => {
+      if (node.type === "ObjectExpression") {
+        const property = (node.properties as Located[]).find((candidate) => {
+          const value = candidate.type === "ObjectProperty" && (candidate.value as Located);
+          return value && value.start === start && value.end === end;
+        });
+        if (property !== undefined) {
+          const found = objects.get(node as Located) ?? { removed: [], parent };
+          found.removed.push(property);
+          objects.set(node as Located, found);
+        }
       }
+      return (node as Located).start <= start && (node as Located).end >= end;
+    });
+  }
+  for (const [object, { parent, removed }] of objects) {
+    const properties = (object as Located<ObjectExpression>).properties as Located[];
+    const args = parent?.type === "CallExpression" ? (parent.arguments as Located[]) : [];
+    const index = args.indexOf(object);
+    const isTextProps =
+      parent?.type === "CallExpression" &&
+      getCalleeName(parent.callee) === PRESENTER.text &&
+      index > 0 &&
+      index === args.length - 1;
+    if (isTextProps && removed.length === properties.length) {
+      output.remove(args[index - 1]!.end, object.end);
+    } else {
+      removeFromList(output, module.code, properties, removed);
     }
-    return (node as Located).start <= start && (node as Located).end >= end;
-  });
+  }
 }
 
 export function addProperties(

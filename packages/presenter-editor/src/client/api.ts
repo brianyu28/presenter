@@ -79,6 +79,7 @@ export const api = {
   moveAnimation: (body: Body<"moveAnimation">) => request("moveAnimation", body),
   removeAnimations: (body: Body<"removeAnimations">) => request("removeAnimations", body),
   setAnimationOption: (body: Body<"setAnimationOption">) => request("setAnimationOption", body),
+  setTextInterpolator: (body: Body<"setTextInterpolator">) => request("setTextInterpolator", body),
 
   getSettings: () => request("getSettings", {}),
   getVersions: () => request("getVersions", {}),

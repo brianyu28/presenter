@@ -107,7 +107,8 @@ export function removeFromList(
       output.remove(commaEnd - 1, commaEnd);
       removeWithLine(output, code, start, trailing?.end ?? item.end);
     } else {
-      removeWithLine(output, code, previousItem.end, trailing?.end ?? item.end);
+      // The space after the item is kept, like the one before `}` in `{ a, b }`
+      output.remove(previousItem.end, trailing?.end ?? item.end);
     }
   }
 }

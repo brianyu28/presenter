@@ -1,5 +1,7 @@
 import type { Presentation, Slide, SlideObject } from "presenter";
 
+import { getShownText } from "../text/numberText";
+
 /** The type of animation that only waits, so doesn't have an object. */
 type Animation = Exclude<Slide["animations"][number], unknown[]>;
 export type ObjectAnimation = Extract<Animation, { object: SlideObject }>;
@@ -121,7 +123,7 @@ export function getHolder(
 
 /** Returns a name for an object, including what it says if it's text. */
 export function getLabel(object: SlideObject, name: string = object.objectType): string {
-  const text = getFirstText((object as { text?: unknown }).text)?.trim();
+  const text = getFirstText(getShownText(object as unknown as Record<string, unknown>))?.trim();
   if (!text) {
     return name;
   }

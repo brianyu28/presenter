@@ -11,6 +11,7 @@ import { createElement } from "../interface/dom";
 import { getHolder, getObjectAtPath } from "../session/objects";
 import type { Session } from "../session/PresentationFrame";
 import type { SelectedObject } from "../session/Selection";
+import { getShownText, getTextValue } from "../text/numberText";
 import { areEqual } from "../values";
 import {
   DRAG_SETTINGS,
@@ -21,6 +22,7 @@ import {
   PlannedEdit,
   PropertySource,
   Target,
+  withRemovals,
 } from "./planEdit";
 import { getValueCode } from "./valueCode";
 
@@ -47,6 +49,37 @@ export class PropertyEdits {
   change(values: PropertyValues): void {
     void this.editor.edits.run(() => this.changeSelected([values], INPUT_SETTINGS), {
       key: `change ${Object.keys(values).join()}`,
+    });
+  }
+
+  /**
+   * Changes the number that the selected text shows. Text that doesn't show one yet becomes a
+   * number, like `Text(85)`, and clearing the number turns it back into text that says what the
+   * number did.
+   */
+  changeTextValue(value: number | null): void {
+    const { messages, selection, source } = this.editor;
+    const object = selection.main?.object;
+    if (object === undefined) {
+      return;
+    }
+    const state = source.getEditedState(object);
+    if (value !== null || getTextValue(state) === null) {
+      this.change({ value });
+      return;
+    }
+    const { holder, isNew } = source.getTarget(object, "value");
+    if (holder.isAnimation || isNew) {
+      messages.showNote("Turn this back into text in its start state, rather than in a build.");
+      void this.editor.propertiesPanel.update();
+      return;
+    }
+    // The text's first argument gives its number or its text, so changing it to text is enough
+    const isContent = source.isValueContent(object);
+    this.change({
+      text: getShownText(state),
+      ...(!isContent && { value: null }),
+      ...(state["format"] != null && { format: null }),
     });
   }
 
@@ -317,7 +350,17 @@ export class PropertyEdits {
         source: source.getSource(object, key),
       })),
     );
-    return { targets, plan: planEdit(session!.runtime, targets, settings) };
+    const plan = planEdit(session!.runtime, targets, settings);
+    if (plan === null || object.objectType !== "Text") {
+      return { targets, plan };
+    }
+    return {
+      targets,
+      plan: {
+        edit: withRemovals(plan.edit, targets),
+        alternative: plan.alternative && withRemovals(plan.alternative, targets),
+      },
+    };
   }
 
   /** Returns what checks that edits gave objects the values that they were meant to have. */

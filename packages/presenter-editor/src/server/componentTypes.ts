@@ -76,10 +76,10 @@ export function getOptionType(ts: TypeScript, project: Project, type: ts.Type): 
     );
     return item === null ? { kind: "other" } : { kind: "list", item };
   }
-  if (type.aliasSymbol?.name === "TextContent") {
+  const types = type.isUnion() ? type.types : [type];
+  if (type.aliasSymbol?.name === "TextContent" || isTextOrNumber(ts, checker, types)) {
     return { kind: "text" };
   }
-  const types = type.isUnion() ? type.types : [type];
   if (types.every(({ flags }) => flags & BooleanLike)) {
     return { kind: "boolean" };
   }
@@ -143,6 +143,29 @@ function getListItemType(
         fields: fields as { name: string; kind: "string" | "number" | "boolean" }[],
       }
     : null;
+}
+
+/**
+ * Whether a type is text or a number, like the first argument of `Text`, which is
+ * `TextContent | number`. TypeScript flattens that union, losing the name `TextContent`, so text is
+ * recognized as a string along with lists of paragraphs.
+ */
+function isTextOrNumber(ts: TypeScript, checker: ts.TypeChecker, types: ts.Type[]): boolean {
+  const { NumberLike, StringLike } = ts.TypeFlags;
+  const others = types.filter(({ flags }) => !(flags & NumberLike));
+  const lists = others.filter((type) => checker.isArrayType(type));
+  const isParagraphList = (list: ts.Type) => {
+    const [item] = checker.getTypeArguments(list as ts.TypeReference);
+    const items = item?.isUnion() ? item.types : item ? [item] : [];
+    return items.some((member) => member.getProperty("units") !== undefined);
+  };
+  return (
+    others.length < types.length &&
+    others.some(({ flags }) => flags & StringLike) &&
+    lists.length > 0 &&
+    lists.every(isParagraphList) &&
+    others.every((type) => type.flags & StringLike || lists.includes(type))
+  );
 }
 
 /** Whether a type is for an object that has options in it, as opposed to a list or a function. */

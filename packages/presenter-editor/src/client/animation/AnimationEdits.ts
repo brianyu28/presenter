@@ -9,6 +9,7 @@ import type {
   ListItem,
   NewAnimation,
   ObjectReference,
+  TextInterpolatorName,
 } from "../../shared/protocol";
 import { api } from "../api";
 import type { Editor } from "../editor";
@@ -17,7 +18,7 @@ import type { PropertyValues } from "../edits/PropertyEdits";
 import { getHolder, getObjectAtPath } from "../session/objects";
 import { getValueCode } from "../edits/valueCode";
 import { areEqual, simplifyNumber, VISIBILITY_KEYS } from "../values";
-import { Animation, getBaseAfter, getParts } from "./animations";
+import { Animation, getBaseAfter, getParts, getTextInterpolator } from "./animations";
 import type { FoundBuild } from "./CurrentBuild";
 import type { Timing } from "./Timeline";
 import { getBuildStart } from "./video";
@@ -226,6 +227,42 @@ export class AnimationEdits {
             const parts = getParts(presentation.slides[slideIndex]!.animations[buildIndex - 1]);
             const changed = parts[partIndex];
             return changed !== undefined && isCorrect(changed);
+          },
+          partIndex,
+        },
+      );
+      if (!didSucceed) {
+        return;
+      }
+      if (copyCount > 1) {
+        messages.showNote(`Changed all ${copyCount} animations that use this code.`);
+      }
+      playback.playBuild();
+    });
+  }
+
+  /**
+   * Changes how part of the current build changes text: by fading, which is the usual way, or with
+   * one of Presenter.js's interpolators for text.
+   */
+  setTextInterpolator(partIndex: number, interpolator: TextInterpolatorName | null): Promise<void> {
+    return this.editor.edits.run(async () => {
+      const { build, edits, messages, playback, position, session } = this.editor;
+      build.selectPart(partIndex);
+      const animation = build.parts[partIndex];
+      const call = animation && build.getAnimationCall(animation);
+      if (!call) {
+        return;
+      }
+      const { buildIndex, slideIndex } = position;
+      const copyCount = session!.runtime.callCounts.get(call.id) ?? 1;
+      const didSucceed = await edits.send(
+        () => api.setTextInterpolator({ site: call.id, interpolator }),
+        {
+          isCorrect: ({ presentation }) => {
+            const parts = getParts(presentation.slides[slideIndex]!.animations[buildIndex - 1]);
+            const changed = parts[partIndex];
+            return changed !== undefined && getTextInterpolator(changed) === interpolator;
           },
           partIndex,
         },

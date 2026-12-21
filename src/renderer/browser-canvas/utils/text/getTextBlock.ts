@@ -2,6 +2,7 @@ import { Text } from "../../../../objects/Text";
 import { Size } from "../../../../types/Size";
 import { TextUnit } from "../../../../types/TextUnit";
 import { getTextBoxStyle } from "../../../../utils/objects/text/getTextBoxStyle";
+import { getTextContent } from "../../../../utils/objects/text/getTextContent";
 import { getTextLines, TextLine } from "../../../../utils/objects/text/getTextLines";
 import { getTextStyleFromText } from "../../../../utils/objects/text/getTextStyleFromText";
 import { UnifiedCanvasContext } from "../../types/UnifiedCanvasContext";
@@ -38,7 +39,7 @@ export function getTextBlock(text: Text, ctx: UnifiedCanvasContext): TextBlock {
     getTextUnitMeasurements([units], style, ctx)[0] ?? [];
   const measureWidth = (units: readonly TextUnit[]) => getWidth(measure(units));
 
-  const lines = getTextLines(text.text).flatMap((line) =>
+  const lines = getTextLines(getTextContent(text)).flatMap((line) =>
     width === null
       ? [{ ...line, trailingSpaces: 0 }]
       : wrapTextUnits(line.units, width - line.indent, measureWidth).map((wrappedLine, index) => ({

@@ -1,6 +1,8 @@
 import { Text } from "../../../objects/Text";
 import { ObjectType } from "../../../types/ObjectType";
 import { Presentation } from "../../../types/Presentation";
+import { formatNumber } from "../../../utils/objects/text/formatNumber";
+import { getTextContent } from "../../../utils/objects/text/getTextContent";
 import { getTextLines } from "../../../utils/objects/text/getTextLines";
 import { getTextStyleFromText } from "../../../utils/objects/text/getTextStyleFromText";
 import { getPresentationObjects } from "../../../utils/presentation/getPresentationObjects";
@@ -40,9 +42,11 @@ function getCharactersByFont(presentation: Presentation): Map<string, Set<string
     const text = object as Text;
     const textStyle = getTextStyleFromText(text);
 
-    const units = getTextLines(text.text).flatMap(({ marker, units }) =>
+    const units = getTextLines(getTextContent(text)).flatMap(({ marker, units }) =>
       marker === null ? units : [marker, ...units],
     );
+    // A number that counts shows digits that neither end of the count might have
+    const counting = (text.value ?? null) === null ? "" : `0123456789${getNumberCharacters(text)}`;
 
     for (const unit of units) {
       const { fontFamily, fontStyle, fontWeight } = { ...textStyle, ...unit };
@@ -50,7 +54,7 @@ function getCharactersByFont(presentation: Presentation): Map<string, Set<string
       const font = `${fontStyle} ${fontWeight} 16px ${fontFamily}`;
 
       const characters = charactersByFont.get(font) ?? new Set();
-      for (const character of unit.text) {
+      for (const character of unit.text + counting) {
         characters.add(character);
       }
       charactersByFont.set(font, characters);
@@ -58,4 +62,10 @@ function getCharactersByFont(presentation: Presentation): Map<string, Set<string
   }
 
   return charactersByFont;
+}
+
+/** Characters that a text object's number format writes, like separators, signs and symbols. */
+function getNumberCharacters(text: Text): string {
+  const format = text.format ?? null;
+  return typeof format === "function" ? "" : formatNumber(-1234567.5, format, 1);
 }
