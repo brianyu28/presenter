@@ -9,7 +9,9 @@ import { Size } from "../types/Size";
 import { SlideObject } from "../types/SlideObject";
 
 /** Where an object keeps its definition. Shared between copies of Presenter.js, and kept by spreads. */
-export const OBJECT_DEFINITION = Symbol.for("presenter.objectDefinition");
+export const OBJECT_DEFINITION = Symbol.for(
+  "presenter.objectDefinition",
+) as unknown as "~presenter.objectDefinition"; // Typed as a string for the same reason as `LIVE_VALUE`
 
 /** The key that renderers draw computed objects with, in their maps of object renderers. */
 export const COMPUTED_OBJECT_RENDERER = "ComputedObject";

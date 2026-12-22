@@ -1,8 +1,13 @@
 import { LiveResponse } from "../protocol/log";
 import { ReactionEvent } from "../protocol/messages";
 
-/** Where a live value keeps the function that reads it. Shared between copies of Presenter.js. */
-export const LIVE_VALUE = Symbol.for("presenter.liveValue");
+/**
+ * Where a live value keeps the function that reads it. Shared between copies of Presenter.js.
+ *
+ * It's a symbol, typed as a string: TypeScript gives each copy's symbol a type of its own, so a
+ * library with its own copy of Presenter.js would have slides that don't fit in a deck.
+ */
+export const LIVE_VALUE = Symbol.for("presenter.liveValue") as unknown as "~presenter.liveValue";
 
 /**
  * A value that comes from the live audience, like how many people chose each option, and changes
