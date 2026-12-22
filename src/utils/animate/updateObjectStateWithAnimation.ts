@@ -1,5 +1,6 @@
 import { isComputedObject } from "../../computed/defineObject";
 import { animateComputedObject } from "../../computed/transitions";
+import type { Equation } from "../../equation/Equation";
 import { getLiveProps, resolveLiveProps } from "../../live/values/resolveLiveValues";
 import { Text } from "../../objects/Text";
 import { Animate } from "../../types/Animate";
@@ -9,6 +10,7 @@ import { SlideAnimation } from "../../types/SlideAnimation";
 import { SlideObject } from "../../types/SlideObject";
 import { clamp } from "../core/clamp";
 import { interpolate } from "../interpolate/interpolate";
+import { animateEquation } from "../objects/equation/equationTransition";
 import { getWrittenDecimals } from "../objects/text/formatNumber";
 import {
   getCountingDecimals,
@@ -186,6 +188,15 @@ export function animateObject(
 ): SlideObject {
   if (isComputedObject(object)) {
     return animateComputedObject(object, props as Partial<SlideObject>, proportion, interpolators);
+  }
+
+  if (object.objectType === ObjectType.EQUATION) {
+    return animateEquation(
+      object as Equation,
+      props as Partial<Equation>,
+      proportion,
+      interpolators,
+    );
   }
 
   if (!isText(object)) {

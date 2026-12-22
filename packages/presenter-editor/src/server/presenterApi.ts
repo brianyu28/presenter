@@ -1,3 +1,5 @@
+import type { ContentInterpolatorName } from "../shared/protocol";
+
 import { Located, Node } from "./ast";
 import { getRootIdentifier } from "./declarations";
 import { findScope } from "./scopes";
@@ -79,6 +81,13 @@ export const STARTER_PROPERTIES: Readonly<Record<string, readonly string[]>> = {
  */
 export const PRESENTER_ENTRY_COMPONENTS: Readonly<Record<string, readonly string[]>> = {
   "presenter/equation": ["Equation"],
+};
+
+/** Where each of Presenter.js's interpolators for text and equations is imported from. */
+export const INTERPOLATOR_PACKAGES: Readonly<Record<ContentInterpolatorName, string>> = {
+  retypeText: PRESENTER.package,
+  switchText: PRESENTER.package,
+  fadeEquation: "presenter/equation",
 };
 
 /** Properties that components take as their first argument, like the text in `Text("Hello")`. */

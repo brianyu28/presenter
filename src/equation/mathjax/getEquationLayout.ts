@@ -1,6 +1,10 @@
+import { multiplyTransforms } from "../../utils/objects/equation/equationGeometry";
 import {
+  EquationClip,
+  EquationKey,
   EquationLayout,
   EquationPaint,
+  EquationPart,
   EquationShape,
   EquationTransform,
 } from "../types/EquationLayout";
@@ -19,25 +23,107 @@ interface Inherited {
   readonly stroke: EquationPaint;
   readonly strokeWidth: number;
   readonly fontFamily: string;
+  /** The area that shapes show in, if part of them is cut off */
+  readonly clip: Box | null;
+  readonly isErrorPart: boolean;
+  /** The kind of formula that this is in, like `mfrac` for a fraction */
+  readonly role: string;
+  readonly base: number | null;
+  readonly keys: readonly EquationKey[];
 }
+
+interface Box {
+  readonly left: number;
+  readonly top: number;
+  readonly right: number;
+  readonly bottom: number;
+}
+
+/** A shape that's part of an operator, like one end of a tall bracket. */
+interface Piece {
+  readonly name: string;
+  readonly shape: number;
+}
+
+/** Where `\key` keeps the keys that it gives an element, with a line for each. */
+export const KEYS_ATTRIBUTE = "data-presenter-keys";
 
 const IDENTITY: EquationTransform = [1, 0, 0, 1, 0, 0];
 
 /** Color of errors in LaTeX, as MathJax's own styles show them. */
 const ERROR_COLOR = "red";
 
+/** Width of the lines in tables, and the length of their dashes, as in MathJax's own styles. */
+const TABLE_LINE_WIDTH = 70;
+const DASH_LENGTH = 140;
+
+/** Formulas whose parts after the first are attached to it, like exponents and accents. */
+const ATTACHED_ROLES: ReadonlySet<string> = new Set([
+  "msup",
+  "msub",
+  "msubsup",
+  "munder",
+  "mover",
+  "munderover",
+]);
+
+/**
+ * The character that a tall or wide operator is, like a bracket or root, by a character that only
+ * its pieces have.
+ */
+const CHARACTER_BY_PIECE: Readonly<Record<string, string>> = {
+  "239B": "28",
+  "239E": "29",
+  "23A1": "5B",
+  "23A4": "5D",
+  "23A7": "7B",
+  "23AB": "7D",
+  "23B7": "221A",
+  "23DE": "23DE",
+  "23DF": "23DF",
+  "2223": "7C",
+};
+
 /**
  * Converts the SVG that MathJax makes for an equation into shapes to draw, so that the equation can
  * be drawn in any color without loading it as an image.
  */
 export function getEquationLayout<N>(reader: SvgReader<N>, svg: N): EquationLayout {
-  const [left = 0, top = 0, width = 0, height = 0] = (reader.getAttribute(svg, "viewBox") ?? "")
-    .split(/[\s,]+/)
-    .map(Number);
+  const [left = 0, top = 0, width = 0, height = 0] = getNumbers(
+    reader.getAttribute(svg, "viewBox"),
+  );
   const shapes: EquationShape[] = [];
+  const parts: EquationPart[] = [];
+  const getKey = createKeyReader();
   let error: string | null = null;
+  /** The shapes so far of the operator that's being read, which are all one part */
+  let pieces: Piece[] | null = null;
 
-  function visit(node: N, inherited: Inherited, isErrorPart: boolean): void {
+  function addShape(shape: EquationShape, name: string, inherited: Inherited): void {
+    shapes.push(shape);
+    // Spaces have nothing to draw
+    if (shape.path === "") {
+      return;
+    }
+    const piece: Piece = { name, shape: shapes.length - 1 };
+    if (pieces !== null) {
+      pieces.push(piece);
+    } else {
+      addPart([piece], inherited);
+    }
+  }
+
+  function addPart(partPieces: readonly Piece[], { base, keys }: Inherited): void {
+    const names = Array.from(new Set(partPieces.map(({ name }) => name)));
+    parts.push({
+      name: names.map((name) => CHARACTER_BY_PIECE[name]).find(Boolean) ?? names.join(" "),
+      shapes: partPieces.map(({ shape }) => shape),
+      base,
+      keys,
+    });
+  }
+
+  function visit(node: N, inherited: Inherited): void {
     const kind = reader.kind(node);
     const attribute = (name: string) => reader.getAttribute(node, name) ?? null;
     // An error's background is sized for MathJax's guess at its message's width, which is often
@@ -54,19 +140,14 @@ export function getEquationLayout<N>(reader: SvgReader<N>, svg: N): EquationLayo
 
     error ??= attribute("data-mjx-error");
 
-    let transform = inherited.transform;
+    let { clip, transform } = inherited;
     if (kind === "svg" && node !== svg) {
-      transform = multiply(transform, [
-        1,
-        0,
-        0,
-        1,
-        Number(attribute("x") ?? 0),
-        Number(attribute("y") ?? 0),
-      ]);
+      ({ clip, transform } = enterNestedSvg(attribute, transform, clip));
     }
-    transform = multiply(transform, parseTransform(attribute("transform")));
+    transform = multiplyTransforms(transform, parseTransform(attribute("transform")));
 
+    const { isErrorPart } = inherited;
+    const role = attribute("data-mml-node");
     const fill = isErrorPart ? ERROR_COLOR : (attribute("fill") ?? inherited.fill);
     const stroke = isErrorPart ? ERROR_COLOR : (attribute("stroke") ?? inherited.stroke);
     const state: Inherited = {
@@ -76,18 +157,32 @@ export function getEquationLayout<N>(reader: SvgReader<N>, svg: N): EquationLayo
       strokeWidth: Number(attribute("stroke-width") ?? inherited.strokeWidth),
       fontFamily:
         /font-family:\s*([^;]+)/.exec(attribute("style") ?? "")?.[1] ?? inherited.fontFamily,
+      clip,
+      // An error's message is inside its group, and is colored like MathJax does
+      isErrorPart: isErrorPart || role === "merror",
+      role: role ?? inherited.role,
+      base: inherited.base,
+      keys: [...inherited.keys, ...(attribute(KEYS_ATTRIBUTE)?.split("\n").map(getKey) ?? [])],
     };
 
     const path = getShapePath(kind, attribute);
     if (path !== null) {
-      shapes.push({
-        transform,
+      const paint = getTablePaint(kind, attribute, state) ?? {
         path,
-        text: null,
         fill: state.fill,
         stroke: state.strokeWidth > 0 ? state.stroke : null,
         strokeWidth: state.strokeWidth,
-      });
+      };
+      addShape(
+        {
+          transform,
+          text: null,
+          ...paint,
+          ...(clip !== null && { clip: getClip(clip, transform) }),
+        },
+        kind === "path" ? (attribute("data-c") ?? path) : `line:${state.role}`,
+        state,
+      );
       return;
     }
 
@@ -96,39 +191,204 @@ export function getEquationLayout<N>(reader: SvgReader<N>, svg: N): EquationLayo
       const style = variant.includes("italic") ? "italic " : "";
       const weight = variant.includes("bold") ? "bold " : "";
       const family = attribute("font-family") ?? state.fontFamily;
-      shapes.push({
-        transform,
-        path: null,
-        text: {
-          content: reader.textContent(node),
-          font: `${style}${weight}${attribute("font-size") ?? "1000px"} ${family}`,
+      const content = reader.textContent(node);
+      addShape(
+        {
+          transform,
+          path: null,
+          text: {
+            content,
+            font: `${style}${weight}${attribute("font-size") ?? "1000px"} ${family}`,
+          },
+          fill: state.fill,
+          stroke: null,
+          strokeWidth: 0,
         },
-        fill: state.fill,
-        stroke: null,
-        strokeWidth: 0,
-      });
+        `text:${content}`,
+        state,
+      );
       return;
     }
 
-    // An error's message is inside its group, and is colored like MathJax does
-    const isError = reader.getAttribute(node, "data-mml-node") === "merror";
-    for (const child of reader.childNodes(node)) {
-      visit(child, state, isErrorPart || isError);
+    if (role !== "mo" || pieces !== null) {
+      visitChildren(node, role, state);
+      return;
+    }
+    const operatorPieces: Piece[] = [];
+    pieces = operatorPieces;
+    visitChildren(node, role, state);
+    pieces = null;
+    if (operatorPieces.length > 0) {
+      addPart(operatorPieces, state);
     }
   }
 
-  visit(
-    svg,
-    {
-      transform: IDENTITY,
-      fill: "currentColor",
-      stroke: "currentColor",
-      strokeWidth: 0,
-      fontFamily: "serif",
-    },
-    false,
+  function visitChildren(node: N, role: string | null, state: Inherited): void {
+    const isRoot = role === "msqrt" || role === "mroot";
+    let first: number | null = null;
+    reader.childNodes(node).forEach((child, index) => {
+      // A root's line and index are attached to its sign, but what's inside it isn't
+      const isAttached = isRoot
+        ? reader.kind(child) === "rect" || (role === "mroot" && index === 1)
+        : role !== null && ATTACHED_ROLES.has(role);
+      const partCount = parts.length;
+      visit(child, isAttached && first !== null ? { ...state, base: first } : state);
+      if (index === 0 && parts.length > partCount) {
+        first = parts.length - 1;
+      }
+    });
+  }
+
+  visit(svg, {
+    transform: IDENTITY,
+    fill: "currentColor",
+    stroke: "currentColor",
+    strokeWidth: 0,
+    fontFamily: "serif",
+    clip: null,
+    isErrorPart: false,
+    role: "",
+    base: null,
+    keys: [],
+  });
+  return { left, top, width, height, shapes, parts, error };
+}
+
+/**
+ * Returns what reads the keys that `\key` gives to elements, like `name#3`. The number is different
+ * for each `\key` in the LaTeX, which is counted here from the first with the same name.
+ */
+function createKeyReader(): (text: string) => EquationKey {
+  const idsByName = new Map<string, string[]>();
+  return (text) => {
+    const end = text.lastIndexOf("#");
+    const [name, id] = [text.slice(0, end), text.slice(end + 1)];
+    const ids = idsByName.get(name) ?? [];
+    idsByName.set(name, ids);
+    if (!ids.includes(id)) {
+      ids.push(id);
+    }
+    return { name, use: ids.indexOf(id) };
+  };
+}
+
+function getNumbers(text: string | null | undefined): number[] {
+  return text
+    ? text
+        .trim()
+        .split(/[\s,]+/)
+        .map(Number)
+    : [];
+}
+
+/**
+ * Returns how an SVG inside the equation's is placed. Tall brackets and long arrows have them for
+ * pieces that are stretched until they're too long, with their ends cut off by the SVG's edges.
+ */
+function enterNestedSvg(
+  attribute: (name: string) => string | null,
+  outerTransform: EquationTransform,
+  outerClip: Box | null,
+): { transform: EquationTransform; clip: Box | null } {
+  const [x, y] = [Number(attribute("x") ?? 0), Number(attribute("y") ?? 0)];
+  const [viewLeft = 0, viewTop = 0, viewWidth = 0, viewHeight = 0] = getNumbers(
+    attribute("viewBox"),
   );
-  return { left, top, width, height, shapes, error };
+  const width = Number(attribute("width") ?? NaN);
+  const height = Number(attribute("height") ?? NaN);
+  // Sizes like 100% are for what's around the equation on a web page
+  if (!(viewWidth > 0 && viewHeight > 0 && width > 0 && height > 0)) {
+    return { transform: multiplyTransforms(outerTransform, [1, 0, 0, 1, x, y]), clip: outerClip };
+  }
+  const [scaleX, scaleY] = [width / viewWidth, height / viewHeight];
+  return {
+    transform: multiplyTransforms(outerTransform, [
+      scaleX,
+      0,
+      0,
+      scaleY,
+      x - viewLeft * scaleX,
+      y - viewTop * scaleY,
+    ]),
+    clip: getTransformedBox(outerTransform, {
+      left: x,
+      top: y,
+      right: x + width,
+      bottom: y + height,
+    }),
+  };
+}
+
+/** Returns where a box is after a transform that doesn't rotate it. */
+function getTransformedBox([a, , , d, e, f]: EquationTransform, box: Box): Box {
+  const [x1, x2] = [a * box.left + e, a * box.right + e];
+  const [y1, y2] = [d * box.top + f, d * box.bottom + f];
+  return {
+    left: Math.min(x1, x2),
+    top: Math.min(y1, y2),
+    right: Math.max(x1, x2),
+    bottom: Math.max(y1, y2),
+  };
+}
+
+/** Returns an area in the coordinates of a shape that has a transform. */
+function getClip(clip: Box, [a, , , d, e, f]: EquationTransform): EquationClip {
+  const { left, top, right, bottom } = getTransformedBox(
+    [1 / a, 0, 0, 1 / d, -e / a, -f / d],
+    clip,
+  );
+  return [left, top, right - left, bottom - top];
+}
+
+/**
+ * Returns how to draw a line between a table's cells or around it, or `null` for any other shape.
+ * MathJax leaves how these look to its styles for web pages.
+ */
+function getTablePaint(
+  kind: string,
+  attribute: (name: string) => string | null,
+  { stroke }: Inherited,
+): Pick<EquationShape, "path" | "fill" | "stroke" | "strokeWidth"> | null {
+  const isFrame = attribute("data-frame") !== null;
+  if (!isFrame && attribute("data-line") === null) {
+    return null;
+  }
+  const style = attribute("class") ?? "";
+  const isDotted = style.includes("dotted");
+  if (isFrame || !(isDotted || style.includes("dashed"))) {
+    return {
+      path: getShapePath(kind, attribute),
+      fill: null,
+      stroke,
+      strokeWidth: TABLE_LINE_WIDTH,
+    };
+  }
+
+  const [x1, y1, x2, y2] = [
+    Number(attribute("x1") ?? 0),
+    Number(attribute("y1") ?? 0),
+    Number(attribute("x2") ?? 0),
+    Number(attribute("y2") ?? 0),
+  ];
+  const length = Math.hypot(x2 - x1, y2 - y1);
+  const getPoint = (distance: number) => [
+    x1 + ((x2 - x1) * distance) / length,
+    y1 + ((y2 - y1) * distance) / length,
+  ];
+  let path = "";
+  for (let start = 0; start < length; start += isDotted ? DASH_LENGTH : DASH_LENGTH * 2) {
+    const [x, y] = getPoint(start) as [number, number];
+    path += isDotted
+      ? getEllipsePath(x, y, TABLE_LINE_WIDTH / 2, TABLE_LINE_WIDTH / 2)
+      : `M${x} ${y}L${getPoint(Math.min(start + DASH_LENGTH, length)).join(" ")}`;
+  }
+  return isDotted
+    ? { path, fill: stroke, stroke: null, strokeWidth: 0 }
+    : { path, fill: null, stroke, strokeWidth: TABLE_LINE_WIDTH };
+}
+
+function getEllipsePath(cx: number, cy: number, rx: number, ry: number): string {
+  return `M${cx - rx} ${cy}A${rx} ${ry} 0 1 0 ${cx + rx} ${cy}A${rx} ${ry} 0 1 0 ${cx - rx} ${cy}Z`;
 }
 
 /** Returns path data for an SVG shape, or `null` if the element isn't a shape. */
@@ -148,7 +408,7 @@ function getShapePath(kind: string, attribute: (name: string) => string | null):
       const [cx, cy] = [number("cx"), number("cy")];
       const rx = kind === "circle" ? number("r") : number("rx");
       const ry = kind === "circle" ? number("r") : number("ry");
-      return `M${cx - rx} ${cy}A${rx} ${ry} 0 1 0 ${cx + rx} ${cy}A${rx} ${ry} 0 1 0 ${cx - rx} ${cy}Z`;
+      return getEllipsePath(cx, cy, rx, ry);
     }
     case "polygon":
     case "polyline": {
@@ -171,41 +431,30 @@ function parseTransform(transform: string | null): EquationTransform {
     const [a = 0, b, c, d, e, f] = values;
     switch (name) {
       case "translate":
-        result = multiply(result, [1, 0, 0, 1, a, b ?? 0]);
+        result = multiplyTransforms(result, [1, 0, 0, 1, a, b ?? 0]);
         break;
       case "scale":
-        result = multiply(result, [a, 0, 0, b ?? a, 0, 0]);
+        result = multiplyTransforms(result, [a, 0, 0, b ?? a, 0, 0]);
         break;
       case "matrix":
-        result = multiply(result, [a, b ?? 0, c ?? 0, d ?? 0, e ?? 0, f ?? 0]);
+        result = multiplyTransforms(result, [a, b ?? 0, c ?? 0, d ?? 0, e ?? 0, f ?? 0]);
         break;
       case "rotate": {
         const radians = (a * Math.PI) / 180;
         const [cos, sin] = [Math.cos(radians), Math.sin(radians)];
         const [x, y] = [b ?? 0, c ?? 0];
-        result = multiply(result, [1, 0, 0, 1, x, y]);
-        result = multiply(result, [cos, sin, -sin, cos, 0, 0]);
-        result = multiply(result, [1, 0, 0, 1, -x, -y]);
+        result = multiplyTransforms(result, [1, 0, 0, 1, x, y]);
+        result = multiplyTransforms(result, [cos, sin, -sin, cos, 0, 0]);
+        result = multiplyTransforms(result, [1, 0, 0, 1, -x, -y]);
         break;
       }
       case "skewX":
-        result = multiply(result, [1, 0, Math.tan((a * Math.PI) / 180), 1, 0, 0]);
+        result = multiplyTransforms(result, [1, 0, Math.tan((a * Math.PI) / 180), 1, 0, 0]);
         break;
       case "skewY":
-        result = multiply(result, [1, Math.tan((a * Math.PI) / 180), 0, 1, 0, 0]);
+        result = multiplyTransforms(result, [1, Math.tan((a * Math.PI) / 180), 0, 1, 0, 0]);
         break;
     }
   }
   return result;
-}
-
-function multiply(m: EquationTransform, n: EquationTransform): EquationTransform {
-  return [
-    m[0] * n[0] + m[2] * n[1],
-    m[1] * n[0] + m[3] * n[1],
-    m[0] * n[2] + m[2] * n[3],
-    m[1] * n[2] + m[3] * n[3],
-    m[0] * n[4] + m[2] * n[5] + m[4],
-    m[1] * n[4] + m[3] * n[5] + m[5],
-  ];
 }

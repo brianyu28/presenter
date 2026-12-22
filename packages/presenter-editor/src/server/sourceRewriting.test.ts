@@ -14,8 +14,8 @@ import { SourceEditor } from "./SourceEditor";
 import { SourceFiles } from "./SourceFiles";
 import MagicString from "magic-string";
 
-import { ListItemType, TEXT_CONTENT, TextInterpolatorName } from "../shared/protocol";
-import { setTextInterpolator } from "./textInterpolators";
+import { ListItemType, TEXT_CONTENT, ContentInterpolatorName } from "../shared/protocol";
+import { setContentInterpolator } from "./contentInterpolators";
 import { traceProperties } from "./traceProperties";
 import { getListCode, getListValue } from "./listOptions";
 import { removeFromList } from "./listEdits";
@@ -379,7 +379,7 @@ const score = Text(85, { x: 10 });
 
 describe("choosing how an animation changes text", () => {
   /** Changes the interpolator of the only animation in a slide's code. */
-  async function setInterpolator(code: string, interpolator: TextInterpolatorName | null) {
+  async function setInterpolator(code: string, interpolator: ContentInterpolatorName | null) {
     const modules = new SourceModules();
     const module = await load(modules, "/project/src/slide.ts", code);
     const call = module.calls.find((other) => getCalleeName(other.callee) === "Animate")!;
@@ -388,7 +388,7 @@ describe("choosing how an animation changes text", () => {
       output: new MagicString(module.code),
       imports: new ImportEditor(module),
     };
-    setTextInterpolator(draft, modules, call, interpolator);
+    setContentInterpolator(draft, modules, call, interpolator);
     draft.imports.apply(draft.output);
     return draft.output.toString();
   }
@@ -422,6 +422,19 @@ export const A = Slide({
     const output = await setInterpolator(code, "switchText");
     expect(output).toContain(`import { Animate, Slide, switchText, Text } from "presenter";`);
     expect(output).toContain(`{ interpolators: [switchText, glow] }`);
+  });
+
+  it("imports the one for equations from where equations come from", async () => {
+    const code = `import { Animate, Slide } from "presenter";
+import { Equation } from "presenter/equation";
+
+const sum = Equation("a + b");
+export const A = Slide({ objects: [sum], animations: [Animate(sum, { latex: "b + a" })] });
+`;
+    const output = await setInterpolator(code, "fadeEquation");
+    expect(output).toContain(`import { Equation, fadeEquation } from "presenter/equation";`);
+    expect(output).toContain(`{ interpolators: [fadeEquation] }`);
+    expect(await setInterpolator(output, null)).toBe(code);
   });
 
   it("takes out the interpolator to fade, as animations do by default", async () => {

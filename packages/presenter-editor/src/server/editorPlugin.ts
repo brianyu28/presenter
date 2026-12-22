@@ -132,7 +132,7 @@ export function editorPlugin(root: string): Plugin {
     moveAnimation: (request) => animationEditor.moveAnimation(request),
     removeAnimations: (request) => animationEditor.removeAnimations(request),
     setAnimationOption: (request) => animationEditor.setAnimationOption(request),
-    setTextInterpolator: (request) => animationEditor.setTextInterpolator(request),
+    setContentInterpolator: (request) => animationEditor.setContentInterpolator(request),
 
     getSettings: () => settings.getFiles(),
     getVersions: () => ({ editor: EDITOR_VERSION, presenter: readPresenterVersion(files.root) }),

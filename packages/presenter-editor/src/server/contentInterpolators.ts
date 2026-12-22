@@ -1,12 +1,12 @@
 import type { CallExpression } from "@babel/types";
 
-import { TEXT_INTERPOLATORS, TextInterpolatorName } from "../shared/protocol";
+import { CONTENT_INTERPOLATORS, ContentInterpolatorName } from "../shared/protocol";
 import { findAnimationOption, removeAnimationOption, setAnimationOption } from "./animationOptions";
 import { Located, withoutTypes } from "./ast";
 import { getName } from "./bindings";
 import { EditorError } from "./EditorError";
 import { insertBeforeItem, removeFromList } from "./listEdits";
-import { PRESENTER } from "./presenterApi";
+import { INTERPOLATOR_PACKAGES } from "./presenterApi";
 import { removeImports } from "./removeUnused";
 import type { Draft } from "./SlideCode";
 import { SourceModules } from "./SourceModules";
@@ -14,22 +14,22 @@ import { SourceModules } from "./SourceModules";
 const KEY = "interpolators";
 
 /**
- * Changes how an animation changes text, by which of Presenter.js's text interpolators is in its
- * `interpolators`. With none, it takes them out, along with `interpolators` if nothing else is in
- * it, so the animation fades text as usual. Any other interpolators stay where they are.
+ * Changes how an animation changes text or an equation, by which of Presenter.js's interpolators for
+ * them is in its `interpolators`. With none, it takes them out, along with `interpolators` if nothing
+ * else is in it, so the animation works as usual. Any other interpolators stay where they are.
  */
-export function setTextInterpolator(
+export function setContentInterpolator(
   draft: Draft,
   modules: SourceModules,
   call: Located<CallExpression>,
-  interpolator: TextInterpolatorName | null,
+  interpolator: ContentInterpolatorName | null,
 ): void {
   const { imports, module, output } = draft;
   const { code } = module;
   const { couldBeElsewhere, property } = findAnimationOption(call, KEY);
   if (property === undefined) {
     if (interpolator !== null) {
-      const name = imports.add(PRESENTER.package, interpolator);
+      const name = imports.add(INTERPOLATOR_PACKAGES[interpolator], interpolator);
       setAnimationOption(draft, modules, call, KEY, `[${name}]`);
     } else if (couldBeElsewhere) {
       throw createLockError();
@@ -42,8 +42,8 @@ export function setTextInterpolator(
     throw createLockError();
   }
   const elements = list.elements as Located[];
-  const isTextInterpolator = createMatcher(draft);
-  const current = elements.filter(isTextInterpolator);
+  const isContentInterpolator = createMatcher(draft);
+  const current = elements.filter(isContentInterpolator);
   if (interpolator === null) {
     if (current.length === 0) {
       throw createLockError();
@@ -57,13 +57,13 @@ export function setTextInterpolator(
     return;
   }
 
-  const name = imports.add(PRESENTER.package, interpolator);
+  const name = imports.add(INTERPOLATOR_PACKAGES[interpolator], interpolator);
   const [replaced, ...others] = current;
   if (replaced !== undefined) {
     output.update(replaced.start, replaced.end, name);
     removeFromList(output, code, elements, others);
   } else if (elements[0] !== undefined) {
-    // The first one that works for text is the one that's used
+    // The first one that works for a property is the one that's used
     insertBeforeItem(output, code, elements[0], name);
   } else {
     output.update(list.start, list.end, `[${name}]`);
@@ -76,20 +76,26 @@ function createLockError(): EditorError {
   return new EditorError("This animation’s interpolators can only be changed in the code.");
 }
 
-/** Returns what checks if code is one of Presenter.js's text interpolators, however it's imported. */
+/** Returns what checks if code is one of Presenter.js's interpolators, however it's imported. */
 function createMatcher({ module }: Draft): (node: Located) => boolean {
-  const isName = (name: string | null) =>
-    (TEXT_INTERPOLATORS as readonly (string | null)[]).includes(name);
+  const isExport = (source: string, name: string | null) =>
+    CONTENT_INTERPOLATORS.some(
+      (other) => other === name && INTERPOLATOR_PACKAGES[other] === source,
+    );
   const names = new Set<string>();
-  const namespaces = new Set<string>();
+  const sourceByNamespace = new Map<string, string>();
   for (const statement of module.ast.program.body) {
-    if (statement.type !== "ImportDeclaration" || statement.source.value !== PRESENTER.package) {
+    if (statement.type !== "ImportDeclaration") {
       continue;
     }
+    const source = statement.source.value;
     for (const specifier of statement.specifiers) {
       if (specifier.type === "ImportNamespaceSpecifier") {
-        namespaces.add(specifier.local.name);
-      } else if (specifier.type === "ImportSpecifier" && isName(getName(specifier.imported))) {
+        sourceByNamespace.set(specifier.local.name, source);
+      } else if (
+        specifier.type === "ImportSpecifier" &&
+        isExport(source, getName(specifier.imported))
+      ) {
         names.add(specifier.local.name);
       }
     }
@@ -99,6 +105,5 @@ function createMatcher({ module }: Draft): (node: Located) => boolean {
       ? names.has(node.name)
       : node.type === "MemberExpression" &&
         node.object.type === "Identifier" &&
-        namespaces.has(node.object.name) &&
-        isName(getName(node.property));
+        isExport(sourceByNamespace.get(node.object.name) ?? "", getName(node.property));
 }

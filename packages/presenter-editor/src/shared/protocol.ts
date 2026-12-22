@@ -74,10 +74,13 @@ export interface TextLineCode {
   } | null)[];
 }
 
-/** Presenter.js's interpolators for text, which change it in other ways than fading. */
-export const TEXT_INTERPOLATORS = ["retypeText", "switchText"] as const;
+/**
+ * Presenter.js's interpolators for text and equations, which change them in other ways than text
+ * fading and the parts of equations moving.
+ */
+export const CONTENT_INTERPOLATORS = ["retypeText", "switchText", "fadeEquation"] as const;
 
-export type TextInterpolatorName = (typeof TEXT_INTERPOLATORS)[number];
+export type ContentInterpolatorName = (typeof CONTENT_INTERPOLATORS)[number];
 
 /** Somewhere that a property could be changed. */
 export interface TraceStep {
@@ -806,12 +809,12 @@ export interface Api {
     imports: string[];
   }): Result<HistoryState>;
   /**
-   * Changes how an animation changes text, by which of Presenter.js's text interpolators is in its
-   * `interpolators`, or none of them for the usual fade.
+   * Changes how an animation changes text or an equation, by which of Presenter.js's interpolators
+   * for them is in its `interpolators`, or none of them for the usual way.
    */
-  setTextInterpolator(request: {
+  setContentInterpolator(request: {
     site: SiteId;
-    interpolator: TextInterpolatorName | null;
+    interpolator: ContentInterpolatorName | null;
   }): Result<HistoryState>;
 
   getSettings(request: Record<string, never>): SettingsFiles;

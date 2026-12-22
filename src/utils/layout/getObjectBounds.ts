@@ -13,7 +13,7 @@ import { Polygon } from "../../objects/Polygon";
 import { Rectangle } from "../../objects/Rectangle";
 import { SVG } from "../../objects/SVG";
 import { Text } from "../../objects/Text";
-import { getEquationSize } from "../../renderer/browser-canvas/objects/renderEquation";
+import { getPreviousLayout } from "../../renderer/browser-canvas/objects/renderEquation";
 import { getTextBox } from "../../renderer/browser-canvas/utils/text/getTextBox";
 import { Anchor } from "../../types/Anchor";
 import { BoundingBox } from "../../types/BoundingBox";
@@ -21,6 +21,8 @@ import { ObjectType } from "../../types/ObjectType";
 import { Position } from "../../types/Position";
 import { Size } from "../../types/Size";
 import { SlideObject } from "../../types/SlideObject";
+import { getEquationSize } from "../objects/equation/equationGeometry";
+import { getEquationTransition } from "../objects/equation/equationTransition";
 import { getBoundingBox } from "./getBoundingBox";
 import { getLineBoundingBox } from "./getLineBoundingBox";
 
@@ -89,10 +91,20 @@ export function getObjectBounds(
       if (typesetting.status !== "ready") {
         return null;
       }
+      const size = getEquationSize(equation, typesetting.layout);
+      const previousLayout = getPreviousLayout(equation);
+      const previousSize = previousLayout && getEquationSize(equation, previousLayout);
+      const progress = getEquationTransition(equation)?.progress ?? 1;
+      const blend = (from: number, to: number) => from + (to - from) * progress;
       return getBoundingBox(
         Position({ x: equation.x, y: equation.y }),
         equation.anchor ?? Anchor.TOP_LEFT,
-        getEquationSize(equation, typesetting.layout),
+        previousSize === null
+          ? size
+          : Size({
+              width: blend(previousSize.width, size.width),
+              height: blend(previousSize.height, size.height),
+            }),
       );
     }
     default:

@@ -1,6 +1,6 @@
 import type { Interpolator, Slide } from "presenter";
 
-import type { TextInterpolatorName } from "../../shared/protocol";
+import type { ContentInterpolatorName } from "../../shared/protocol";
 import { areEqual } from "../values";
 
 export type Build = Slide["animations"][number];
@@ -166,14 +166,24 @@ export function getPartText({ label, name }: { label: string; name: string }): s
 }
 
 /**
- * Returns which of Presenter.js's interpolators for text an animation uses, null if it fades text as
- * usual, or "custom" if it has one of its own. The presentation has its own copies of them, so
- * they're told apart by what they do.
+ * Returns which of Presenter.js's interpolators for text and equations an animation uses, null if it
+ * changes them as usual, or "custom" if it has one of its own. The presentation has its own copies of
+ * them, so they're told apart by what they do.
  */
-export function getTextInterpolator(animation: Animation): TextInterpolatorName | "custom" | null {
+export function getContentInterpolator(
+  animation: Animation,
+): ContentInterpolatorName | "custom" | null {
   const interpolators = (animation as { interpolators?: Interpolator<unknown>[] | null })
     .interpolators;
   try {
+    if (animation.type === "Animate" && animation.object.objectType === "Equation") {
+      const equationInterpolator = interpolators?.find(({ check }) => check("a", "latex"));
+      return equationInterpolator === undefined
+        ? null
+        : "equationChange" in equationInterpolator
+          ? "fadeEquation"
+          : "custom";
+    }
     const interpolator = interpolators?.find(({ check }) => check("abcd", "text"));
     if (interpolator === undefined) {
       return null;

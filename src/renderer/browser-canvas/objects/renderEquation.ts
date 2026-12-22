@@ -1,18 +1,16 @@
 import type { Equation } from "../../../equation/Equation";
-import type { EquationLayout, EquationPaint } from "../../../equation/types/EquationLayout";
+import type { EquationLayout } from "../../../equation/types/EquationLayout";
 import { Color } from "../../../types/Color";
 import { Position } from "../../../types/Position";
 import { Size } from "../../../types/Size";
 import { getRgbStringForColor } from "../../../utils/color/getRgbStringForColor";
 import { getBoundingBox } from "../../../utils/layout/getBoundingBox";
+import { getEquationPlacement } from "../../../utils/objects/equation/equationGeometry";
+import { getEquationTransition } from "../../../utils/objects/equation/equationTransition";
 import { BrowserCanvasObjectRenderer } from "../types/BrowserCanvasObjectRenderer";
 import { UnifiedCanvasContext } from "../types/UnifiedCanvasContext";
-import { UnifiedPath2D } from "../types/UnifiedPath2D";
-
-type CreatePath2D = (path?: string) => UnifiedPath2D;
-
-/** Each glyph's path, for each way of making paths, since equations reuse glyphs often. */
-const pathsByCreator = new WeakMap<CreatePath2D, Map<string, UnifiedPath2D>>();
+import { drawEquationTransition } from "../utils/equation/drawEquationTransition";
+import { EquationPainter } from "../utils/equation/EquationPainter";
 
 /** The size of an equation's placeholder, compared to its font size. */
 const PLACEHOLDER_SIZE = 1.2;
@@ -32,9 +30,24 @@ export const renderEquation: BrowserCanvasObjectRenderer<Equation> = ({
 
   const typesetting = equation.typesetter.typeset(equation.latex, equation.display);
   switch (typesetting.status) {
-    case "ready":
-      drawLayout(ctx, equation, typesetting.layout, targetOpacity, createPath2D);
+    case "ready": {
+      const { context } = ctx;
+      context.save();
+      context.globalAlpha *= targetOpacity;
+      const painter = new EquationPainter(
+        context,
+        getRgbStringForColor(equation.color),
+        createPath2D,
+      );
+      const from = getPreviousLayout(equation);
+      if (from === null) {
+        drawLayout(painter, equation, typesetting.layout);
+      } else {
+        drawEquationTransition(painter, equation, from, typesetting.layout);
+      }
+      context.restore();
       return;
+    }
     case "failed":
       drawPlaceholder(ctx, equation, targetOpacity);
       return;
@@ -44,72 +57,20 @@ export const renderEquation: BrowserCanvasObjectRenderer<Equation> = ({
   }
 };
 
-/** Returns the size that an equation is drawn at on the slide. */
-export function getEquationSize(equation: Equation, layout: EquationLayout): Size {
-  const scale = equation.fontSize / 1000;
-  return Size({ width: layout.width * scale, height: layout.height * scale });
+/** Returns the layout that an equation is partway through changing from, if there is one. */
+export function getPreviousLayout(equation: Equation): EquationLayout | null {
+  const transition = getEquationTransition(equation);
+  if (transition === null) {
+    return null;
+  }
+  const { display, latex } = transition.from;
+  const typesetting = equation.typesetter.typeset(latex, display);
+  return typesetting.status === "ready" ? typesetting.layout : null;
 }
 
-function drawLayout(
-  ctx: UnifiedCanvasContext,
-  equation: Equation,
-  layout: EquationLayout,
-  opacity: number,
-  createPath2D: CreatePath2D,
-): void {
-  const { origin } = getBoundingBox(
-    Position({ x: equation.x, y: equation.y }),
-    equation.anchor,
-    getEquationSize(equation, layout),
-  );
-  const color = getRgbStringForColor(equation.color);
-  const getPaint = (paint: EquationPaint) => (paint === "currentColor" ? color : paint);
-
-  let paths = pathsByCreator.get(createPath2D);
-  if (paths === undefined) {
-    paths = new Map();
-    pathsByCreator.set(createPath2D, paths);
-  }
-
-  const context = ctx.context;
-  context.save();
-  context.globalAlpha *= opacity;
-  context.translate(origin.x, origin.y);
-  context.scale(equation.fontSize / 1000, equation.fontSize / 1000);
-  context.translate(-layout.left, -layout.top);
-
-  for (const shape of layout.shapes) {
-    const fill = getPaint(shape.fill);
-    const stroke = getPaint(shape.stroke);
-    context.save();
-    context.transform(...shape.transform);
-
-    if (shape.text !== null) {
-      if (fill !== null) {
-        context.font = shape.text.font;
-        context.fillStyle = fill;
-        context.fillText(shape.text.content, 0, 0);
-      }
-    } else if (shape.path !== null) {
-      let path = paths.get(shape.path);
-      if (path === undefined) {
-        path = createPath2D(shape.path);
-        paths.set(shape.path, path);
-      }
-      if (fill !== null) {
-        context.fillStyle = fill;
-        context.fill(path.path);
-      }
-      if (stroke !== null && shape.strokeWidth > 0) {
-        context.strokeStyle = stroke;
-        context.lineWidth = shape.strokeWidth;
-        context.stroke(path.path);
-      }
-    }
-    context.restore();
-  }
-
-  context.restore();
+function drawLayout(painter: EquationPainter, equation: Equation, layout: EquationLayout): void {
+  const placement = getEquationPlacement(equation, layout);
+  layout.shapes.forEach((shape) => painter.draw(shape, placement));
 }
 
 /** Shows where an equation would be when it can't be typeset, such as when MathJax is missing. */

@@ -100,4 +100,36 @@ describe("getEquationLayout", () => {
       fill: "red",
     });
   });
+
+  test("cuts off the stretched piece of a tall bracket, which is one part with its ends", () => {
+    const stretched = {
+      kind: "svg",
+      attributes: { width: "800", height: "3000", y: "-1500", viewBox: "0 500 800 3000" },
+      children: [node("path", { "data-c": "239C", d: "M0 0V400", transform: "scale(1,10)" })],
+    };
+    const { parts, shapes } = getEquationLayout(
+      reader,
+      equation(
+        node("g", { "data-mml-node": "msup" }, [
+          node("g", { "data-mml-node": "mo" }, [
+            node("path", { "data-c": "239B", d: "M0 0" }),
+            node("path", { "data-c": "239D", d: "M0 0" }),
+            stretched,
+          ]),
+          node("g", { "data-mml-node": "mn", "data-presenter-keys": "n#7" }, [
+            node("path", { "data-c": "32", d: "M0 0" }),
+          ]),
+        ]),
+      ),
+    );
+
+    expect(parts).toEqual([
+      { name: "28", shapes: [0, 1, 2], base: null, keys: [] },
+      { name: "32", shapes: [3], base: 0, keys: [{ name: "n", use: 0 }] },
+    ]);
+    expect(shapes[2]).toMatchObject({
+      transform: [1, 0, 0, -10, 0, 2000],
+      clip: [0, 50, 800, 300],
+    });
+  });
 });
