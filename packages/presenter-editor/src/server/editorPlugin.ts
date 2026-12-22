@@ -319,7 +319,7 @@ export function editorPlugin(root: string): Plugin {
         const name = url.pathname.slice(EDITOR_PATH.length);
         const contentType = ASSETS[name];
         if (name === "") {
-          send(response, 200, "text/html", getEditorPage(token, server.config.base));
+          send(response, 200, "text/html", getEditorPage(token, server.config.base, files.root));
         } else if (contentType !== undefined) {
           send(response, 200, contentType, readFileSync(path.join(assetsDirectory, name), "utf8"));
         } else if (name === MCP_PATH) {
@@ -504,7 +504,7 @@ function isLocalHost(host: string | undefined): boolean {
   return /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(host ?? "");
 }
 
-function getEditorPage(token: string, base: string): string {
+function getEditorPage(token: string, base: string, root: string): string {
   return `<!doctype html>
 <html lang="en">
   <head>
@@ -513,7 +513,7 @@ function getEditorPage(token: string, base: string): string {
     <link rel="icon" href="data:," />
     <link rel="stylesheet" href="${EDITOR_PATH}client.css" />
   </head>
-  <body data-token="${token}" data-presentation="${encodeURI(base)}">
+  <body data-token="${token}" data-presentation="${encodeURI(base)}" data-root="${encodeURI(root)}">
     <script src="${EDITOR_PATH}client.js"></script>
   </body>
 </html>

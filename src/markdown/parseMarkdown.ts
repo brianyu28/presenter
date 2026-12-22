@@ -1,6 +1,5 @@
-import { lexer, type MarkedToken, type Token, type Tokens } from "marked";
+import { Lexer, lexer, type MarkedToken, type Token, type Tokens } from "marked";
 
-import { TextContent } from "../types/TextContent";
 import { TextParagraph } from "../types/TextParagraph";
 import { DEFAULT_TEXT_STYLE, TextStyle } from "../types/TextStyle";
 import { TextUnit } from "../types/TextUnit";
@@ -17,6 +16,8 @@ import { removeIndentation } from "./utils/removeIndentation";
 export interface ParseMarkdownProps {
   /** Font size of the text object that the content is for, which other sizes are relative to. */
   readonly fontSize?: number | undefined;
+  /** Whether it's all one line, like a title, so that one like "1. Sorting" isn't a list. */
+  readonly isInline?: boolean | undefined;
   readonly theme?: PartialMarkdownTheme | undefined;
 }
 
@@ -31,9 +32,12 @@ interface BlockContext {
 const DIGIT_WIDTH = 0.6;
 
 /** Converts Markdown to text content, e.g. to change the text of an existing text object. */
-export function parseMarkdown(source: string, props: ParseMarkdownProps = {}): TextContent {
-  const { fontSize = DEFAULT_TEXT_STYLE.fontSize, theme: partialTheme } = props;
+export function parseMarkdown(source: string, props: ParseMarkdownProps = {}): TextParagraph[] {
+  const { fontSize = DEFAULT_TEXT_STYLE.fontSize, isInline = false, theme: partialTheme } = props;
   const theme = getMarkdownTheme(partialTheme);
+  if (isInline) {
+    return [TextParagraph(getInlineUnits(Lexer.lexInline(source), {}))];
+  }
 
   return getBlocks(lexer(removeIndentation(source)), {
     indent: 0,

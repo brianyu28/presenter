@@ -49,7 +49,9 @@ export { Path } from "./objects/Path";
 export { Polygon } from "./objects/Polygon";
 export { QRCode, type QRCodeProps } from "./objects/QRCode";
 export { Rectangle } from "./objects/Rectangle";
+export { Row } from "./objects/Row";
 export { Spotlight } from "./objects/Spotlight";
+export { Stack, type StackProps } from "./objects/Stack";
 export { SVG } from "./objects/SVG";
 export {
   Table,

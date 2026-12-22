@@ -2,6 +2,7 @@ import { existsSync } from "fs";
 import { createRequire } from "module";
 import path from "path";
 import { pathToFileURL } from "url";
+import type { Plugin } from "vite" with { "resolution-mode": "import" };
 
 import { ExportConfig } from "../types/ExportConfig";
 import { Project, Vite, ViteConfig } from "./types";
@@ -19,13 +20,12 @@ export async function loadProject(root: string): Promise<Project> {
     root,
     appType: "custom",
     logLevel: "warn",
-    // Images need to be included in the code, since there won't be a server to load them from
-    build: { assetsInlineLimit: () => true },
     // Libraries may have their own copy of Presenter.js
     resolve: { dedupe: ["presenter"] },
   };
   const server = await vite.createServer({
     ...viteConfig,
+    plugins: [importFilesByPath()],
     optimizeDeps: { noDiscovery: true },
     server: { middlewareMode: true, watch: null, ws: false },
   });
@@ -56,6 +56,28 @@ export async function loadProject(root: string): Promise<Project> {
     await server.close();
     throw error;
   }
+}
+
+/**
+ * Makes an imported file, like an image, a `file:` URL to where it is on disk. Vite would make it an
+ * address on a server, which an export doesn't have.
+ */
+function importFilesByPath(): Plugin {
+  let isAsset: (file: string) => boolean = () => false;
+  return {
+    name: "presenter-import-files",
+    enforce: "pre",
+    configResolved: (config) => {
+      isAsset = config.assetsInclude;
+    },
+    load: (id) => {
+      const file = id.replace(/\?url$/, "");
+      // Files in the public directory have an id that isn't their path, and are found by address
+      return isAsset(file) && existsSync(file)
+        ? `export default ${JSON.stringify(pathToFileURL(file).href)};`
+        : null;
+    },
+  };
 }
 
 async function loadVite(root: string): Promise<Vite> {

@@ -1,3 +1,5 @@
+import type { Slide } from "presenter";
+
 import type { Component, HistoryState } from "../../shared/protocol";
 import { api } from "../api";
 import type { Editor } from "../editor";
@@ -12,7 +14,7 @@ export class SlideEdits {
   constructor(private readonly editor: Editor) {}
 
   canChange(index: number): boolean {
-    return this.findItem(index) !== null;
+    return this.getSource(index) === undefined && this.findItem(index) !== null;
   }
 
   add(component: Component | null, title: string): Promise<void> {
@@ -93,7 +95,7 @@ export class SlideEdits {
 
   duplicate(): Promise<void> {
     return this.editor.edits.run(async () => {
-      const found = this.findEditable(this.editor.position.slideIndex);
+      const found = this.findOwn(this.editor.position.slideIndex);
       if (found !== null) {
         await this.change(
           () => api.duplicateSlide(found.item),
@@ -106,7 +108,7 @@ export class SlideEdits {
 
   remove(): Promise<void> {
     return this.editor.edits.run(async () => {
-      const found = this.findEditable(this.editor.position.slideIndex);
+      const found = this.findOwn(this.editor.position.slideIndex);
       if (found !== null && this.editor.session?.presentation.slides.length === found.count) {
         this.editor.messages.showNote("A presentation needs at least one slide.");
       } else if (found !== null) {
@@ -118,8 +120,8 @@ export class SlideEdits {
 
   move(from: number, to: number): Promise<void> {
     return this.editor.edits.run(async () => {
-      const found = this.findEditable(from);
-      const target = this.findEditable(to);
+      const found = this.findOwn(from);
+      const target = found && this.findEditable(to);
       if (found === null || target === null) {
         return;
       }
@@ -138,6 +140,24 @@ export class SlideEdits {
   private findItem(index: number): FoundItem | null {
     const { session } = this.editor;
     return session && findItem(session.runtime, session.presentation.slides, index);
+  }
+
+  /** Returns where a slide is written, if that isn't in code. */
+  private getSource(index: number): Slide["source"] {
+    return this.editor.session?.presentation.slides[index]?.source;
+  }
+
+  /**
+   * Finds the code for only this slide, or explains why it can't be changed. Slides from a file like
+   * Markdown are added to the presentation all together, so the code is for the others too.
+   */
+  private findOwn(index: number): FoundItem | null {
+    const source = this.getSource(index);
+    if (source !== undefined) {
+      this.editor.messages.showNote(`This slide is in ${source.file}, so change it there.`);
+      return null;
+    }
+    return this.findEditable(index);
   }
 
   /** Finds the code for a slide, or explains that there isn't any that can be changed. */

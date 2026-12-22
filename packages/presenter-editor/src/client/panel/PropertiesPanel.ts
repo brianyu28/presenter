@@ -1,6 +1,7 @@
-import type { SlideObject } from "presenter";
+import type { Slide, SlideObject } from "presenter";
 
 import type { ComponentCall, ComponentOption } from "../../shared/protocol";
+import { api } from "../api";
 import type { Editor } from "../editor";
 import { createElement } from "../interface/dom";
 import type { FoundItem } from "../session/lists";
@@ -8,7 +9,13 @@ import type { SelectedObject } from "../session/Selection";
 import { ComponentOptions } from "./ComponentOptions";
 import { LayersList } from "./LayersList";
 import { ObjectProperties } from "./ObjectProperties";
-import { createIconButton, createLocationButton, createTitle, IconAction } from "./panelParts";
+import {
+  createActions,
+  createIconButton,
+  createLocationButton,
+  createTitle,
+  IconAction,
+} from "./panelParts";
 import { replaceContents } from "./replaceContents";
 import { createThreeOutline } from "../three/threeOutline";
 
@@ -160,6 +167,9 @@ export class PropertiesPanel {
   private async createSlideContents(): Promise<HTMLElement[]> {
     const { animationControls, position, slideEdits, source } = this.editor;
     const slide = this.editor.slide!;
+    if (slide.source !== undefined) {
+      return this.createSourceContents(slide.title, slide.source);
+    }
     const { presentation } = this.editor.session!;
     const slideCall = await source.loadSlideTarget(slide);
     // A template's own call to `extendSlide` only passes along what's given to the template
@@ -222,6 +232,23 @@ export class PropertiesPanel {
           getOrder: () => 0,
         }),
       ),
+    ];
+  }
+
+  /** Shows where a slide is written, for one that isn't in code and so can't be changed here. */
+  private createSourceContents(
+    title: string,
+    { file, line }: NonNullable<Slide["source"]>,
+  ): HTMLElement[] {
+    const open = () => void api.openInEditor({ file, line, column: 1 });
+    return [
+      createTitle(title || "Untitled", []),
+      createElement("section", { className: "group" }, [
+        createElement("p", { className: "hint-text" }, [
+          `This slide is written in ${file}, on line ${line}. Change it there to update it here.`,
+        ]),
+        createActions([{ label: "Open Markdown", title: "Open in code editor", onClick: open }]),
+      ]),
     ];
   }
 

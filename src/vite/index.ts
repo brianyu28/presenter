@@ -13,10 +13,17 @@ import { RelayServer, startRelayServer } from "../live/node/startRelayServer";
 import { startTunnel, Tunnel } from "../live/node/startTunnel";
 import { LiveCredential } from "../live/protocol/messages";
 import { parseDuration } from "../live/relay/parseDuration";
+import {
+  MARKDOWN_ERROR_EVENT,
+  PresenterMarkdownOptions,
+  transformMarkdownSlides,
+} from "./markdownSlides";
 
 export interface PresenterPluginOptions {
   /** Where live presentations connect while developing, for decks that set `live` on their renderer. */
   readonly live?: PresenterLiveOptions;
+  /** How Markdown files that are imported become slides, or `false` to leave them alone. */
+  readonly markdown?: PresenterMarkdownOptions | false;
 }
 
 export interface PresenterLiveOptions {
@@ -39,7 +46,7 @@ export interface PresenterLiveOptions {
   readonly expireAfter?: string;
 }
 
-export type { LiveConnection };
+export type { LiveConnection, PresenterMarkdownOptions };
 
 const DEFAULT_RELAY_PORT = 8787;
 const API_PATH = "/__presenter/live";
@@ -48,12 +55,12 @@ const DATA_DIRECTORY = ".presenter";
 const DEFAULT_DENIED_FILES = [".env", ".env.*", "*.{crt,pem}", "**/.git/**"];
 
 /**
- * Presenter.js's Vite plugin. While developing, it runs a relay on this computer for live
- * presentations, but only once a deck with `live` set asks for one, so decks that aren't live start
- * nothing.
+ * Presenter.js's Vite plugin. It turns Markdown files that are imported into lists of slides. While
+ * developing, it runs a relay on this computer for live presentations, but only once a deck with
+ * `live` set asks for one, so decks that aren't live start nothing.
  */
 export function presenter(options: PresenterPluginOptions = {}): Plugin {
-  const liveOptions = options.live ?? {};
+  const { live: liveOptions = {}, markdown: markdownOptions = {} } = options;
   let config: ResolvedConfig | null = null;
   let env: Record<string, string> = {};
   let relay: Promise<RelayServer> | null = null;
@@ -164,7 +171,25 @@ export function presenter(options: PresenterPluginOptions = {}): Plugin {
       env = loadEnv(resolvedConfig.mode, resolvedConfig.envDir, "PRESENTER_");
     },
 
+    // Other ways to import a file, like `?raw`, are part of its ID
+    async transform(code, id) {
+      return markdownOptions !== false &&
+        config !== null &&
+        id.endsWith(".md") &&
+        !config.assetsInclude(id)
+        ? {
+            code: await transformMarkdownSlides(this, code, id, config, markdownOptions),
+            map: null,
+          }
+        : null;
+    },
+
     configureServer(server) {
+      // Shows the error on the page, as Vite does for ones that this plugin throws itself
+      server.ws.on(MARKDOWN_ERROR_EVENT, ({ message }: { message: string }, client) => {
+        client.send({ type: "error", err: { message, stack: "", plugin: "presenter" } });
+      });
+
       server.httpServer?.once("close", () => {
         void relay?.then((started) => started.close()).catch(() => {});
         void tunnel?.then((started) => started.stop()).catch(() => {});

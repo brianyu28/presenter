@@ -1,5 +1,5 @@
 const moduleNameMapper = { "^three$": "<rootDir>/node_modules/three/build/three.module.js" };
-const transformIgnorePatterns = ["/node_modules/(?!(.pnpm|d3-ease|three)/)"];
+const transformIgnorePatterns = ["/node_modules/(?!(.pnpm|d3-ease|marked|three)/)"];
 const diagnostics = { ignoreCodes: ["TS151001"] };
 
 module.exports = {

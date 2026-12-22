@@ -160,7 +160,8 @@ export class ObjectInsertion {
     }
     const call = await source.loadSlideTarget(slide);
     if (call === undefined) {
-      messages.showNote("This slide is part of a library, so objects can’t be added to it.");
+      const place = slide.source === undefined ? "part of a library" : `in ${slide.source.file}`;
+      messages.showNote(`This slide is ${place}, so objects can’t be added to it.`);
       return false;
     }
     const { slideIndex } = position;

@@ -36,6 +36,7 @@ export function writeTemplate(
     | "lib-built"
     | "lib-source"
     | "presentation"
+    | "presentation-markdown"
     | "presentation-starter"
     | "prettier"
     | "relay-cloudflare"

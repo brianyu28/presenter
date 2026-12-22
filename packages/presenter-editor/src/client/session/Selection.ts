@@ -41,6 +41,10 @@ export class Selection {
     partIndex = this.editor.build.getPartIndex(object),
   ): void {
     const { build, position, slide } = this.editor;
+    if (slide?.source !== undefined) {
+      // What's on a slide from a file like Markdown can only be changed there
+      object = null;
+    }
     build.activePartIndex = partIndex;
     const path =
       object === null || slide === null
@@ -228,7 +232,8 @@ export class Selection {
   /** Returns what's at a point, preferring objects next to the one that's selected. */
   pick(point: Point): { object: SlideObject; parents: SlideObject[] } | null {
     const { hitTester } = this.editor.session ?? {};
-    if (hitTester === undefined || this.editor.slide === null) {
+    const { slide } = this.editor;
+    if (hitTester === undefined || slide === null || slide.source !== undefined) {
       return null;
     }
     const parents = this.main?.parents ?? [];
@@ -236,7 +241,7 @@ export class Selection {
       const parent = parents[depth - 1];
       const siblings =
         parent === undefined
-          ? this.editor.slide.objects.filter((object) => !this.isBackground(object))
+          ? slide.objects.filter((object) => !this.isBackground(object))
           : getChildren(parent);
       // Objects in 3D scenes aren't drawn on their own, so they're found in the scene instead
       const threeChild = pickThreeChild(this.editor, parents.slice(0, depth), point);

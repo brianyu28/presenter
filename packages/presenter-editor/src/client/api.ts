@@ -125,12 +125,17 @@ export const api = {
     return new Map(infos.flatMap((info) => (info === null ? [] : [[info.id, info]])));
   },
 
-  /** Opens a call in a code editor, using Vite's support for finding one that's running. */
+  /**
+   * Opens some code in a code editor, using Vite's support for finding one that's running. The file
+   * can be relative to the presentation's directory.
+   */
   async openInEditor({
     column,
     file,
     line,
   }: Pick<SiteInfo, "column" | "file" | "line">): Promise<void> {
-    await fetch(`/__open-in-editor?file=${encodeURIComponent(`${file}:${line}:${column}`)}`);
+    const root = decodeURI(document.body.dataset["root"] ?? "");
+    const path = /^(\/|[a-z]:)/i.test(file) ? file : `${root}/${file}`;
+    await fetch(`/__open-in-editor?file=${encodeURIComponent(`${path}:${line}:${column}`)}`);
   },
 };

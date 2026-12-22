@@ -113,6 +113,10 @@ export class SourceInfo {
    * itself, innermost first.
    */
   async loadSlideCalls(slide: Slide | Presentation): Promise<SiteInfo[]> {
+    if ("source" in slide && slide.source !== undefined) {
+      // The slide isn't written in code, so any calls that it came from are for something else too
+      return [];
+    }
     const frames = this.editor.session?.runtime.framesByObject.get(slide) ?? [];
     const sites = frames.filter(({ result }) => result === "").map(({ site }) => site);
     const newSites = sites.filter((site) => !this.infos.has(site));
@@ -160,7 +164,7 @@ export class SourceInfo {
   async loadInfos(...objects: SlideObject[]): Promise<void> {
     const session = this.editor.session;
     const slide = this.editor.slide;
-    if (session === null || slide === null) {
+    if (session === null || slide === null || slide.source !== undefined) {
       return;
     }
     const animated = slide.animations
@@ -181,7 +185,7 @@ export class SourceInfo {
   async loadTraces(object: SlideObject): Promise<void> {
     const session = this.editor.session;
     const slide = this.editor.slide;
-    if (session === null || slide === null) {
+    if (session === null || slide === null || slide.source !== undefined) {
       return;
     }
     const getKeys = (props: object) => [

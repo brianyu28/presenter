@@ -41,6 +41,7 @@ Options:
   --lib               Create a library to share between presentations
   --relay <platform>  Create a relay for live presentations, on cloudflare or docker
   --source            Share a library's TypeScript source directly, instead of building it
+  --markdown          Write the presentation's slides in Markdown, instead of TypeScript
   --theme <package>   Start a presentation from a library, such as @scope/my-library or ../my-library,
                       or from a directory that only has starter files
   --directory <name>  Name the directory and package, instead of using one made from [name]
@@ -68,6 +69,7 @@ async function main() {
       directory: { type: "string" },
       help: { type: "boolean", short: "h" },
       lib: { type: "boolean" },
+      markdown: { type: "boolean" },
       prettier: { type: "boolean" },
       relay: { type: "string" },
       source: { type: "boolean" },
@@ -79,6 +81,8 @@ async function main() {
     help,
     relay,
     lib: isLib = false,
+    markdown: isMarkdown = false,
+    prettier: hasPrettier = false,
     source: isSource = false,
     theme,
     workspace: isWorkspace = false,
@@ -88,7 +92,7 @@ async function main() {
     return;
   }
   if (relay !== undefined) {
-    if (isWorkspace || isLib || isSource || theme !== undefined) {
+    if (isWorkspace || isLib || isSource || isMarkdown || theme !== undefined) {
       throw new Error(
         "--relay creates a relay on its own, so it can't be used with other options.",
       );
@@ -110,6 +114,11 @@ async function main() {
   if (isSource && !isLib) {
     throw new Error("--source is only for libraries, so it needs to be used with --lib.");
   }
+  if (isMarkdown && (isWorkspace || isLib || theme !== undefined)) {
+    throw new Error(
+      "--markdown is for a presentation of its own, so it can't be used with --workspace, --lib, or --theme.",
+    );
+  }
   if (theme !== undefined) {
     // Check that the theme exists before creating anything
     getLocalDirectory(theme);
@@ -119,8 +128,7 @@ async function main() {
   console.log(`This utility will help you create a new Presenter.js ${projectType}.\n`);
 
   // Use the name from the command, e.g. `npm create presenter my-presentation`, or ask for one
-  const nameArgument = positionals.join(" ");
-  const name = nameArgument || (await input(`${projectType} name: (${projectType}) `));
+  const name = positionals.join(" ") || (await input(`${projectType} name: (${projectType}) `));
   const projectName = getPackageName(values.directory ?? name) || projectType;
   const projectTitle = name.replace(/["\\<>&]/g, "").trim() || "Presentation";
   const projectDirectory = path.resolve(projectName);
@@ -129,12 +137,7 @@ async function main() {
     throw new Error(`Directory '${projectName}' already exists.`);
   }
 
-  // A workspace's packages share what it sets up once for all of them, such as Prettier
   const workspace = isWorkspace ? null : findWorkspace(projectDirectory);
-  // Only ask for options if there were already questions to answer
-  const shouldAsk = nameArgument === "" && workspace === null && process.stdin.isTTY;
-  const hasPrettier =
-    values.prettier ?? (shouldAsk && /^y/i.test(await input("Format code with Prettier? (y/N) ")));
   const packageManager = getPackageManager();
   const project: Project = {
     directory: projectDirectory,
@@ -152,7 +155,7 @@ async function main() {
   } else if (isLib) {
     createLibrary(project, isSource);
   } else {
-    installedKey = createPresentation(project, theme);
+    installedKey = createPresentation(project, theme, isMarkdown);
   }
 
   // Everything else is still set up if this fails, so the install can be run again by hand
@@ -283,7 +286,11 @@ function createLibrary(project: Project, isSource: boolean): void {
  * Creates a presentation, starting from a theme's starter files if there is one. Returns the
  * dependencies that were installed along the way, as from `getDependencyKey`, or null if none were.
  */
-function createPresentation(project: Project, theme: string | undefined): string | null {
+function createPresentation(
+  project: Project,
+  theme: string | undefined,
+  isMarkdown: boolean,
+): string | null {
   const { directory, packageManager, workspace } = project;
   const params = { projectName: project.name, projectTitle: project.title };
   writeTemplate("presentation", directory, params);
@@ -338,7 +345,7 @@ function createPresentation(project: Project, theme: string | undefined): string
     if (theme !== undefined) {
       console.log(`\n${theme} doesn't have any starter files, so the default ones are used.`);
     }
-    writeTemplate("presentation-starter", directory, params);
+    writeTemplate(isMarkdown ? "presentation-markdown" : "presentation-starter", directory, params);
   }
   if (themeDirectory !== null && isPackage(themeDirectory)) {
     addPeerDependencies(directory, themeDirectory);

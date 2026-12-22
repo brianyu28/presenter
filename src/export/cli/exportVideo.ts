@@ -3,6 +3,7 @@ import { mkdir } from "fs/promises";
 import path from "path";
 
 import { getFrameTime } from "../utils/getImageExportFrames";
+import { getImagePath } from "../utils/getImagePath";
 import { findFfmpeg, startVideoEncoder } from "./encodeVideo";
 import { getClockText, getDisplayPath } from "./format";
 import { Progress } from "./Progress";
@@ -95,7 +96,8 @@ function getSoundtrackAudio(
   }
   const start = soundtrack.start + videoTime;
   if (/^[a-z]+:\/\//i.test(soundtrack.src)) {
-    return { path: soundtrack.src, start };
+    // An imported file is a URL too, for where it is on disk
+    return { path: getImagePath(soundtrack.src, publicDirectory), start };
   }
   const audioPath = path.join(publicDirectory, soundtrack.src.replace(/^\//, ""));
   if (!existsSync(audioPath)) {

@@ -42,6 +42,40 @@ export const TitleSlide = Slide({
 });
 ```
 
+## Markdown Slides
+
+Slides can also be written in Markdown. Import a Markdown file to get an array of its slides, which can go next to slides written in TypeScript:
+
+```typescript
+import slides from "./slides.md";
+
+export const presentation = Presentation({
+  title: "Presentation",
+  slides: [TitleSlide, ...slides],
+});
+```
+
+This needs `presenter()` from `presenter/vite` in `vite.config.ts` and `"presenter/client"` in the `types` of `tsconfig.json`, which new presentations have already. To start one that's only Markdown, run `npm create presenter my-presentation -- --markdown`.
+
+<!-- prettier-ignore -->
+````markdown
+---
+layout: title
+---
+
+# Hello, world!
+
+---
+
+# A second slide
+
+- First
+- Second
+- Third
+````
+
+Markdown slides support custom themes and layouts.
+
 ## Code and Terminals
 
 [`presenter-code`](https://github.com/brianyu28/presenter/tree/main/packages/presenter-code) adds syntax-highlighted code and terminals that can be typed, changed, and focused on.

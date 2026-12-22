@@ -20,6 +20,8 @@ You can also use `pnpm create presenter`, `yarn create presenter`, or `bun creat
 
 Add `--prettier` to set up [Prettier](https://prettier.io) for formatting code.
 
+Add `--markdown` to write the slides in Markdown, in `src/slides.md`, instead of in TypeScript. Change how they look in `src/theme.ts`.
+
 Add `--directory <name>` to name the presentation's directory and package yourself, instead of using one made from its name.
 
 With npm, options need an extra `--` before them, as in `npm create presenter my-presentation -- --prettier`. Other package managers don't need it.

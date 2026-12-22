@@ -25,6 +25,8 @@ export interface Slide {
   readonly isStartKey: boolean;
   readonly notes: string | null;
   readonly shortcut: string | string[] | null;
+  /** Where the slide is written, if that isn't in code, like the line of a Markdown file. */
+  readonly source?: { readonly file: string; readonly line: number };
   readonly title: string;
   /**
    * How the slide before leads to this one, like `MatchTransition()`. It plays when advancing to

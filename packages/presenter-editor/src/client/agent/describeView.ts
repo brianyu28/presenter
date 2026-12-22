@@ -11,7 +11,9 @@ export async function describeView(
   const { animations, title } = slide!;
   const { buildIndex, slideIndex } = position;
   const { main } = selection;
-  const [slideCall] = await source.loadSlideCalls(slide!);
+  const [slideCall] = slide!.source
+    ? [{ displayPath: slide!.source.file, line: slide!.source.line }]
+    : await source.loadSlideCalls(slide!);
   if (main !== null) {
     await source.loadInfos(main.object);
   }
@@ -48,6 +50,6 @@ export function summarizeView({ position, selection, source }: Editor): string {
     .join(" · ");
 }
 
-function describeLocation(location: SiteInfo | undefined): string {
+function describeLocation(location: Pick<SiteInfo, "displayPath" | "line"> | undefined): string {
   return location === undefined ? "" : `, ${location.displayPath}:${location.line}`;
 }
