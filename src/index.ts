@@ -23,6 +23,22 @@ export {
   LiveValue,
 } from "./live/values/LiveValue";
 export { Arrow } from "./objects/Arrow";
+export {
+  Chart,
+  type ChartAnnotation,
+  type ChartColors,
+  type ChartData,
+  type ChartError,
+  type ChartFormat,
+  type ChartKind,
+  type ChartPlot,
+  type ChartPoint,
+  type ChartProps,
+  type ChartSeries,
+  type ChartSeriesKind,
+  type ChartValueInfo,
+  type ChartX,
+} from "./objects/Chart";
 export { Circle } from "./objects/Circle";
 export { Grid, type GridCellSize, type GridCellsProps, type GridProps } from "./objects/Grid";
 export { Group } from "./objects/Group";
@@ -35,6 +51,13 @@ export { QRCode, type QRCodeProps } from "./objects/QRCode";
 export { Rectangle } from "./objects/Rectangle";
 export { Spotlight } from "./objects/Spotlight";
 export { SVG } from "./objects/SVG";
+export {
+  Table,
+  type TableCell,
+  type TableColumn,
+  type TableProps,
+  type TableRow,
+} from "./objects/Table";
 export { Text } from "./objects/Text";
 export { BrowserCanvasRenderer } from "./renderer/browser-canvas/BrowserCanvasRenderer";
 export type { BrowserCanvasRendererProps } from "./renderer/browser-canvas/types/BrowserCanvasRendererProps";
@@ -85,6 +108,7 @@ export { interpolateNumber } from "./utils/interpolate/interpolateNumber";
 export { retypeText, switchText } from "./utils/interpolate/textInterpolators";
 export { getBoundingBox } from "./utils/layout/getBoundingBox";
 export { getSizingFunctions } from "./utils/layout/getSizingFunctions";
+export { histogram, type HistogramOptions } from "./utils/objects/chart/histogram";
 export type { QRErrorCorrection } from "./utils/objects/qr/qrEncoder";
 export { formatNumber } from "./utils/objects/text/formatNumber";
 export { getTextContent } from "./utils/objects/text/getTextContent";

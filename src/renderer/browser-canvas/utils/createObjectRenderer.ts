@@ -34,17 +34,19 @@ export function createObjectRenderer({
   skippedObjects,
   ...sharedArgs
 }: ObjectRendererOptions) {
-  // How many computed objects are being drawn, whose `draw` makes objects that aren't on the slide
-  let computedDepth = 0;
+  return (originalObject: SlideObject, opacity: number, ctx: UnifiedCanvasContext): void =>
+    renderObject(originalObject, opacity, ctx, false);
 
-  return function renderObject(
+  /** `isDrawn` is whether a computed object drew this, so it might be made anew each time. */
+  function renderObject(
     originalObject: SlideObject,
     opacity: number,
     ctx: UnifiedCanvasContext,
+    isDrawn: boolean,
   ): void {
     const object =
       sharedArgs.getCurrentObject(originalObject) ??
-      (computedDepth > 0 ? resolveLiveProps(originalObject) : undefined);
+      (isDrawn ? resolveLiveProps(originalObject) : undefined);
     if (object === undefined || skippedObjects?.has(originalObject)) {
       return;
     }
@@ -58,9 +60,6 @@ export function createObjectRenderer({
       return;
     }
 
-    if (isComputed) {
-      computedDepth++;
-    }
     try {
       objectRenderer({
         ...sharedArgs,
@@ -69,7 +68,7 @@ export function createObjectRenderer({
         opacity,
         originalObject,
         renderObject: (child, childOpacity, childContext = ctx) =>
-          renderObject(child, childOpacity, childContext),
+          renderObject(child, childOpacity, childContext, isDrawn || isComputed),
       });
     } catch (error) {
       // Report the innermost object that failed, rather than the groups that contain it. Objects that
@@ -78,10 +77,6 @@ export function createObjectRenderer({
         sharedArgs.getCurrentObject(error.object) !== undefined
         ? error
         : new RenderObjectError(originalObject, error);
-    } finally {
-      if (isComputed) {
-        computedDepth--;
-      }
     }
-  };
+  }
 }

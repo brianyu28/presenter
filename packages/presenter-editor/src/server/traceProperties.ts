@@ -76,9 +76,15 @@ export function traceProperties(
     }
     calls.push({ site, result, ...found });
   }
-  const result = frames[0]?.result ?? null;
+  // Presenter.js's own code is only here if it's linked from another directory. It passes along what
+  // its functions are given, so properties are followed from the first call to one of them.
+  const first = calls.findIndex(
+    ({ module }) => files.getLibraryName(module.file) !== PRESENTER.package,
+  );
+  const traced = calls.slice(Math.max(0, first));
+  const result = traced[0]?.result ?? frames[0]?.result ?? null;
   return Object.fromEntries(
-    keys.map((key) => [key, new Tracer(modules, files, calls).trace(key, result)]),
+    keys.map((key) => [key, new Tracer(modules, files, traced).trace(key, result)]),
   );
 }
 

@@ -48,10 +48,20 @@ export function getChildren(object: SlideObject): SlideObject[] {
 
 function getSlideObjects(value: unknown): SlideObject[] {
   if (Array.isArray(value)) {
-    return value.flatMap(getSlideObjects);
+    return value.flatMap(getListedObjects);
   }
-  const isObject = typeof value === "object" && value !== null && "objectType" in value;
-  return isObject ? [value as SlideObject] : [];
+  return isSlideObject(value) ? [value] : [];
+}
+
+/** Returns the objects that an item of a list is or holds, like one of a table's rows. */
+function getListedObjects(item: unknown): SlideObject[] {
+  const isHolder =
+    typeof item === "object" && item !== null && !Array.isArray(item) && !isSlideObject(item);
+  return isHolder ? Object.values(item).flatMap(getSlideObjects) : getSlideObjects(item);
+}
+
+function isSlideObject(value: unknown): value is SlideObject {
+  return typeof value === "object" && value !== null && "objectType" in value;
 }
 
 export function getObjectAtPath(

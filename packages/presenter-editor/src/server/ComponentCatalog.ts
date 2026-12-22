@@ -23,6 +23,7 @@ import {
   PRESENTER,
   PRESENTER_COMPONENTS,
   PRESENTER_ENTRY_COMPONENTS,
+  STARTER_PROPERTIES,
 } from "./presenterApi";
 import { SourceFiles } from "./SourceFiles";
 import { TypeScriptProject } from "./TypeScriptProject";
@@ -434,7 +435,9 @@ export class ComponentCatalog {
       placement === null ? -1 : parameters.findIndex(({ type }) => defaults.canPlace(type));
     const codes = parameters.map(({ isOptional, parameter, type }, index): string | undefined => {
       if (index === placedIndex) {
-        return defaults.createPlacedObject(type, component.source === PRESENTER.package);
+        const isFromPresenter = component.source === PRESENTER.package;
+        const starter = isFromPresenter ? STARTER_PROPERTIES[component.exportPath[0]!] : undefined;
+        return defaults.createPlacedObject(type, isFromPresenter, starter);
       }
       if (
         index === 0 &&

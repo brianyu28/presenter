@@ -72,7 +72,11 @@ export class DefaultCode {
   }
 
   /** Returns code for an object that has everything it requires, and puts something in place. */
-  createPlacedObject(type: ts.Type, isFromPresenter: boolean): string {
+  createPlacedObject(
+    type: ts.Type,
+    isFromPresenter: boolean,
+    starter: readonly string[] = [],
+  ): string {
     const { checker } = this.project;
     const key = this.getPlacedKey(type);
     const properties = this.getPlacedProperties(
@@ -87,7 +91,7 @@ export class DefaultCode {
       .getPropertiesOfType(type)
       .filter(({ name }) => /^show\w*AtStart$/.test(name))
       .map(({ name }) => `${name}: true`);
-    const extra = [...placed, ...shown];
+    const extra = [...starter, ...placed, ...shown];
     return this.createObject(type, 0, extra) ?? `{ ${extra.join(", ")} }`;
   }
 
@@ -136,9 +140,9 @@ export class DefaultCode {
       const startX = Math.round(x - width / 2);
       return [`startX: ${startX}`, `startY: ${y}`, `endX: ${startX + width}`, `endY: ${y}`];
     }
-    // Text starts where it's placed and grows to the right as it's typed, like in other editors
-    // Like `Text`, which takes what it says separately
-    const isLeft = has("anchor") && has("fontSize");
+    // Text starts where it's placed and grows to the right as it's typed, like in other editors.
+    // Charts and tables have text too, but are centered like other objects.
+    const isLeft = has("anchor") && has("fontSize") && !has("data") && !has("rows");
     return [
       ...(has("anchor")
         ? [`anchor: ${this.addImport("Anchor")}.${isLeft ? "LEFT" : "CENTER"}`]

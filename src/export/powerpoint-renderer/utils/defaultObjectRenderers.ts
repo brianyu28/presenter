@@ -7,6 +7,7 @@ import { renderComputed } from "../objects/renderComputed";
 import { renderGroup } from "../objects/renderGroup";
 import { renderImage } from "../objects/renderImage";
 import { renderLine } from "../objects/renderLine";
+import { renderPath } from "../objects/renderPath";
 import { renderRectangle } from "../objects/renderRectangle";
 import { renderText } from "../objects/renderText";
 import { PowerPointObjectRenderer } from "../types/PowerPointObjectRenderer";
@@ -33,7 +34,7 @@ export const DEFAULT_OBJECT_RENDERERS: ObjectRendererMap = {
   [ObjectType.LINE]: renderLine,
   [ObjectType.LIVE_INPUT]: () => {},
   [ObjectType.MASK]: renderObjectAsImage,
-  [ObjectType.PATH]: renderObjectAsImage,
+  [ObjectType.PATH]: renderPath,
   [ObjectType.POLYGON]: renderObjectAsImage,
   [ObjectType.RECTANGLE]: renderRectangle,
   [ObjectType.SLIDE_OBJECT]: () => {},

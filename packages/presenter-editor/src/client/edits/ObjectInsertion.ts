@@ -67,7 +67,9 @@ export class ObjectInsertion {
     const size = this.editor.session?.presentation.size ?? { width: 0, height: 0 };
     if (component === undefined) {
       this.editor.messages.showMessage(
-        "Objects can’t be added without TypeScript installed.",
+        this.components.length === 0
+          ? "Objects can’t be added without TypeScript installed."
+          : `${name}s need a newer version of Presenter.js.`,
         true,
       );
     } else {

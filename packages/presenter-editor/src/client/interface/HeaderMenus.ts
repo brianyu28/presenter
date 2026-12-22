@@ -12,7 +12,7 @@ import { createIcon, IconName } from "./icons";
 import { createComponentList } from "./menu";
 
 /** Objects that have their own buttons, since they're used the most. */
-const TOOLBAR_OBJECTS = ["Text", "Rectangle", "Circle", "Line", "Arrow"];
+const TOOLBAR_OBJECTS = ["Text", "Rectangle", "Circle", "Line", "Arrow", "Chart", "Table"];
 
 const EXPORT_NAMES: Record<ExportKind, string> = {
   pdf: "a PDF",

@@ -73,6 +73,14 @@ export interface ObjectDefinition<P extends object> {
   readonly draw: (object: ComputedObject<P>, ctx: ComputedObjectContext<P>) => SlideObject[];
 
   /**
+   * Describes an object as it is now, for people using screen readers, like "Bar chart. Phones: 42,
+   * Laptops: 55." It's read out while the object is visible, unless the object has a `description`
+   * of its own. Without this, text that `draw` returns isn't read out. With it, objects passed in as
+   * properties aren't described separately, so this should include them.
+   */
+  readonly describe?: (object: ComputedObject<P>) => string;
+
+  /**
    * An optional shortcut: number and color properties that `draw` should see at
    * the value they're changing to, rather than blended partway.
    *

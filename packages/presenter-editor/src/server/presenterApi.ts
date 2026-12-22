@@ -63,7 +63,15 @@ export const PRESENTER_COMPONENTS: readonly string[] = [
   "Circle",
   "Line",
   "Arrow",
+  "Chart",
+  "Table",
 ];
+
+/** What components from Presenter.js start out with, for those that would otherwise be empty. */
+export const STARTER_PROPERTIES: Readonly<Record<string, readonly string[]>> = {
+  Chart: ["data: { A: 30, B: 50, C: 40 }"],
+  Table: [`columns: ["Name", "Value"]`, `rows: [["First", 1], ["Second", 2], ["Third", 3]]`],
+};
 
 /**
  * Components that come from parts of Presenter.js which are imported on their own, like

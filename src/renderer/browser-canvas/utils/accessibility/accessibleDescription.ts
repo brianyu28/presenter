@@ -1,3 +1,5 @@
+import { getObjectDefinition, isComputedObject } from "../../../../computed/defineObject";
+import { getSettledObject } from "../../../../computed/transitions";
 import type { Text } from "../../../../objects/Text";
 import { ObjectType } from "../../../../types/ObjectType";
 import { Slide } from "../../../../types/Slide";
@@ -51,6 +53,9 @@ export function getAccessibleDescription(
     if (description) {
       descriptions.push(description);
     }
+    if (currentObject.description === null && isDescribedWhole(currentObject)) {
+      return;
+    }
 
     for (const childObject of getObjectChildren(currentObject)) {
       addObjectDescriptions(childObject, effectiveOpacity);
@@ -68,9 +73,17 @@ function isVisible(object: SlideObject, opacity: number): boolean {
   return opacity !== 0 && (!("drawn" in object) || object.drawn !== 0);
 }
 
+/** Whether an object's definition describes it, along with everything in it. */
+function isDescribedWhole(object: SlideObject): boolean {
+  return isComputedObject(object) && getObjectDefinition(object).describe !== undefined;
+}
+
 function getObjectDescription(object: SlideObject): string | null {
   if (object.description !== null) {
     return object.description;
+  }
+  if (isComputedObject(object)) {
+    return getObjectDefinition(object).describe?.(getSettledObject(object)) ?? null;
   }
   return isTextObject(object) ? getTextDescription(object) : null;
 }
