@@ -1,31 +1,21 @@
+import { LiveProps } from "../live/values/LiveValue";
 import { Alignment } from "../types/Alignment";
-import { Anchor, DEFAULT_ANCHOR } from "../types/Anchor";
-import { SlideWebExtra } from "../types/SlideWebExtra";
 import { assertNever } from "../utils/core/assertNever";
+import { WebView } from "./WebView";
 
-export interface ScreenCapture {
-  readonly alignment: Alignment;
-  readonly scale: number;
-
-  readonly anchor: Anchor;
-  readonly height: number;
-  readonly width: number;
-  readonly x: number;
-  readonly y: number;
+export interface ScreenCaptureProps extends LiveProps<Omit<WebView, "mount" | "scale" | "url">> {
+  readonly alignment?: Alignment;
+  /** How much to enlarge the video from its own size. */
+  readonly scale?: number;
 }
 
-export function ScreenCapture(props: Partial<ScreenCapture> | null = null): SlideWebExtra {
-  const {
-    alignment = Alignment.LEFT,
-    scale = 1,
-    anchor = DEFAULT_ANCHOR,
-    height = 1000,
-    width = 1000,
-    x = 0,
-    y = 0,
-  } = props || {};
-
-  function setup(foreignObject: SVGForeignObjectElement) {
+/** A live video of a window or screen, which the browser asks for when the slide opens. */
+export function ScreenCapture({
+  alignment = Alignment.LEFT,
+  scale = 1,
+  ...props
+}: ScreenCaptureProps = {}): WebView {
+  function mount(root: HTMLElement) {
     // Create video element
     const video = document.createElement("video");
     video.autoplay = true;
@@ -44,7 +34,7 @@ export function ScreenCapture(props: Partial<ScreenCapture> | null = null): Slid
       default:
         assertNever(alignment);
     }
-    foreignObject.appendChild(video);
+    root.appendChild(video);
 
     let mediaStream: MediaStream | null = null;
     let isCleanedUp = false;
@@ -77,7 +67,8 @@ export function ScreenCapture(props: Partial<ScreenCapture> | null = null): Slid
         }
 
         video.srcObject = stream;
-        video.play();
+        // Leaving the slide before it starts interrupts it, which isn't a problem
+        video.play().catch(() => undefined);
       })
       .catch((error) => {
         console.error("Could not start screen capture -", error);
@@ -94,15 +85,7 @@ export function ScreenCapture(props: Partial<ScreenCapture> | null = null): Slid
     };
   }
 
-  return SlideWebExtra({
-    content: null,
-    setup,
-    anchor,
-    height,
-    width,
-    x,
-    y,
-  });
+  return WebView({ ...props, mount });
 }
 
 function stopStream(stream: MediaStream): void {

@@ -5,6 +5,12 @@ export const CanvasContextType = {
 
 export type CanvasContextType = (typeof CanvasContextType)[keyof typeof CanvasContextType];
 
+/** Where a separate layer goes, like one for objects that fade together. */
+interface LayerPlacement {
+  readonly ctx: UnifiedCanvasContext;
+  readonly opacity: number;
+}
+
 export interface BrowserCanvasContext {
   readonly type: typeof CanvasContextType.Browser;
   readonly context: CanvasRenderingContext2D;
@@ -14,6 +20,9 @@ export interface BrowserCanvasContext {
    * limit if omitted.
    */
   readonly layerBudget?: { remaining: number } | undefined;
+
+  /** The canvas that this one is drawn onto, if it's a separate layer. */
+  readonly layerOf?: LayerPlacement | undefined;
 }
 
 /**
@@ -27,6 +36,7 @@ export interface NodeCanvasContext {
     /** Draws a canvas like `drawImage`, but keeps its shapes as shapes in PDFs */
     drawCanvas(canvas: HTMLCanvasElement, x: number, y: number): void;
   };
+  readonly layerOf?: LayerPlacement | undefined;
 }
 
 /**

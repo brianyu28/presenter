@@ -15,6 +15,7 @@ export const ObjectType = {
   SPOTLIGHT: "Spotlight",
   SVG: "SVG",
   TEXT: "Text",
+  WEB_VIEW: "WebView",
 } as const;
 
 export type ObjectType = (typeof ObjectType)[keyof typeof ObjectType];

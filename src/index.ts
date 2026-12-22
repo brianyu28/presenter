@@ -12,8 +12,6 @@ export {
   type Transition,
 } from "./computed/defineObject";
 export { progressBetween } from "./computed/progressBetween";
-export { IFrame } from "./extras/IFrame";
-export { ScreenCapture } from "./extras/ScreenCapture";
 export type { LiveOptions } from "./live/client/LiveOptions";
 export {
   isLiveValue,
@@ -50,6 +48,7 @@ export { Polygon } from "./objects/Polygon";
 export { QRCode, type QRCodeProps } from "./objects/QRCode";
 export { Rectangle } from "./objects/Rectangle";
 export { Row } from "./objects/Row";
+export { ScreenCapture, type ScreenCaptureProps } from "./objects/ScreenCapture";
 export { Spotlight } from "./objects/Spotlight";
 export { Stack, type StackProps } from "./objects/Stack";
 export { SVG } from "./objects/SVG";
@@ -61,6 +60,7 @@ export {
   type TableRow,
 } from "./objects/Table";
 export { Text } from "./objects/Text";
+export { WebView, type WebViewContext, type WebViewMount } from "./objects/WebView";
 export { BrowserCanvasRenderer } from "./renderer/browser-canvas/BrowserCanvasRenderer";
 export type { BrowserCanvasRendererProps } from "./renderer/browser-canvas/types/BrowserCanvasRendererProps";
 export {
@@ -96,7 +96,6 @@ export { Slide } from "./types/Slide";
 export type { SlideAnimation, UnitSlideAnimation } from "./types/SlideAnimation";
 export { SlideObject } from "./types/SlideObject";
 export type { SlideTransition } from "./types/SlideTransition";
-export { SlideWebExtra } from "./types/SlideWebExtra";
 export { Soundtrack } from "./types/Soundtrack";
 export type { TextContent } from "./types/TextContent";
 export { TextParagraph } from "./types/TextParagraph";

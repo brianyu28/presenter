@@ -19,6 +19,7 @@ type SharedRendererArgs = Pick<
   | "renderScale"
   | "slide"
   | "slideSize"
+  | "webViews"
 >;
 
 export interface ObjectRendererOptions extends SharedRendererArgs {
@@ -35,18 +36,18 @@ export function createObjectRenderer({
   ...sharedArgs
 }: ObjectRendererOptions) {
   return (originalObject: SlideObject, opacity: number, ctx: UnifiedCanvasContext): void =>
-    renderObject(originalObject, opacity, ctx, false);
+    renderObject(originalObject, opacity, ctx);
 
-  /** `isDrawn` is whether a computed object drew this, so it might be made anew each time. */
+  /** `drawnBy` is the computed object that drew this, if one did, which can make it anew each time. */
   function renderObject(
     originalObject: SlideObject,
     opacity: number,
     ctx: UnifiedCanvasContext,
-    isDrawn: boolean,
+    drawnBy?: SlideObject,
   ): void {
+    const slideObject = sharedArgs.getCurrentObject(originalObject);
     const object =
-      sharedArgs.getCurrentObject(originalObject) ??
-      (isDrawn ? resolveLiveProps(originalObject) : undefined);
+      slideObject ?? (drawnBy !== undefined ? resolveLiveProps(originalObject) : undefined);
     if (object === undefined || skippedObjects?.has(originalObject)) {
       return;
     }
@@ -64,11 +65,18 @@ export function createObjectRenderer({
       objectRenderer({
         ...sharedArgs,
         ctx,
+        // One that the slide already has, like an item in a grid, isn't made anew
+        drawnBy: slideObject === undefined ? drawnBy : undefined,
         object,
         opacity,
         originalObject,
         renderObject: (child, childOpacity, childContext = ctx) =>
-          renderObject(child, childOpacity, childContext, isDrawn || isComputed),
+          renderObject(
+            child,
+            childOpacity,
+            childContext,
+            drawnBy ?? (isComputed ? originalObject : undefined),
+          ),
       });
     } catch (error) {
       // Report the innermost object that failed, rather than the groups that contain it. Objects that

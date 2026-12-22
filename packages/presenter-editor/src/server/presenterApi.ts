@@ -100,6 +100,7 @@ export const IGNORED_OPTIONS: ReadonlySet<string> = new Set([
   "objectType",
   SLIDE_LISTS.objects,
   SLIDE_LISTS.animations,
+  // Older versions of Presenter.js have these
   "extras",
 ]);
 

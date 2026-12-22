@@ -51,6 +51,7 @@ export function getObjectBounds(
     case ObjectType.PATH:
     case ObjectType.SPOTLIGHT:
     case ObjectType.MASK:
+    case ObjectType.WEB_VIEW:
     case ThreeObjectType.SCENE: {
       const { x, y, anchor, width, height } = object as Rectangle | SVG | Path | ThreeScene;
       return getBoundingBox(Position({ x, y }), anchor, Size({ width, height }));

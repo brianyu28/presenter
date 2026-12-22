@@ -10,13 +10,14 @@ import type {
   SlideObject,
   SVG,
   Text,
+  WebView,
 } from "presenter";
 
 import { hasTextBox } from "../text/textBox";
 import type { Equation } from "presenter/equation";
 
 type ResizableObject =
-  Arrow | Circle | Equation | Group | Image | Line | Path | Rectangle | SVG | Text;
+  Arrow | Circle | Equation | Group | Image | Line | Path | Rectangle | SVG | Text | WebView;
 
 /** A place that an object can be dragged from to change its size: a side, a corner, or an end. */
 export type Handle = "nw" | "n" | "ne" | "e" | "se" | "s" | "sw" | "w" | "start" | "end";
@@ -36,6 +37,8 @@ export function getHandles(slideObject: SlideObject): Handle[] {
   switch (object.objectType) {
     case "Rectangle":
       return [...CORNERS, ...SIDES];
+    case "WebView":
+      return object.rotation === 0 ? [...CORNERS, ...SIDES] : [];
     case "Circle":
     case "Equation":
     case "Image":
@@ -213,12 +216,13 @@ function getEdgeResize(
     case "Rectangle":
     case "Image":
     case "Path":
-    case "SVG": {
+    case "SVG":
+    case "WebView": {
       const { height, width } = object;
       if (width === null || height === null) {
         return getAutomaticImageResize(object as Image);
       }
-      const isAlwaysProportional = object.objectType !== "Rectangle";
+      const isAlwaysProportional = !["Rectangle", "WebView"].includes(object.objectType);
       const getSize: (...args: Parameters<GetValue>) => typeof size = (x, y, isProportional) => {
         if (isCorner && isProportional !== isAlwaysProportional) {
           const scale = getScale(x, y, { height, width });

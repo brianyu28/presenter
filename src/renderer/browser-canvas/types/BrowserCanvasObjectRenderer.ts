@@ -1,6 +1,7 @@
 import { Size } from "../../../types/Size";
 import { Slide } from "../../../types/Slide";
 import { SlideObject } from "../../../types/SlideObject";
+import type { WebViewLayers } from "../utils/webViews/WebViewLayers";
 import { UnifiedCanvasContext } from "./UnifiedCanvasContext";
 import { UnifiedImage } from "./UnifiedImage";
 import { UnifiedPath2D } from "./UnifiedPath2D";
@@ -10,6 +11,8 @@ export interface BrowserCanvasObjectRendererArgs<T extends SlideObject> {
   readonly object: T;
   /** Stable object reference before animations are applied, needed for 3D animation */
   readonly originalObject: SlideObject;
+  /** The object made with `defineObject` that made this one while drawing, if one did */
+  readonly drawnBy?: SlideObject | undefined;
   readonly opacity: number;
   readonly renderScale: number;
   readonly slideSize: Size;
@@ -24,6 +27,8 @@ export interface BrowserCanvasObjectRendererArgs<T extends SlideObject> {
    * draws the slide again once it's ready. Exports can't wait for one, so they don't have this.
    */
   readonly loadMissingImage?: ((path: string) => void) | undefined;
+  /** Shows web views live. Exports, which only have pictures of slides, don't have this. */
+  readonly webViews?: Pick<WebViewLayers, "show"> | undefined;
   readonly createPath2D: (path?: string) => UnifiedPath2D;
   /**
    * Returns the current animated state for an original slide object reference.

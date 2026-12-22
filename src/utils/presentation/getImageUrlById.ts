@@ -1,4 +1,5 @@
 import { SVG } from "../../objects/SVG";
+import { WebView } from "../../objects/WebView";
 import { ObjectType } from "../../types/ObjectType";
 import { Presentation } from "../../types/Presentation";
 import { SlideObject } from "../../types/SlideObject";
@@ -19,7 +20,8 @@ export function getImageUrlById(presentation: Presentation): Record<string, stri
   for (const object of getPresentationObjects(presentation)) {
     const { imagePath, fallbackImagePath } = object as SlideObject & ImagePathObject;
     const svg = object.objectType === ObjectType.SVG ? (object as SVG).svg : null;
-    for (const url of [imagePath, fallbackImagePath, svg]) {
+    const poster = object.objectType === ObjectType.WEB_VIEW ? (object as WebView).poster : null;
+    for (const url of [imagePath, fallbackImagePath, svg, poster]) {
       if (url) {
         urlById[url] = url;
       }

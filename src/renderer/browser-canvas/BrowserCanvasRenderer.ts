@@ -54,13 +54,12 @@ import { createCanvasElement } from "./utils/createCanvasElement";
 import { createPath2D } from "./utils/createPath2D";
 import { DEFAULT_OBJECT_RENDERERS } from "./utils/defaultObjectRenderers";
 import { drawSlide } from "./utils/drawSlide";
-import { createExtrasElement } from "./utils/extras/createExtrasElement";
-import { mountWebExtra } from "./utils/extras/mountWebExtra";
 import { loadPresentationFonts } from "./utils/loadPresentationFonts";
 import { loadPresentationImages } from "./utils/loadPresentationImages";
 import { RenderObjectError } from "./utils/RenderObjectError";
 import { resetCanvas } from "./utils/resetCanvas";
 import { mountVariableControls } from "./utils/variables/mountVariableControls";
+import { WebViewLayers } from "./utils/webViews/WebViewLayers";
 
 /** Longest time to wait for images and fonts before starting a presentation, in milliseconds. */
 const IMAGE_LOAD_TIMEOUT = 30_000;
@@ -120,7 +119,7 @@ export class BrowserCanvasRenderer {
 
   /** Starts the presentation, or restarts it if it has already started. */
   async present(): Promise<void> {
-    const { presentation, element, scale } = this.props;
+    const { presentation, element } = this.props;
 
     this.destroy();
     this.abortController = new AbortController();
@@ -131,9 +130,6 @@ export class BrowserCanvasRenderer {
 
     const accessibleDescriptionElement = createAccessibleDescriptionElement(presentation.title);
     const canvas = createCanvasElement(presentation.size);
-    const extrasContainer = createExtrasElement(presentation.size);
-    extrasContainer.style.transformOrigin = "center center";
-    extrasContainer.style.transform = `scale(${scale})`;
 
     // Objects that load late, like equations and 3D scenes added while editing, are drawn once ready
     for (const loader of getObjectLoaders(presentation)) {
@@ -175,19 +171,24 @@ export class BrowserCanvasRenderer {
 
     const isFullBody = isFullBodyPresentation(element);
     if (isFullBody && isNavigatorPage()) {
-      this.state = { ...createBrowserCanvasRendererState(), imageById };
+      this.state = {
+        ...createBrowserCanvasRendererState(),
+        imageById,
+        webViews: this.createWebViews(null, null),
+      };
       await this.presentNavigator(signal);
       return;
     }
 
     const container = createPresentationContainer(presentation, element, signal);
+    const webViews = this.createWebViews(canvas, isFullBody ? null : container);
     this.state = {
       ...createBrowserCanvasRendererState(),
       accessibleDescriptionElement,
       imageById,
       canvas,
       container,
-      extrasContainer,
+      webViews,
     };
 
     const renderSlideFromShortcut = (slideIndex: number | null, buildIndex: number) => {
@@ -247,12 +248,12 @@ export class BrowserCanvasRenderer {
     element.replaceChildren();
     container.appendChild(accessibleDescriptionElement);
     container.appendChild(canvas);
-    container.appendChild(extrasContainer);
     mountVariableControls({
       container,
       onCommit: () => this.reloadAfterVariableChange(),
     });
     element.appendChild(container);
+    webViews.attach(container);
 
     const canFullscreen = isFullscreenSupported();
     if (this.props.controls !== false) {
@@ -368,6 +369,32 @@ export class BrowserCanvasRenderer {
     this.bridge?.update();
   }
 
+  /** Makes the layers for web views, which can change slides like the keyboard does. */
+  private createWebViews(
+    canvas: HTMLCanvasElement | null,
+    /** What listens for keys, or `null` if the whole page does */
+    keyTarget: HTMLElement | null,
+  ): WebViewLayers {
+    const { presentation } = this.props;
+    return new WebViewLayers(canvas, presentation, {
+      focus: () => (keyTarget ?? window).focus({ preventScroll: true }),
+      next: () => this.next(),
+      previous: () => this.previous(),
+      goTo: (slide, buildIndex = 0) => {
+        const slideIndex =
+          typeof slide === "number"
+            ? slide
+            : presentation.slides.findIndex(({ title }) => title === slide);
+        const target = presentation.slides[slideIndex];
+        if (target === undefined) {
+          console.warn(`A WebView can't go to slide "${slide}", which isn't in the presentation.`);
+          return;
+        }
+        this.renderSlide(slideIndex, Math.max(0, Math.min(buildIndex, target.animations.length)));
+      },
+    });
+  }
+
   /** Commands from a navigator or phone remote, and what they need to know about the deck. */
   private createDeckHost(): DeckHost {
     const { presentation } = this.props;
@@ -451,7 +478,7 @@ export class BrowserCanvasRenderer {
     }
     this.beforeJoinSlide = null;
     this.missingImages.clear();
-    this.unmountExtras();
+    this.state.webViews?.destroy();
     this.state.container?.remove();
     this.state = createBrowserCanvasRendererState();
     this.props.element.style.cursor = "";
@@ -487,7 +514,6 @@ export class BrowserCanvasRenderer {
       this.cancelAnimation();
     }
 
-    const isInTransition = buildIndex === 0 && buildTime !== null;
     const didSlideIndexChange = this.state.slideIndex !== slideIndex;
     // The navigator and notes update right away when a transition starts, rather than at its end
     const isNewBuild = buildTime === null || didSlideIndexChange;
@@ -504,25 +530,6 @@ export class BrowserCanvasRenderer {
 
     if (canvas === null) {
       return;
-    }
-
-    // Handle mounting/unmounting web extras when slide index changes.
-    // Also handle it if there are no mounted extras but the slide has extras to mount
-    // (e.g. on a presentation's first slide, where slide index will have stayed 0, or after a
-    // transition, since extras can't fade in with the rest of the slide).
-    if (
-      didSlideIndexChange ||
-      (this.state.mountedExtrasCleanups.length === 0 && slide.extras.length > 0)
-    ) {
-      this.unmountExtras();
-
-      // Mount new extras
-      for (const extra of isInTransition ? [] : slide.extras) {
-        const cleanup = mountWebExtra(this.state.extrasContainer, extra);
-        if (cleanup !== null) {
-          this.state.mountedExtrasCleanups.push(cleanup);
-        }
-      }
     }
 
     this.renderCanvas(canvas, slideIndex, buildIndex, buildTime, this.props.scale);
@@ -586,13 +593,6 @@ export class BrowserCanvasRenderer {
     this.renderCanvas(canvas, slideIndex, buildIndex, null, this.props.scale);
   }
 
-  private unmountExtras(): void {
-    for (const cleanup of this.state.mountedExtrasCleanups) {
-      cleanup();
-    }
-    this.state.mountedExtrasCleanups = [];
-  }
-
   private cancelAnimation(): void {
     if (this.state.currentAnimationId !== null) {
       cancelAnimationFrame(this.state.currentAnimationId);
@@ -627,6 +627,10 @@ export class BrowserCanvasRenderer {
       return;
     }
 
+    // Exports draw slides without presenting them, so they don't have web views
+    const webViews = this.state.webViews ?? undefined;
+    const isPresented = canvas === this.state.canvas;
+
     // Objects that can't be rendered, which are left out rather than losing the rest of the slide
     const skippedObjects = new Set<SlideObject>();
     let isDrawn = false;
@@ -634,6 +638,9 @@ export class BrowserCanvasRenderer {
     // An object that fails leaves the slide incomplete, so start over without it
     while (!isDrawn) {
       resetCanvas(canvas, canvasSize);
+      if (isPresented) {
+        webViews?.startFrame({ slideIndex, buildIndex });
+      }
       try {
         drawSlide({
           ctx: {
@@ -652,6 +659,7 @@ export class BrowserCanvasRenderer {
           resolution,
           scale,
           skippedObjects,
+          webViews,
         });
         isDrawn = true;
       } catch (error) {
@@ -664,6 +672,9 @@ export class BrowserCanvasRenderer {
           console.error(error.message, error.object, error.cause);
         }
       }
+    }
+    if (isPresented) {
+      webViews?.endFrame();
     }
   }
 

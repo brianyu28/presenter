@@ -9,7 +9,13 @@ import {
 } from "../text/styledText";
 import { areEqual, ENUMS, getChoiceLabel, isColor } from "../values";
 
-const THREE_CHOICES: Record<string, readonly string[]> = {
+/**
+ * Properties with a few choices that are written as text, rather than as constants. A custom object
+ * can have a property with the same name, so its value has to be one of these.
+ */
+const TEXT_CHOICES: Record<string, readonly string[]> = {
+  layer: ["above", "below"],
+  overflow: ["hidden", "visible"],
   toneMapping: ["None", "Neutral", "ACES", "AgX"],
   cameraType: ["Perspective", "Orthographic"],
 };
@@ -46,10 +52,8 @@ export function createPropertyInput(
     }
   };
 
-  // Choices from Presenter.js 3D, which are written as text, since their constants aren't in
-  // Presenter.js itself
-  const choices = THREE_CHOICES[key];
-  if (choices !== undefined && typeof value === "string") {
+  const choices = TEXT_CHOICES[key];
+  if (choices !== undefined && typeof value === "string" && choices.includes(value)) {
     const select = createElement(
       "select",
       { onchange: () => submit(select.value) },

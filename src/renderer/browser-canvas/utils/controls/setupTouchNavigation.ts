@@ -1,3 +1,4 @@
+import { WEB_VIEW_ATTRIBUTE } from "../webViews/LiveWebView";
 import { CONTROLS_ATTRIBUTE } from "./createControlStrip";
 
 interface Callbacks {
@@ -14,8 +15,8 @@ const TAP_DURATION = 500;
 /** Taps on this much of the deck's left side go back; anywhere else goes forward. */
 const PREVIOUS_AREA = 0.3;
 
-/** Elements that take taps themselves, which don't change slides, including anything a deck adds. */
-const OWN_TAPS = `a, button, input, textarea, select, label, video, audio, iframe, foreignObject, [contenteditable], [${CONTROLS_ATTRIBUTE}]`;
+/** Elements that take taps themselves, which don't change slides, including anything in web views. */
+const OWN_TAPS = `a, button, input, textarea, select, label, video, audio, iframe, [contenteditable], [${WEB_VIEW_ATTRIBUTE}], [${CONTROLS_ATTRIBUTE}]`;
 
 /**
  * Lets people change slides with a finger or pen, like on a tablet: swipe left or tap to go

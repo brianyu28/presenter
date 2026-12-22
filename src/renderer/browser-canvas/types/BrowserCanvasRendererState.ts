@@ -1,4 +1,5 @@
 import { ShortcutState } from "../../../types/ShortcutState";
+import { WebViewLayers } from "../utils/webViews/WebViewLayers";
 import { UnifiedImage } from "./UnifiedImage";
 
 export interface BrowserCanvasRendererState {
@@ -8,8 +9,8 @@ export interface BrowserCanvasRendererState {
   /** The element that contains everything the renderer adds to the page. */
   container: HTMLDivElement | null;
 
-  extrasContainer: SVGSVGElement | null;
-  mountedExtrasCleanups: (() => void)[];
+  /** Web content around the canvas, or `null` while it isn't being presented, like in exports. */
+  webViews: WebViewLayers | null;
 
   /** The index of the currently displayed slide. */
   slideIndex: number;
@@ -33,8 +34,7 @@ export function createBrowserCanvasRendererState(): BrowserCanvasRendererState {
     accessibleDescriptionElement: null,
     canvas: null,
     container: null,
-    extrasContainer: null,
-    mountedExtrasCleanups: [],
+    webViews: null,
     slideIndex: 0,
     buildIndex: 0,
     currentAnimationId: null,

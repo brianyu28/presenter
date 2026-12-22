@@ -3,6 +3,7 @@ import { getHexStringForColor } from "../../../utils/color/getHexStringForColor"
 import { getGroupLayout } from "../../../utils/layout/getObjectBounds";
 import { BrowserCanvasObjectRenderer } from "../types/BrowserCanvasObjectRenderer";
 import { drawObjectsWithOpacity } from "../utils/drawObjectsWithOpacity";
+import { startWebViews } from "../utils/webViews/startWebViews";
 
 export const renderGroup: BrowserCanvasObjectRenderer<Group> = ({
   ctx,
@@ -12,6 +13,7 @@ export const renderGroup: BrowserCanvasObjectRenderer<Group> = ({
   opacity,
   renderObject,
   slideSize,
+  webViews,
 }) => {
   const scaleX = group.scale * group.scaleX;
   const scaleY = group.scale * group.scaleY;
@@ -19,6 +21,9 @@ export const renderGroup: BrowserCanvasObjectRenderer<Group> = ({
 
   // Prevent rendering if scale is zero
   if (scaleX === 0 || scaleY === 0) {
+    if (webViews !== undefined) {
+      startWebViews(group.objects, getCurrentObject, renderObject);
+    }
     return;
   }
 

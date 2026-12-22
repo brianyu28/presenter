@@ -3,6 +3,14 @@ import { SlideObject } from "../../types/SlideObject";
 /** A copy of an object, which can be changed while a transition is being made. */
 export type ObjectCopy = SlideObject & Record<string, unknown>;
 
+/** The object on a slide that each copy is of. */
+const originalByCopy = new WeakMap<SlideObject, SlideObject>();
+
+/** Returns the object that a transition copied, or an object itself if it isn't a copy. */
+export function getOriginalObject(object: SlideObject): SlideObject {
+  return originalByCopy.get(object) ?? object;
+}
+
 export function isSlideObject(value: unknown): value is SlideObject {
   return typeof value === "object" && value !== null && "objectType" in value;
 }
@@ -56,6 +64,7 @@ export function copyObjects(
     const copied = { ...(objectState.get(original) ?? original) } as ObjectCopy;
     copyByOriginal.set(original, copied);
     originals.set(copied, original);
+    originalByCopy.set(copied, original);
     replaceObjectsInCopy(copied, copy);
     return copied;
   };

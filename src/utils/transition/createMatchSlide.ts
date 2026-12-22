@@ -30,6 +30,10 @@ const CONTENT_KEYS: Readonly<Record<string, ReadonlySet<string>>> = {
   [ObjectType.EQUATION]: new Set(["latex", "display", "typesetter"]),
   // The size that an image leaves out comes from its file
   [ObjectType.IMAGE]: new Set(["width", "height"]),
+  // A web view that's on both slides keeps running, so its HTML stays the same
+  [ObjectType.WEB_VIEW]: new Set([
+    ...["layer", "mount", "overflow", "pointerEvents", "poster", "releaseKeyboard", "url"],
+  ]),
 };
 
 /** Objects that hold others, which can't be drawn twice to fade from one to the other. */

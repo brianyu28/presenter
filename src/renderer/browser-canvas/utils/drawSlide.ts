@@ -9,7 +9,12 @@ import { createObjectRenderer, ObjectRendererOptions } from "./createObjectRende
 
 interface Args extends Pick<
   ObjectRendererOptions,
-  "createPath2D" | "imageById" | "loadMissingImage" | "objectRenderers" | "skippedObjects"
+  | "createPath2D"
+  | "imageById"
+  | "loadMissingImage"
+  | "objectRenderers"
+  | "skippedObjects"
+  | "webViews"
 > {
   readonly ctx: UnifiedCanvasContext;
   readonly presentation: Presentation;

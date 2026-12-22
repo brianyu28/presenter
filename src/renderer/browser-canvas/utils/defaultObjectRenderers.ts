@@ -16,6 +16,7 @@ import { renderSpotlight } from "../objects/renderSpotlight";
 import { renderSvg } from "../objects/renderSvg";
 import { renderText } from "../objects/renderText";
 import { renderThreeScene } from "../objects/renderThreeScene";
+import { renderWebView } from "../objects/renderWebView";
 import { BrowserCanvasObjectRenderer } from "../types/BrowserCanvasObjectRenderer";
 
 type ObjectRendererMap = Record<
@@ -39,6 +40,7 @@ export const DEFAULT_OBJECT_RENDERERS: ObjectRendererMap = {
   [ObjectType.SPOTLIGHT]: renderSpotlight,
   [ObjectType.SVG]: renderSvg,
   [ObjectType.TEXT]: renderText,
+  [ObjectType.WEB_VIEW]: renderWebView,
   [ThreeObjectType.SCENE]: renderThreeScene,
   [COMPUTED_OBJECT_RENDERER]: renderComputed,
 };

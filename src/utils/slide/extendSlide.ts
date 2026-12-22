@@ -9,7 +9,7 @@ export function extendSlide(slide: Slide, extension: Partial<Slide> | null = nul
   if (extension === null) {
     return slide;
   }
-  const { animations = [], extras = [], objects = [], ...options } = extension;
+  const { animations = [], objects = [], ...options } = extension;
   const definedOptions = Object.fromEntries(
     Object.entries(options).filter(([, value]) => value !== undefined),
   );
@@ -18,6 +18,5 @@ export function extendSlide(slide: Slide, extension: Partial<Slide> | null = nul
     ...definedOptions,
     objects: [...slide.objects, ...objects],
     animations: [...slide.animations, ...animations],
-    extras: [...slide.extras, ...extras],
   };
 }

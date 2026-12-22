@@ -34,7 +34,7 @@ export function drawWithOpacity(
 
   try {
     layerContext.setTransform(ctx.context.getTransform());
-    draw({ ...ctx, context: layerContext } as UnifiedCanvasContext, 1);
+    draw({ ...ctx, context: layerContext, layerOf: { ctx, opacity } } as UnifiedCanvasContext, 1);
 
     ctx.context.save();
     ctx.context.resetTransform();

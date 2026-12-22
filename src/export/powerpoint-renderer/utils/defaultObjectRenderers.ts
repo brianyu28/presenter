@@ -41,5 +41,6 @@ export const DEFAULT_OBJECT_RENDERERS: ObjectRendererMap = {
   [ObjectType.SPOTLIGHT]: renderObjectAsImage,
   [ObjectType.SVG]: renderObjectAsImage,
   [ObjectType.TEXT]: renderText,
+  [ObjectType.WEB_VIEW]: renderObjectAsImage,
   [COMPUTED_OBJECT_RENDERER]: renderComputed,
 };

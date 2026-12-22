@@ -1,12 +1,10 @@
 import { SlideAnimation } from "./SlideAnimation";
 import { SlideObject } from "./SlideObject";
 import { SlideTransition } from "./SlideTransition";
-import { SlideWebExtra } from "./SlideWebExtra";
 
 export interface Slide {
   readonly objects: SlideObject[];
   readonly animations: SlideAnimation[];
-  readonly extras: SlideWebExtra[];
   /**
    * Whether advancing from the previous slide also plays this slide's first build, e.g. because this
    * slide starts out looking the same as the end of the previous one. Later builds aren't affected.
@@ -40,7 +38,6 @@ export function Slide(props: Partial<Slide> | null = null): Slide {
   return {
     objects: [],
     animations: [],
-    extras: [],
     autoPlayFirstBuild: false,
     duration: null,
     description: null,
