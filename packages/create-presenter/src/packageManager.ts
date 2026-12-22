@@ -56,16 +56,21 @@ export function addTheme(packageManager: string, projectDirectory: string, theme
   throw new Error(`Could not install ${theme}.`);
 }
 
-/** Returns the directory of a library that's on this computer, or null if it's one to download. */
+/** Returns the directory of a theme that's on this computer, or null if it's one to download. */
 export function getLocalDirectory(theme: string): string | null {
   if (!/^\.{1,2}(?=$|[/\\])/.test(theme) && !path.isAbsolute(theme)) {
     return null;
   }
   const directory = path.resolve(theme);
-  if (!fs.existsSync(path.join(directory, "package.json"))) {
-    throw new Error(`There isn't a package at ${directory}.`);
+  if (!isPackage(directory) && !fs.existsSync(path.join(directory, "starter"))) {
+    throw new Error(`There isn't a package or a starter directory at ${directory}.`);
   }
   return directory;
+}
+
+/** Whether a directory is a package, instead of a theme that only has starter files to copy. */
+export function isPackage(directory: string): boolean {
+  return fs.existsSync(path.join(directory, "package.json"));
 }
 
 function getDependencyNames(projectDirectory: string): string[] {

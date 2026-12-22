@@ -14,6 +14,7 @@ import {
   getRecursiveCommand,
   getWorkspaceVersion,
   installPackages,
+  isPackage,
 } from "./packageManager";
 import {
   copyTemplate,
@@ -40,7 +41,8 @@ Options:
   --lib               Create a library to share between presentations
   --relay <platform>  Create a relay for live presentations, on cloudflare or docker
   --source            Share a library's TypeScript source directly, instead of building it
-  --theme <package>   Start a presentation from a library, such as @scope/my-library or ../my-library
+  --theme <package>   Start a presentation from a library, such as @scope/my-library or ../my-library,
+                      or from a directory that only has starter files
   --directory <name>  Name the directory and package, instead of using one made from [name]
   --prettier          Set up Prettier to format code
   -h, --help          Show this message
@@ -109,7 +111,7 @@ async function main() {
     throw new Error("--source is only for libraries, so it needs to be used with --lib.");
   }
   if (theme !== undefined) {
-    // Check that the library exists before creating anything
+    // Check that the theme exists before creating anything
     getLocalDirectory(theme);
   }
 
@@ -278,7 +280,7 @@ function createLibrary(project: Project, isSource: boolean): void {
 }
 
 /**
- * Creates a presentation, starting from a library's starter files if there's a theme. Returns the
+ * Creates a presentation, starting from a theme's starter files if there is one. Returns the
  * dependencies that were installed along the way, as from `getDependencyKey`, or null if none were.
  */
 function createPresentation(project: Project, theme: string | undefined): string | null {
@@ -302,7 +304,10 @@ function createPresentation(project: Project, theme: string | undefined): string
       workspace !== null &&
       localDirectory !== null &&
       findWorkspace(localDirectory)?.root === workspace.root;
-    if (isInWorkspace) {
+    if (localDirectory !== null && !isPackage(localDirectory)) {
+      // The theme only has starter files, so there's no library for the presentation to depend on
+      themeDirectory = localDirectory;
+    } else if (isInWorkspace) {
       // A library in the same workspace is linked to by name, so nothing needs installing yet
       themeDirectory = localDirectory;
       const { name } = readPackage(localDirectory);
@@ -325,7 +330,7 @@ function createPresentation(project: Project, theme: string | undefined): string
     }
   }
 
-  // A library's starter files are used instead of the default ones, so it can leave any out
+  // A theme's starter files are used instead of the default ones, so it can leave any out
   const starterDirectory = themeDirectory === null ? null : path.join(themeDirectory, "starter");
   if (starterDirectory !== null && fs.existsSync(starterDirectory)) {
     copyTemplate(starterDirectory, directory, params);
@@ -335,7 +340,7 @@ function createPresentation(project: Project, theme: string | undefined): string
     }
     writeTemplate("presentation-starter", directory, params);
   }
-  if (themeDirectory !== null) {
+  if (themeDirectory !== null && isPackage(themeDirectory)) {
     addPeerDependencies(directory, themeDirectory);
   }
   useCatalog(directory, workspace);
