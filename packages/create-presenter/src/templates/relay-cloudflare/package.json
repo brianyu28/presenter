@@ -15,6 +15,6 @@
     "wrangler": "^4.50.0"
   },
   "dependencies": {
-    "presenter": "^0.14.3"
+    "presenter": "^0.15.0"
   }
 }
