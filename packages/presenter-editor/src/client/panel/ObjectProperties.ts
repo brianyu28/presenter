@@ -263,8 +263,10 @@ const OPTIONAL_KEYS = new Set(["clip", "dashGap", "key", "maxWidth", "shadowFloo
 function isSimpleValue(key: string, value: unknown, objectType: string): boolean {
   return (
     (OPTIONAL_KEYS.has(key) && value === null) ||
-    // Text's box fits its text when it doesn't have a size
-    (objectType === "Text" && (key === "width" || key === "height") && value === null) ||
+    // Text's box fits its text when it doesn't have a size, and an image's comes from its file
+    ((objectType === "Text" || objectType === "Image") &&
+      (key === "width" || key === "height") &&
+      value === null) ||
     key === "text" ||
     ["string", "number", "boolean"].includes(typeof value) ||
     (typeof value === "object" && value !== null && "red" in value)

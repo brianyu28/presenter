@@ -1,10 +1,8 @@
 import { getDrawingVersion } from "../../computed/drawingVersion";
 import { liveStore } from "../../live/values/liveStore";
-import { UnifiedCanvasContext } from "../../renderer/browser-canvas/types/UnifiedCanvasContext";
-import { Size } from "../../types/Size";
 import { Slide } from "../../types/Slide";
 import { SlideTransition } from "../../types/SlideTransition";
-import { createMatchSlide } from "./createMatchSlide";
+import { createMatchSlide, MeasureOptions } from "./createMatchSlide";
 
 interface MadeSlide {
   readonly from: Slide;
@@ -21,9 +19,9 @@ export function getTransitionSlide(
   from: Slide,
   to: Slide,
   transition: SlideTransition,
-  options: { readonly ctx: UnifiedCanvasContext; readonly slideSize: Size },
+  options: MeasureOptions,
 ): Slide {
-  // Objects can measure differently once fonts load or live values change
+  // Objects can measure differently once fonts or images load or live values change
   const version = `${getDrawingVersion()}:${liveStore.version}`;
   const made = madeSlides.get(to);
   if (made?.from === from && made.transition === transition && made.version === version) {

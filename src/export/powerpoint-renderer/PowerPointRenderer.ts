@@ -235,6 +235,7 @@ export class PowerPointRenderer {
       objectRenderer({
         ctx: context,
         getCurrentObject,
+        imageById,
         imagePathById,
         object: currentObject,
         originalObject: object,

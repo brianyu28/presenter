@@ -2,6 +2,7 @@ import { isComputedObject } from "../../computed/defineObject";
 import { animateComputedObject } from "../../computed/transitions";
 import type { Equation } from "../../equation/Equation";
 import { getLiveProps, resolveLiveProps } from "../../live/values/resolveLiveValues";
+import { Image } from "../../objects/Image";
 import { Text } from "../../objects/Text";
 import { Animate } from "../../types/Animate";
 import { AnimationType } from "../../types/AnimationType";
@@ -11,6 +12,7 @@ import { SlideObject } from "../../types/SlideObject";
 import { clamp } from "../core/clamp";
 import { interpolate } from "../interpolate/interpolate";
 import { animateEquation } from "../objects/equation/equationTransition";
+import { animateImage } from "../objects/image/imageSize";
 import { getWrittenDecimals } from "../objects/text/formatNumber";
 import {
   getCountingDecimals,
@@ -197,6 +199,10 @@ export function animateObject(
       proportion,
       interpolators,
     );
+  }
+
+  if (object.objectType === ObjectType.IMAGE) {
+    return animateImage(object as Image, props as Partial<Image>, proportion, interpolators);
   }
 
   if (!isText(object)) {

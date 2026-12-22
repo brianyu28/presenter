@@ -22,7 +22,11 @@ function drawTransition(from: Slide, to: Slide) {
     from,
     to,
     MatchTransition({ duration: DURATION, easing: Easing.LINEAR }),
-    { ctx: null as unknown as UnifiedCanvasContext, slideSize: Size({ width: 1000, height: 500 }) },
+    {
+      ctx: null as unknown as UnifiedCanvasContext,
+      imageById: {},
+      slideSize: Size({ width: 1000, height: 500 }),
+    },
   );
   return (time: number) => {
     const state = getObjectState({ slide, buildIndex: 1, buildTime: time });

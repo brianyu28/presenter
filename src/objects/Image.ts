@@ -6,12 +6,14 @@ import { SlideObject } from "../types/SlideObject";
 export interface Image extends SlideObject {
   readonly objectType: typeof ObjectType.IMAGE;
   readonly anchor: Anchor;
-  readonly height: number;
+  /** `null` follows from the width and the file's proportions, or is the file's own height. */
+  readonly height: number | null;
   readonly imageId: string | null;
   readonly imagePath: string | null;
   readonly cornerRadius: number;
   readonly smooth: boolean;
-  readonly width: number;
+  /** `null` follows from the height and the file's proportions, or is the file's own width. */
+  readonly width: number | null;
   readonly x: number;
   readonly y: number;
 }
@@ -21,11 +23,11 @@ export function Image(props: LiveProps<Image> | null = null): Image {
     objectType: ObjectType.IMAGE,
     anchor: DEFAULT_ANCHOR,
     cornerRadius: 0,
-    height: 100,
+    height: null,
     imageId: null,
     imagePath: null,
     smooth: true,
-    width: 100,
+    width: null,
     x: 0,
     y: 0,
     ...(props as Partial<Image> | null),

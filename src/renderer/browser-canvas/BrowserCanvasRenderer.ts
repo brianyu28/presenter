@@ -146,7 +146,8 @@ export class BrowserCanvasRenderer {
     const [imageById] = await Promise.all([
       loadPresentationImages(getImageUrlById(presentation), {
         timeout: IMAGE_LOAD_TIMEOUT,
-        onLateImage: () => this.refresh(),
+        // Computed objects can lay out differently once they can measure the image
+        onLateImage: () => this.redraw(),
       }),
       waitAtMost(
         prepareObjects(presentation).catch((error) => console.error(error)),
@@ -547,7 +548,7 @@ export class BrowserCanvasRenderer {
     }
   }
 
-  /** Redraws the current build once more can be drawn, e.g. after a font finishes loading. */
+  /** Redraws the current build once more can be drawn, e.g. after a font or image finishes loading. */
   private redraw(): void {
     invalidateDrawings();
     this.refresh();
@@ -563,12 +564,12 @@ export class BrowserCanvasRenderer {
     void loadPresentationImages({ [path]: path }).then((images) => {
       if (!signal.aborted) {
         Object.assign(this.state.imageById, images);
-        this.refresh();
+        this.redraw();
       }
     });
   }
 
-  /** Redraws the current build, e.g. after an image finishes loading. */
+  /** Redraws the current build, e.g. as live values change. */
   private refresh(): void {
     const { buildIndex, canvas, currentAnimationId, slideIndex } = this.state;
 

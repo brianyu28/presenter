@@ -1,7 +1,7 @@
 import { Image } from "../../../objects/Image";
 import { Position } from "../../../types/Position";
-import { Size } from "../../../types/Size";
 import { getBoundingBox } from "../../../utils/layout/getBoundingBox";
+import { getImageSize } from "../../../utils/objects/image/imageSize";
 import { clampCornerRadius } from "../../../utils/objects/rectangle/clampCornerRadius";
 import { getRoundedRectanglePath } from "../../../utils/objects/rectangle/getRoundedRectanglePath";
 import { BrowserCanvasObjectRenderer } from "../types/BrowserCanvasObjectRenderer";
@@ -14,12 +14,6 @@ export const renderImage: BrowserCanvasObjectRenderer<Image> = ({
   opacity,
   createPath2D,
 }) => {
-  const boundingBox = getBoundingBox(
-    Position({ x: image.x, y: image.y }),
-    image.anchor,
-    Size({ width: image.width, height: image.height }),
-  );
-
   const imageId =
     image.imageId != null && image.imageId.length > 0 ? image.imageId : image.imagePath;
   if (imageId == null) {
@@ -33,6 +27,12 @@ export const renderImage: BrowserCanvasObjectRenderer<Image> = ({
     }
     return;
   }
+
+  const size = getImageSize(image, imageById);
+  if (size === null) {
+    return;
+  }
+  const boundingBox = getBoundingBox(Position({ x: image.x, y: image.y }), image.anchor, size);
 
   ctx.context.save();
 

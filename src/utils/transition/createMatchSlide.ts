@@ -1,13 +1,12 @@
 import { ThreeObjectType } from "../../3d/objects/ThreeObjectType";
 import { isComputedObject } from "../../computed/defineObject";
+import type { ExpandOptions } from "../../computed/expandComputedObject";
 import { resolveLiveProps } from "../../live/values/resolveLiveValues";
 import { Rectangle } from "../../objects/Rectangle";
-import { UnifiedCanvasContext } from "../../renderer/browser-canvas/types/UnifiedCanvasContext";
 import type { MatchTransition } from "../../transitions/MatchTransition";
 import { Animate } from "../../types/Animate";
 import { BoundingBox } from "../../types/BoundingBox";
 import { ObjectType } from "../../types/ObjectType";
-import { Size } from "../../types/Size";
 import { Slide } from "../../types/Slide";
 import { UnitSlideAnimation } from "../../types/SlideAnimation";
 import { SlideObject } from "../../types/SlideObject";
@@ -24,10 +23,12 @@ import { getContentLists, matchObjects, ObjectMatches } from "./matchObjects";
 /** How long objects that are only on one slide take to fade, as a fraction of the transition. */
 const FADE_FRACTION = 0.6;
 
-/** Properties that text and equations animate their own way, though they can't be blended. */
+/** Properties that some objects animate their own way, though they can't always be blended. */
 const CONTENT_KEYS: Readonly<Record<string, ReadonlySet<string>>> = {
   [ObjectType.TEXT]: new Set(["text", "value", "format", "length", "paragraphs"]),
   [ObjectType.EQUATION]: new Set(["latex", "display", "typesetter"]),
+  // The size that an image leaves out comes from its file
+  [ObjectType.IMAGE]: new Set(["width", "height"]),
 };
 
 /** Objects that hold others, which can't be drawn twice to fade from one to the other. */
@@ -50,10 +51,7 @@ const MODEL_PART_REST: Readonly<Record<string, Readonly<Record<string, number>>>
 type Props = Record<string, unknown>;
 
 /** What's needed to measure objects. */
-interface MeasureOptions {
-  readonly ctx: UnifiedCanvasContext;
-  readonly slideSize: Size;
-}
+export type MeasureOptions = Omit<ExpandOptions, "getCurrentObject">;
 
 /**
  * Returns a slide whose only build is the transition between two others, from the end of the first
@@ -257,7 +255,12 @@ class MatchBuilder {
     to: SlideObject,
     changedKeys: readonly string[],
   ): SlideObject[] {
-    const movingKeys = changedKeys.filter((key) => key !== "opacity" && canBlend(from, to, key));
+    const isImage = to.objectType === ObjectType.IMAGE;
+    const movingKeys = changedKeys.filter(
+      (key) =>
+        key !== "opacity" &&
+        (canBlend(from, to, key) || (isImage && (key === "width" || key === "height"))),
+    );
     // A new background covers the old one, which would otherwise let what's behind them show
     const isCovered = this.isBackground(from) && this.isBackground(to);
     this.update(to, { ...pick(from, movingKeys), opacity: 0 });

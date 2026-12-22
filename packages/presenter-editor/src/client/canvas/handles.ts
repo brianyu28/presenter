@@ -186,31 +186,58 @@ function getEdgeResize(
     };
   };
 
+  /**
+   * Resizes an image that leaves out its width or height, which follows from its file. Only the one
+   * that it gives changes, or its width if it gives neither.
+   */
+  const getAutomaticImageResize = (image: Image): Record<string, GetValue> => {
+    const getSize = (x: number, y: number) => {
+      const scale = getScale(x, y, size);
+      return {
+        width: Math.max(1, Math.round(size.width * scale)),
+        height: Math.max(1, Math.round(size.height * scale)),
+      };
+    };
+    return {
+      ...(image.height === null
+        ? { width: (x: number, y: number) => getSize(x, y).width }
+        : { height: (x: number, y: number) => getSize(x, y).height }),
+      ...getPosition(image, (x, y) => {
+        const newSize = getSize(x, y);
+        return { width: newSize.width - size.width, height: newSize.height - size.height };
+      }),
+    };
+  };
+
   switch (object.objectType) {
     case "Rectangle":
     case "Image":
     case "Path":
     case "SVG": {
+      const { height, width } = object;
+      if (width === null || height === null) {
+        return getAutomaticImageResize(object as Image);
+      }
       const isAlwaysProportional = object.objectType !== "Rectangle";
       const getSize: (...args: Parameters<GetValue>) => typeof size = (x, y, isProportional) => {
         if (isCorner && isProportional !== isAlwaysProportional) {
-          const scale = getScale(x, y, object);
+          const scale = getScale(x, y, { height, width });
           return {
-            width: Math.round(object.width * scale),
-            height: Math.round(object.height * scale),
+            width: Math.round(width * scale),
+            height: Math.round(height * scale),
           };
         }
         return {
-          width: Math.max(1, Math.round(object.width + x * directionX)),
-          height: Math.max(1, Math.round(object.height + y * directionY)),
+          width: Math.max(1, Math.round(width + x * directionX)),
+          height: Math.max(1, Math.round(height + y * directionY)),
         };
       };
       return {
         width: (...args) => getSize(...args).width,
         height: (...args) => getSize(...args).height,
         ...getPosition(object, (...args) => {
-          const { height, width } = getSize(...args);
-          return { width: width - object.width, height: height - object.height };
+          const newSize = getSize(...args);
+          return { width: newSize.width - width, height: newSize.height - height };
         }),
       };
     }

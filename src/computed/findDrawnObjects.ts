@@ -8,16 +8,21 @@ import { expandComputedObject, ExpandOptions } from "./expandComputedObject";
 
 /**
  * Returns the objects that a computed object draws, before there's a canvas to draw it on, to find
- * the fonts, images and packages they need. Text is measured roughly, so call `invalidateDrawings`
+ * the fonts, images and packages they need. Text is measured roughly,
+ * and images without their files, so call `invalidateDrawings`
  * once finished, for the objects to be laid out properly when they're drawn.
  */
 export function findDrawnObjects(
   originalObject: SlideObject,
   object: ComputedObject<object>,
-  options: Omit<ExpandOptions, "ctx">,
+  options: Omit<ExpandOptions, "ctx" | "imageById">,
 ): SlideObject[] {
   try {
-    return expandComputedObject(originalObject, object, { ...options, ctx: ESTIMATING_CONTEXT });
+    return expandComputedObject(originalObject, object, {
+      ...options,
+      ctx: ESTIMATING_CONTEXT,
+      imageById: {},
+    });
   } catch {
     // Drawing the slide reports what went wrong
     return [];

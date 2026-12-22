@@ -23,6 +23,7 @@ import { Size } from "../../types/Size";
 import { SlideObject } from "../../types/SlideObject";
 import { getEquationSize } from "../objects/equation/equationGeometry";
 import { getEquationTransition } from "../objects/equation/equationTransition";
+import { getImageSize } from "../objects/image/imageSize";
 import { getBoundingBox } from "./getBoundingBox";
 import { getLineBoundingBox } from "./getLineBoundingBox";
 
@@ -45,14 +46,18 @@ export function getObjectBounds(
 
   switch (object.objectType) {
     case ObjectType.RECTANGLE:
-    case ObjectType.IMAGE:
     case ObjectType.SVG:
     case ObjectType.PATH:
     case ObjectType.SPOTLIGHT:
     case ObjectType.MASK:
     case ThreeObjectType.SCENE: {
-      const { x, y, anchor, width, height } = object as Rectangle | Image | SVG | Path | ThreeScene;
+      const { x, y, anchor, width, height } = object as Rectangle | SVG | Path | ThreeScene;
       return getBoundingBox(Position({ x, y }), anchor, Size({ width, height }));
+    }
+    case ObjectType.IMAGE: {
+      const image = object as Image;
+      const size = getImageSize(image, options.imageById);
+      return size && getBoundingBox(Position({ x: image.x, y: image.y }), image.anchor, size);
     }
     case ObjectType.GROUP: {
       const group = object as Group;

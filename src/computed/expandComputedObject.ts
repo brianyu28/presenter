@@ -1,4 +1,5 @@
 import { UnifiedCanvasContext } from "../renderer/browser-canvas/types/UnifiedCanvasContext";
+import type { UnifiedImage } from "../renderer/browser-canvas/types/UnifiedImage";
 import { getTextBox } from "../renderer/browser-canvas/utils/text/getTextBox";
 import { Size } from "../types/Size";
 import { SlideObject } from "../types/SlideObject";
@@ -10,6 +11,8 @@ import { getSettledObject, separateTransitions } from "./transitions";
 /** What's needed to draw computed objects, which comes from whatever is drawing the slide. */
 export interface ExpandOptions {
   readonly ctx: UnifiedCanvasContext;
+  /** The image files that have loaded, for measuring images. */
+  readonly imageById: Readonly<Record<string, UnifiedImage>>;
   readonly slideSize: Size;
   /** Returns how an object on the slide is now, or `undefined` for objects that aren't on it. */
   readonly getCurrentObject: <T extends SlideObject>(object: T) => T | undefined;

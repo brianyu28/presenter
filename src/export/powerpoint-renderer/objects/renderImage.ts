@@ -1,7 +1,7 @@
 import { Image } from "../../../objects/Image";
 import { Position } from "../../../types/Position";
-import { Size } from "../../../types/Size";
 import { isUrl } from "../../../utils/image/isUrl";
+import { getImageSize } from "../../../utils/objects/image/imageSize";
 import { PowerPointObjectRenderer } from "../types/PowerPointObjectRenderer";
 import { getPptxBounds } from "../utils/getPptxBounds";
 import { getTransformedBoundingBox } from "../utils/getTransformedBoundingBox";
@@ -11,6 +11,7 @@ const SUPPORTED_FILE = /\.(png|jpe?g|gif)$/i;
 const SUPPORTED_DATA_URL = /^data:image\/(png|jpe?g|gif);base64,/i;
 
 export const renderImage: PowerPointObjectRenderer<Image> = ({
+  imageById,
   imagePathById,
   slide,
   object: image,
@@ -40,10 +41,14 @@ export const renderImage: PowerPointObjectRenderer<Image> = ({
     return;
   }
 
+  const size = getImageSize(image, imageById);
+  if (size === null) {
+    return;
+  }
   const bounds = getTransformedBoundingBox(
     Position({ x: image.x, y: image.y }),
     image.anchor,
-    Size({ width: image.width, height: image.height }),
+    size,
     transform,
   );
 

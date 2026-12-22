@@ -42,7 +42,8 @@ export interface ComputedObjectContext<P> {
   /**
    * Returns where an object is drawn, in the coordinates of the object it's in. For an object on
    * the slide, like one passed in as a property, this is where it is now, partway through any
-   * animations. Returns `null` for objects whose size isn't known, like an equation that's loading.
+   * animations. Returns `null` for objects whose size isn't known, like an image or equation that's
+   * loading.
    */
   boundsOf(object: SlideObject): BoundingBox | null;
 

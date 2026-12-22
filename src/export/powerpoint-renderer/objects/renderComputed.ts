@@ -9,6 +9,7 @@ import { PowerPointObjectRenderer } from "../types/PowerPointObjectRenderer";
 export const renderComputed: PowerPointObjectRenderer<ComputedObject<object>> = ({
   ctx,
   getCurrentObject,
+  imageById,
   object,
   opacity,
   originalObject,
@@ -24,6 +25,7 @@ export const renderComputed: PowerPointObjectRenderer<ComputedObject<object>> = 
   const objects = expandComputedObject(originalObject, object, {
     ctx,
     getCurrentObject,
+    imageById,
     slideSize,
   });
   for (const child of objects) {

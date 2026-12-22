@@ -65,7 +65,7 @@ export function Terminal(props: Partial<Base.TerminalProps> = {}): Terminal {
 }
 ```
 
-Any monospace font works. It's measured as the code is drawn, so there's nothing else to set.
+Any monospace font works.
 
 ## Development
 

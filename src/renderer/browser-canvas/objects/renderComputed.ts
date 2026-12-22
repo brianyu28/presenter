@@ -7,6 +7,7 @@ import { drawObjectsWithOpacity } from "../utils/drawObjectsWithOpacity";
 export const renderComputed: BrowserCanvasObjectRenderer<ComputedObject<object>> = ({
   ctx,
   getCurrentObject,
+  imageById,
   object,
   opacity,
   originalObject,
@@ -21,6 +22,7 @@ export const renderComputed: BrowserCanvasObjectRenderer<ComputedObject<object>>
   const objects = expandComputedObject(originalObject, object, {
     ctx,
     getCurrentObject,
+    imageById,
     slideSize,
   });
   drawObjectsWithOpacity(objects, targetOpacity, ctx, renderObject);

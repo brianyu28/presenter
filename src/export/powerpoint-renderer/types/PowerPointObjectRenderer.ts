@@ -1,12 +1,15 @@
 import type pptxgenjs from "pptxgenjs";
 
 import { UnifiedCanvasContext } from "../../../renderer/browser-canvas/types/UnifiedCanvasContext";
+import { UnifiedImage } from "../../../renderer/browser-canvas/types/UnifiedImage";
 import { Size } from "../../../types/Size";
 import { SlideObject } from "../../../types/SlideObject";
 import { ObjectTransform } from "./ObjectTransform";
 
 export interface PowerPointObjectRendererArgs<T extends SlideObject> {
   readonly ctx: UnifiedCanvasContext;
+  /** The files that images draw, which have the sizes that images can leave out. */
+  readonly imageById: Record<string, UnifiedImage>;
   readonly imagePathById: Record<string, string>;
   readonly powerpoint: pptxgenjs;
   readonly slide: pptxgenjs.Slide;

@@ -52,7 +52,11 @@ export function drawSlide({
     buildIndex === 0 && buildTime !== null ? getSlideTransition(presentation, slideIndex) : null;
   const drawnSlide =
     transition !== null && previousSlide !== undefined
-      ? getTransitionSlide(previousSlide, slide, transition, { ctx, slideSize: size })
+      ? getTransitionSlide(previousSlide, slide, transition, {
+          ctx,
+          imageById: options.imageById,
+          slideSize: size,
+        })
       : slide;
   const objectState = getObjectState({
     slide: drawnSlide,
