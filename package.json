@@ -72,7 +72,7 @@
     "url": "https://github.com/brianyu28/presenter/issues"
   },
   "homepage": "https://github.com/brianyu28/presenter#readme",
-  "license": "GPL-3.0-or-later",
+  "license": "LGPL-2.1-or-later",
   "sideEffects": false,
   "packageManager": "pnpm@11.9.0",
   "peerDependencies": {

@@ -37,7 +37,7 @@
   },
   "homepage": "https://github.com/brianyu28/presenter/tree/main/packages/presenter-code#readme",
   "author": "Brian Yu <brian@brianyu.me>",
-  "license": "GPL-3.0-or-later",
+  "license": "LGPL-2.1-or-later",
   "files": [
     "./dist/"
   ],
