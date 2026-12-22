@@ -2,60 +2,51 @@
   "name": "presenter",
   "version": "0.15.0",
   "description": "A JavaScript presentation library",
-  "main": "dist/presenter.js",
+  "main": "dist/presenter.mjs",
   "types": "dist/index.d.ts",
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
-      "import": "./dist/presenter.mjs",
-      "require": "./dist/presenter.js"
+      "default": "./dist/presenter.mjs"
     },
     "./export": {
       "types": "./dist/export/index.d.ts",
-      "import": "./dist/export.mjs",
-      "require": "./dist/export.js"
+      "default": "./dist/export.mjs"
     },
     "./export/browser": {
       "types": "./dist/export/browser.d.ts",
-      "import": "./dist/export-browser.mjs",
-      "require": "./dist/export-browser.js"
+      "default": "./dist/export-browser.mjs"
     },
     "./export/page": {
-      "import": "./dist/export-page.mjs"
+      "default": "./dist/export-page.mjs"
     },
     "./3d": {
       "types": "./dist/3d/index.d.ts",
-      "import": "./dist/3d.mjs",
-      "require": "./dist/3d.js"
+      "default": "./dist/3d.mjs"
     },
     "./equation": {
       "types": "./dist/equation/index.d.ts",
-      "import": "./dist/equation.mjs",
-      "require": "./dist/equation.js"
+      "default": "./dist/equation.mjs"
     },
     "./markdown": {
       "types": "./dist/markdown/index.d.ts",
-      "import": "./dist/markdown.mjs",
-      "require": "./dist/markdown.js"
+      "default": "./dist/markdown.mjs"
     },
     "./live": {
       "types": "./dist/live/index.d.ts",
-      "import": "./dist/live.mjs",
-      "require": "./dist/live.js"
+      "default": "./dist/live.mjs"
     },
     "./relay": {
       "types": "./dist/live/relay/index.d.ts",
-      "import": "./dist/relay.mjs",
-      "require": "./dist/relay.js"
+      "default": "./dist/relay.mjs"
     },
     "./relay/cloudflare": {
       "types": "./dist/live/relay/cloudflare/index.d.ts",
-      "import": "./dist/relay-cloudflare.mjs"
+      "default": "./dist/relay-cloudflare.mjs"
     },
     "./vite": {
       "types": "./dist/vite/index.d.ts",
-      "import": "./dist/vite.mjs",
-      "require": "./dist/vite.js"
+      "default": "./dist/vite.mjs"
     }
   },
   "bin": {

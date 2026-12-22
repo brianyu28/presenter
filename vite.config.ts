@@ -32,8 +32,9 @@ export default defineConfig({
         vite: "src/vite/index.ts",
         cli: "src/export/cli/cli.ts",
       },
-      formats: ["es", "cjs"],
-      fileName: (format, entryName) => `${entryName}.${format === "es" ? "mjs" : "js"}`,
+      // Node can load these with `require` too
+      formats: ["es"],
+      fileName: (_, entryName) => `${entryName}.mjs`,
     },
     minify: false,
     // Leaves alone where ws looks for faster native versions of its own code, which it can do without
