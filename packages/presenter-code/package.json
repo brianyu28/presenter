@@ -1,0 +1,60 @@
+{
+  "name": "presenter-code",
+  "version": "0.1.0",
+  "description": "Animated code and terminals for Presenter.js presentations",
+  "keywords": [
+    "presenter",
+    "presentation",
+    "slides",
+    "code",
+    "syntax highlighting",
+    "terminal"
+  ],
+  "type": "module",
+  "sideEffects": false,
+  "main": "dist/index.mjs",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.mjs"
+    },
+    "./shiki": {
+      "types": "./dist/shiki.d.ts",
+      "default": "./dist/shiki.mjs"
+    }
+  },
+  "scripts": {
+    "build": "tsc && vite build"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/brianyu28/presenter.git",
+    "directory": "packages/presenter-code"
+  },
+  "bugs": {
+    "url": "https://github.com/brianyu28/presenter/issues"
+  },
+  "homepage": "https://github.com/brianyu28/presenter/tree/main/packages/presenter-code#readme",
+  "author": "Brian Yu <brian@brianyu.me>",
+  "license": "GPL-3.0-or-later",
+  "files": [
+    "./dist/"
+  ],
+  "peerDependencies": {
+    "presenter": ">=0.15.1",
+    "shiki": ">=3.0.0"
+  },
+  "peerDependenciesMeta": {
+    "shiki": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "presenter": "link:../..",
+    "shiki": "^4.6.1",
+    "typescript": "^6.0.2",
+    "unplugin-dts": "^1.1.2",
+    "vite": "^6.4.3"
+  }
+}

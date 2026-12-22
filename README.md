@@ -42,6 +42,10 @@ export const TitleSlide = Slide({
 });
 ```
 
+## Code and Terminals
+
+[`presenter-code`](https://github.com/brianyu28/presenter/tree/main/packages/presenter-code) adds syntax-highlighted code and terminals that can be typed, changed, and focused on.
+
 ## Exporting
 
 Presentations can be exported as a PDF, PowerPoint file, images, video frames, a video, or speaker notes. From a presentation's directory, run one of:
@@ -98,7 +102,7 @@ pnpm build
 pnpm test
 ```
 
-To build `create-presenter`, run `pnpm --filter create-presenter build`.
+To build another package, like `create-presenter`, run `pnpm --filter create-presenter build`.
 
 ## Notes
 

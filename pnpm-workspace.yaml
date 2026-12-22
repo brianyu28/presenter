@@ -1,5 +1,6 @@
 packages:
   - packages/create-presenter
+  - packages/presenter-code
   - packages/presenter-editor
 
 allowBuilds:
@@ -9,4 +10,5 @@ allowBuilds:
 minimumReleaseAgeExclude:
   - presenter
   - create-presenter
+  - presenter-code
   - presenter-editor

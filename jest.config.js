@@ -27,6 +27,19 @@ module.exports = {
       moduleNameMapper,
       transformIgnorePatterns,
     },
+    {
+      displayName: "presenter-code",
+      testEnvironment: "jsdom",
+      roots: ["<rootDir>/packages/presenter-code/src"],
+      transform: {
+        "^.+\\.m?[jt]s$": [
+          "ts-jest",
+          { tsconfig: "<rootDir>/packages/presenter-code/tsconfig.json", diagnostics },
+        ],
+      },
+      moduleNameMapper: { ...moduleNameMapper, "^presenter$": "<rootDir>/src/index.ts" },
+      transformIgnorePatterns,
+    },
   ],
   collectCoverageFrom: ["src/**/*.{js,ts}"],
   coverageReporters: ["text"],

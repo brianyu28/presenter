@@ -1,6 +1,6 @@
 # Runs the tests, then publishes each package whose version isn't on npm yet, when a release is
 # created. Bump the version of each package to release, and the others are skipped. Presenter.js
-# and create-presenter are usually released together, and the editor on its own.
+# and create-presenter are usually released together, and the others on their own.
 
 name: Node.js Package
 
@@ -63,6 +63,41 @@ jobs:
     defaults:
       run:
         working-directory: ./packages/create-presenter
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org/
+      - id: check
+        name: Check whether this version is already published
+        run: |
+          name=$(node -p "require('./package.json').name")
+          version=$(node -p "require('./package.json').version")
+          if npm view "$name@$version" version > /dev/null 2>&1; then
+            echo "$name $version is already published, so it's skipped."
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.check.outputs.publish == 'true'
+        uses: pnpm/action-setup@v6
+      - if: steps.check.outputs.publish == 'true'
+        run: pnpm install --frozen-lockfile
+      - if: steps.check.outputs.publish == 'true'
+        run: pnpm build
+      - if: steps.check.outputs.publish == 'true'
+        run: npm publish
+        env:
+          NODE_AUTH_TOKEN: ${{secrets.npm_token}}
+
+  # Presentations bring their own Presenter.js to it, so it's released on its own
+  publish-npm-presenter-code:
+    needs: build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ./packages/presenter-code
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
