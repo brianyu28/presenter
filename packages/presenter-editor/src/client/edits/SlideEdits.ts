@@ -48,13 +48,13 @@ export class SlideEdits {
       if (slide === undefined) {
         return;
       }
-      const previous = getSlideDuration(slide);
+      const previous = getSlideDuration(session!.presentation, position.slideIndex);
       if (!(await this.setDuration(position.slideIndex, duration))) {
         return;
       }
       const next = slides[position.slideIndex + 1];
       if (keepLaterSlides && next !== undefined) {
-        const nextDuration = getSlideDuration(next);
+        const nextDuration = getSlideDuration(session!.presentation, position.slideIndex + 1);
         const newDuration = nextDuration - (duration - previous);
         if (newDuration <= 0) {
           messages.showNote(

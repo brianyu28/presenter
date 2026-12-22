@@ -3,8 +3,11 @@ import { AnimationType } from "../../types/AnimationType";
 import { ObjectType } from "../../types/ObjectType";
 import { Presentation } from "../../types/Presentation";
 import { Slide } from "../../types/Slide";
+import { SlideObject } from "../../types/SlideObject";
 import { warnOnce } from "../core/warnOnce";
 import { getSlideBuildsDuration } from "../timeline/slideTiming";
+import { getSlideTransitionDuration } from "../transition/getSlideTransition";
+import { getContentLists } from "../transition/matchObjects";
 import { getImageUrlById } from "./getImageUrlById";
 import { getInitialObjectState } from "./getObjectState";
 import { getPresentationObjects } from "./getPresentationObjects";
@@ -13,6 +16,7 @@ import { getPresentationObjects } from "./getPresentationObjects";
 export function warnAboutPresentation(presentation: Presentation): void {
   warnAboutMissingImages(presentation);
   warnAboutMissingObjects(presentation);
+  warnAboutDuplicateKeys(presentation);
   warnAboutDuplicateShortcuts(presentation);
   warnAboutLongBuilds(presentation);
   warnAboutSoundtrack(presentation);
@@ -31,12 +35,13 @@ function warnAboutSoundtrack({ soundtrack }: Presentation): void {
 /** A slide's builds that run past its duration are cut off in videos. */
 function warnAboutLongBuilds(presentation: Presentation): void {
   presentation.slides.forEach((slide, slideIndex) => {
-    const buildsDuration = getSlideBuildsDuration(slide);
+    const transitionDuration = getSlideTransitionDuration(presentation, slideIndex);
+    const buildsDuration = transitionDuration + getSlideBuildsDuration(slide);
     if (slide.duration !== null && buildsDuration > slide.duration) {
       const seconds = (milliseconds: number) => `${(milliseconds / 1000).toFixed(2)} s`;
       warnOnce(
-        `${getBuildLabel(slide, slideIndex, 0)} lasts ${seconds(slide.duration)}, but its builds ` +
-          `take ${seconds(buildsDuration)}, so they're cut off in videos.`,
+        `${getBuildLabel(slide, slideIndex, 0)} lasts ${seconds(slide.duration)}, but its ` +
+          `${transitionDuration > 0 ? "transition and builds" : "builds"} take ${seconds(buildsDuration)}, so they're cut off in videos.`,
       );
     }
   });
@@ -65,6 +70,29 @@ function warnAboutMissingObjects(presentation: Presentation): void {
         }
       }
     });
+  });
+}
+
+/** Only the first of the objects with the same key can be matched with one on another slide. */
+function warnAboutDuplicateKeys(presentation: Presentation): void {
+  presentation.slides.forEach((slide, slideIndex) => {
+    const checkKeys = (objects: readonly SlideObject[]) => {
+      const objectByKey = new Map<string, SlideObject>();
+      for (const object of new Set(objects)) {
+        const { key } = object;
+        if (key != null) {
+          if (objectByKey.has(key)) {
+            warnOnce(
+              `${getBuildLabel(slide, slideIndex, 0)} has more than one object with the key ` +
+                `"${key}", so a transition only matches the first.`,
+            );
+          }
+          objectByKey.set(key, object);
+        }
+        getContentLists(object, object).forEach(({ to }) => checkKeys(to));
+      }
+    };
+    checkKeys(slide.objects);
   });
 }
 

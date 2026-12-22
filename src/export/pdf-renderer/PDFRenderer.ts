@@ -70,8 +70,7 @@ export class PDFRenderer {
   addPage(canvas: Canvas, slideIndex: number, buildIndex: number): void {
     const { objectRenderers, presentation } = this.props;
     const { imageById } = this.state;
-    const slide = presentation.slides[slideIndex];
-    if (slide === undefined) {
+    if (presentation.slides[slideIndex] === undefined) {
       return;
     }
 
@@ -79,7 +78,7 @@ export class PDFRenderer {
     drawSlide({
       ctx: getUnifiedContext(canvas.newPage(width, height)),
       presentation,
-      slide,
+      slideIndex,
       buildIndex,
       createPath2D,
       imageById,

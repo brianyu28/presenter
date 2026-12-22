@@ -17,9 +17,9 @@ const OBJECT_OPTIONS = new Set(["props", "groupProps", "gridProps"]);
 /** The most options that a component can have without hiding the ones that aren't set. */
 const MAX_SHORT_OPTION_COUNT = 8;
 /** Slide options to show first. The rest are rarely used. */
-const MAIN_SLIDE_OPTIONS = ["title", "notes"];
+const MAIN_SLIDE_OPTIONS = ["title", "notes", "transition"];
 /** The presentation's own options that can be changed */
-const PRESENTATION_OPTIONS = ["title", "backgroundColor"];
+const PRESENTATION_OPTIONS = ["title", "backgroundColor", "transition"];
 const PRESENTATION_HEADING = "Presentation options";
 
 /** How often to check whether something that's being loaded is in the panel, in milliseconds */
@@ -173,7 +173,7 @@ export class PropertiesPanel {
     const canChange = slideEdits.canChange(position.slideIndex);
 
     const getOrder = (call: ComponentCall, hasHeading: boolean) => (option: ComponentOption) => {
-      // A slide's title comes before its notes, whatever order the slide's options are in
+      // A slide's title comes before its notes and transition, whatever order the slide's options are in
       const index = MAIN_SLIDE_OPTIONS.indexOf(option.name);
       const isSetElsewhere = call.options.some(
         ({ name, path }) => name === option.name && path !== option.path,

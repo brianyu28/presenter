@@ -44,13 +44,12 @@ interface CustomizableMaterial extends Three.Material {
 export function applyModelOverrides(
   object: Three.Object3D,
   model: ThreeModel,
-  originalModel: ThreeModel,
   getCurrentObject: <TObject extends SlideObject>(object: TObject) => TObject | undefined,
 ): void {
   applyModelMaterialOverrides(object, model);
-  applyModelMaterialTargetOverrides(object, model, originalModel, getCurrentObject);
-  applyModelNodeOverrides(object, model, originalModel, getCurrentObject);
-  applyModelMorphs(object, model, originalModel, getCurrentObject);
+  applyModelMaterialTargetOverrides(object, model, getCurrentObject);
+  applyModelNodeOverrides(object, model, getCurrentObject);
+  applyModelMorphs(object, model, getCurrentObject);
 
   // A material's shader depends on whether it's see-through, so it's made again when that changes
   object.traverse((child) => {
@@ -94,10 +93,9 @@ function applyModelMaterialOverrides(object: Three.Object3D, model: ThreeModel):
 function applyModelMaterialTargetOverrides(
   object: Three.Object3D,
   model: ThreeModel,
-  originalModel: ThreeModel,
   getCurrentObject: <TObject extends SlideObject>(object: TObject) => TObject | undefined,
 ): void {
-  for (const originalMaterial of originalModel.materials) {
+  for (const originalMaterial of model.materials) {
     const material = getCurrentObject(originalMaterial) ?? originalMaterial;
     if (!hasMaterialOverrides(material)) {
       continue;
@@ -124,14 +122,13 @@ function applyModelMaterialTargetOverrides(
 function applyModelNodeOverrides(
   object: Three.Object3D,
   model: ThreeModel,
-  originalModel: ThreeModel,
   getCurrentObject: <TObject extends SlideObject>(object: TObject) => TObject | undefined,
 ): void {
-  if (originalModel.nodes.length === 0) {
+  if (model.nodes.length === 0) {
     return;
   }
   const objectPaths = collectObjectPaths(object);
-  for (const originalNode of originalModel.nodes) {
+  for (const originalNode of model.nodes) {
     const node = getCurrentObject(originalNode) ?? originalNode;
     const matches = objectPaths.filter((objectPath) => nodeMatchesTarget(objectPath, node));
     warnForTargetMatchCount(model.src, "node", node, matches.length);
@@ -149,10 +146,9 @@ function applyModelNodeOverrides(
 function applyModelMorphs(
   object: Three.Object3D,
   model: ThreeModel,
-  originalModel: ThreeModel,
   getCurrentObject: <TObject extends SlideObject>(object: TObject) => TObject | undefined,
 ): void {
-  for (const originalMorph of originalModel.morphs) {
+  for (const originalMorph of model.morphs) {
     const morph: ThreeModelMorph = getCurrentObject(originalMorph) ?? originalMorph;
     let matchCount = 0;
     object.traverse((child) => {

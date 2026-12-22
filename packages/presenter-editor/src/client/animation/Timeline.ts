@@ -188,6 +188,9 @@ export class Timeline {
   readonly element: HTMLElement;
   private readonly dragging: TimelineDragging;
 
+  private hasTransition = false;
+  /** Whether the play button plays the slide's transition, since none of its builds are chosen */
+  private canPlayTransition = false;
   /** Where the playhead is, if it's showing */
   private playheadTime: number | null = null;
   private isPlaying = false;
@@ -314,7 +317,8 @@ export class Timeline {
       this.builds.children[buildIndex]?.scrollIntoView({ block: "nearest", inline: "nearest" });
     }
 
-    this.playButton.disabled = parts.length === 0 && video === null;
+    this.canPlayTransition = buildIndex === 0 && this.hasTransition;
+    this.playButton.disabled = parts.length === 0 && video === null && !this.canPlayTransition;
     this.updatePlayButton();
     this.props.addPartButton.hidden = buildIndex === 0;
     this.tracks.hidden = parts.length === 0 && video === null;
@@ -409,6 +413,11 @@ export class Timeline {
     });
   }
 
+  /** Sets whether the slide has a transition, which plays before its first build. */
+  setTransition(hasTransition: boolean): void {
+    this.hasTransition = hasTransition;
+  }
+
   /** Shows whether a video is playing, which the play button pauses. */
   setPlaying(isPlaying: boolean): void {
     this.isPlaying = isPlaying;
@@ -419,7 +428,9 @@ export class Timeline {
     const isVideo = this.videoTrack.video !== null;
     const isPausing = isVideo && this.isPlaying;
     const [title, label] = !isVideo
-      ? ["Play this build (R)", "Play this build"]
+      ? this.canPlayTransition
+        ? ["Play this slide’s transition (R)", "Play this slide’s transition"]
+        : ["Play this build (R)", "Play this build"]
       : isPausing
         ? ["Pause (Space)", "Pause"]
         : this.videoTrack.range !== null

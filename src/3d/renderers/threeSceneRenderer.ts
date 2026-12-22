@@ -8,6 +8,7 @@ import { getAlphaForColor } from "../../utils/color/getAlphaForColor";
 import { createListeners } from "../../utils/core/createListeners";
 import { getBoundingBox } from "../../utils/layout/getBoundingBox";
 import type { ThreeMesh } from "../objects/ThreeMesh";
+import type { ThreeModel } from "../objects/ThreeModel";
 import type { ThreeModelNode } from "../objects/ThreeModelNode";
 import { ThreeObjectType } from "../objects/ThreeObjectType";
 import type { ThreeScene } from "../objects/ThreeScene";
@@ -163,7 +164,7 @@ function drawThreeScene(
 
   const originalScene = getOriginalScene(args);
   const state = getSceneState(modules.THREE, originalScene);
-  const setUp = () => setUpScene(modules, state, originalScene, args);
+  const setUp = () => setUpScene(modules, state, args);
   const view = setUp();
   // Thumbnails draw scenes smaller than their slides do, so they aren't what's picked or captured
   if (renderScale >= (state.mainView?.renderScale ?? 0)) {
@@ -197,7 +198,6 @@ function drawThreeScene(
 function setUpScene(
   modules: ThreeModules,
   state: SceneState,
-  originalScene: ThreeScene,
   args: BrowserCanvasObjectRendererArgs<ThreeScene>,
 ): RenderableScene {
   const { object: sceneObject, renderScale } = args;
@@ -225,13 +225,13 @@ function setUpScene(
       return null;
     }
     visiting.add(originalMesh);
-    const drawn = drawMeshInParent(modules, originalMesh, originalScene, args, drawMesh);
+    const drawn = drawMeshInParent(modules, originalMesh, args, drawMesh);
     visiting.delete(originalMesh);
     drawnByMesh.set(originalMesh, drawn);
     return drawn;
   };
 
-  for (const originalMesh of originalScene.meshes) {
+  for (const originalMesh of sceneObject.meshes) {
     const drawn = drawMesh(originalMesh);
     if (drawn !== null) {
       meshByObject3D.set(drawn.object3d, originalMesh);
@@ -270,6 +270,22 @@ interface DrawnSceneMesh {
   readonly opacity: number;
 }
 
+/** Returns the model in a scene that a node is in, or null if it isn't in any of them. */
+function findNodeModel(
+  node: ThreeModelNode,
+  { getCurrentObject, object: scene }: BrowserCanvasObjectRendererArgs<ThreeScene>,
+): ThreeMesh | null {
+  const model = getNodeModel(node);
+  if (model !== null && scene.meshes.includes(model)) {
+    return model;
+  }
+  // Copies of models, like ones that are leaving in a transition, have nodes of their own
+  const isInModel = (mesh: ThreeMesh) =>
+    mesh.objectType === ThreeObjectType.MODEL &&
+    ((getCurrentObject(mesh) ?? mesh) as ThreeModel).nodes.includes(node);
+  return scene.meshes.find(isInModel) ?? null;
+}
+
 /**
  * Changes a mesh's object to match how it is now, inside what it's in, or returns null if it isn't
  * drawn: because it's hidden, or what it's in is, or what it's in isn't in the scene.
@@ -277,7 +293,6 @@ interface DrawnSceneMesh {
 function drawMeshInParent(
   modules: ThreeModules,
   originalMesh: ThreeMesh,
-  originalScene: ThreeScene,
   args: BrowserCanvasObjectRendererArgs<ThreeScene>,
   drawMesh: (originalMesh: ThreeMesh) => DrawnSceneMesh | null,
 ): DrawnSceneMesh | null {
@@ -292,9 +307,9 @@ function drawMeshInParent(
   if (parentTarget !== null) {
     const isNode = parentTarget.objectType === ThreeObjectType.MODEL_NODE;
     const parentMesh = isNode
-      ? getNodeModel(parentTarget as ThreeModelNode)
+      ? findNodeModel(parentTarget as ThreeModelNode, args)
       : (parentTarget as ThreeMesh);
-    if (parentMesh === null || !originalScene.meshes.includes(parentMesh)) {
+    if (parentMesh === null || !args.object.meshes.includes(parentMesh)) {
       warnOnce(
         `three-parent:${parentMesh?.objectType}`,
         "A 3D mesh's parent isn't in its scene, so the mesh isn't drawn.",

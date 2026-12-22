@@ -27,6 +27,7 @@ import { setupKeyEventListeners } from "../../utils/presentation/setupKeyEventLi
 import { warnAboutPresentation } from "../../utils/presentation/warnAboutPresentation";
 import { loadPresentationState } from "../../utils/storage/loadPresentationState";
 import { storePresentationState } from "../../utils/storage/storePresentationState";
+import { getSlideTransition } from "../../utils/transition/getSlideTransition";
 import { BrowserCanvasRendererProps } from "./types/BrowserCanvasRendererProps";
 import {
   BrowserCanvasRendererState,
@@ -467,6 +468,10 @@ export class BrowserCanvasRenderer {
     window.location.reload();
   }
 
+  /**
+   * Shows a build of a slide, or how it looks `buildTime` milliseconds into the build. For build 0,
+   * that's how far into the slide's transition from the slide before.
+   */
   renderSlide(slideIndex: number, buildIndex: number = 0, buildTime: number | null = null): void {
     const { presentation } = this.props;
     const { canvas } = this.state;
@@ -481,7 +486,10 @@ export class BrowserCanvasRenderer {
       this.cancelAnimation();
     }
 
+    const isInTransition = buildIndex === 0 && buildTime !== null;
     const didSlideIndexChange = this.state.slideIndex !== slideIndex;
+    // The navigator and notes update right away when a transition starts, rather than at its end
+    const isNewBuild = buildTime === null || didSlideIndexChange;
     if (didSlideIndexChange) {
       this.beforeJoinSlide = null;
     }
@@ -489,7 +497,7 @@ export class BrowserCanvasRenderer {
     this.state.buildIndex = buildIndex;
 
     // Store state in local storage
-    if (buildTime === null) {
+    if (isNewBuild) {
       storePresentationState({ title: presentation.title, slideIndex, buildIndex });
     }
 
@@ -499,7 +507,8 @@ export class BrowserCanvasRenderer {
 
     // Handle mounting/unmounting web extras when slide index changes.
     // Also handle it if there are no mounted extras but the slide has extras to mount
-    // (e.g. on a presentation's first slide, where slide index will have stayed 0).
+    // (e.g. on a presentation's first slide, where slide index will have stayed 0, or after a
+    // transition, since extras can't fade in with the rest of the slide).
     if (
       didSlideIndexChange ||
       (this.state.mountedExtrasCleanups.length === 0 && slide.extras.length > 0)
@@ -507,7 +516,7 @@ export class BrowserCanvasRenderer {
       this.unmountExtras();
 
       // Mount new extras
-      for (const extra of slide.extras) {
+      for (const extra of isInTransition ? [] : slide.extras) {
         const cleanup = mountWebExtra(this.state.extrasContainer, extra);
         if (cleanup !== null) {
           this.state.mountedExtrasCleanups.push(cleanup);
@@ -517,7 +526,7 @@ export class BrowserCanvasRenderer {
 
     this.renderCanvas(canvas, slideIndex, buildIndex, buildTime, this.props.scale);
 
-    if (buildTime === null) {
+    if (isNewBuild) {
       this.updateDescription();
       this.bridge?.update();
       this.live?.update();
@@ -632,7 +641,7 @@ export class BrowserCanvasRenderer {
             layerBudget: buildTime === null ? undefined : { remaining: MAX_ANIMATED_LAYERS },
           },
           presentation,
-          slide,
+          slideIndex,
           buildIndex,
           buildTime,
           createPath2D,
@@ -707,26 +716,43 @@ export class BrowserCanvasRenderer {
     if (nextAnimation !== undefined && !skipIntermediateBuilds) {
       this.playAnimation(slideIndex, buildIndex + 1, getSlideAnimationDuration(nextAnimation));
     } else if (slideIndex + 1 < presentation.slides.length) {
-      // Show the slide's starting state first, so that the navigator and notes update right away
-      this.renderSlide(slideIndex + 1);
-
-      const nextSlide = presentation.slides[slideIndex + 1];
-      const firstAnimation = nextSlide?.animations[0];
-      if (
-        nextSlide?.autoPlayFirstBuild &&
-        firstAnimation !== undefined &&
-        !skipIntermediateBuilds
-      ) {
-        this.playAnimation(slideIndex + 1, 1, getSlideAnimationDuration(firstAnimation));
-      }
+      this.showNextSlide(slideIndex + 1, skipIntermediateBuilds);
     } else {
       // At the end of the presentation, skip to the end of the slide
       this.renderSlide(slideIndex, currentSlide.animations.length);
     }
   }
 
-  /** Plays the animation that leads to a build. */
-  private playAnimation(slideIndex: number, buildIndex: number, duration: number): void {
+  /** Advances to a slide, playing its transition, and its first build if it plays by itself. */
+  private showNextSlide(slideIndex: number, skipAnimations: boolean): void {
+    const { presentation } = this.props;
+    const slide = presentation.slides[slideIndex];
+    const transition = getSlideTransition(presentation, slideIndex);
+    const firstAnimation = slide?.autoPlayFirstBuild ? slide.animations[0] : undefined;
+    const playFirstBuild = () => {
+      if (firstAnimation !== undefined) {
+        this.playAnimation(slideIndex, 1, getSlideAnimationDuration(firstAnimation));
+      }
+    };
+
+    if (skipAnimations) {
+      this.renderSlide(slideIndex);
+    } else if (transition !== null) {
+      this.playAnimation(slideIndex, 0, transition.duration, playFirstBuild);
+    } else {
+      // Show the slide's starting state first, so that the navigator and notes update right away
+      this.renderSlide(slideIndex);
+      playFirstBuild();
+    }
+  }
+
+  /** Plays the animation that leads to a build, or the transition that leads to a slide. */
+  private playAnimation(
+    slideIndex: number,
+    buildIndex: number,
+    duration: number,
+    onEnd?: () => void,
+  ): void {
     const startTime = performance.now();
     const animate = (currentTime: number) => {
       // A frame's timestamp can be slightly earlier than when the key was pressed
@@ -737,6 +763,7 @@ export class BrowserCanvasRenderer {
         this.state.currentAnimationId = requestAnimationFrame(animate);
       } else {
         this.renderSlide(slideIndex, buildIndex, null);
+        onEnd?.();
       }
     };
 

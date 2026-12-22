@@ -155,7 +155,6 @@ function getNodeMatrix(
     cloneModel,
     posedCopyBySrc.get(model.src) ?? null,
     model,
-    originalModel,
     getObject,
   );
   posedCopyBySrc.set(model.src, copy);

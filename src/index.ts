@@ -71,6 +71,7 @@ export {
   type NodePath2D,
   type UnifiedPath2D,
 } from "./renderer/browser-canvas/types/UnifiedPath2D";
+export { MatchTransition } from "./transitions/MatchTransition";
 export { Alignment } from "./types/Alignment";
 export { Anchor } from "./types/Anchor";
 export { Animate, type AnimationParams } from "./types/Animate";
@@ -92,6 +93,7 @@ export { Size } from "./types/Size";
 export { Slide } from "./types/Slide";
 export type { SlideAnimation, UnitSlideAnimation } from "./types/SlideAnimation";
 export { SlideObject } from "./types/SlideObject";
+export type { SlideTransition } from "./types/SlideTransition";
 export { SlideWebExtra } from "./types/SlideWebExtra";
 export { Soundtrack } from "./types/Soundtrack";
 export type { TextContent } from "./types/TextContent";

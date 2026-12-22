@@ -22,11 +22,12 @@ export class ComponentOptions {
   /** Lists a component's options, with the ones that aren't likely to be needed at the end. */
   createSections({ call, getOrder, getOwner, heading }: OptionListProps): HTMLElement[] {
     const getSite = this.trackSite(call.site, getOwner);
+    const isPresentation = getOwner() === this.editor.session?.presentation;
     const createRows = (options: ComponentOption[]) =>
       createElement(
         "dl",
         {},
-        options.flatMap((option) => this.createRow(call.site, getSite, option)),
+        options.flatMap((option) => this.createRow(call.site, getSite, option, isPresentation)),
       );
     const options = call.options.filter(({ text, type }) => type.kind !== "other" || text !== null);
     if (options.length === 0) {
@@ -64,7 +65,12 @@ export class ComponentOptions {
     return () => getFrames()[index]?.site ?? site;
   }
 
-  private createRow(site: SiteId, getSite: () => SiteId, option: ComponentOption): HTMLElement[] {
+  private createRow(
+    site: SiteId,
+    getSite: () => SiteId,
+    option: ComponentOption,
+    isPresentation: boolean,
+  ): HTMLElement[] {
     const { defaultText, description, name, path, text, type, value } = option;
     const input = createOptionInput(
       option,
@@ -73,6 +79,7 @@ export class ComponentOptions {
         void this.editor.edits.run(change, { key: `option ${path.join(".")}` });
       },
       () => this.editor.styles.getColors(),
+      isPresentation,
     );
     input?.setAttribute("aria-label", name);
     const label = getOptionLabel(name);

@@ -5,6 +5,7 @@ import {
   getSlideSpans,
   getSlideStart,
   getStateAtTime,
+  getTransitionDuration,
 } from "../animation/video";
 import type { Editor } from "../editor";
 
@@ -24,7 +25,7 @@ interface VideoClock {
  */
 export class Playback {
   private frame: number | null = null;
-  /** In a video, where the playhead is, in milliseconds since the slide's first build started */
+  /** In a video, where the playhead is, in milliseconds since the slide started */
   cursor: number | null = null;
   /** Whether the slide is drawn as it is at the playhead, rather than at the end of its build */
   private isHolding = false;
@@ -46,7 +47,8 @@ export class Playback {
   }
 
   /**
-   * Plays the current build from its beginning, to show what it does. In a video, the slide stays
+   * Plays the current build from its beginning, to show what it does, or the slide's transition
+   * before its first build. In a video, the slide stays
    * as it is at the playhead instead, since its build plays along with the audio.
    */
   playBuild(): void {
@@ -56,7 +58,11 @@ export class Playback {
     }
     this.stop();
     const { dragging, navigation, preview, session, slide } = this.editor;
-    const duration = getDuration(slide?.animations[navigation.position.buildIndex - 1]);
+    const { buildIndex, slideIndex } = navigation.position;
+    const duration =
+      buildIndex === 0 && session !== null
+        ? getTransitionDuration(session.presentation, slideIndex)
+        : getDuration(slide?.animations[buildIndex - 1]);
     if (session === null || dragging.isActive || preview.isShowing || duration === 0) {
       return;
     }
@@ -287,7 +293,7 @@ export class Playback {
     this.showSlideTime(videoTime - (spans[slideIndex]?.start ?? 0));
   }
 
-  /** Shows the current slide at a time since its first build started. */
+  /** Shows the current slide at a time since it started. */
   private showSlideTime(slideTime: number): void {
     const { animationControls, overlay, position, session, slide } = this.editor;
     if (session === null || slide === null) {
@@ -295,7 +301,11 @@ export class Playback {
     }
     this.cursor = Math.max(0, slideTime);
     this.isHolding = true;
-    const { buildIndex, buildTime } = getStateAtTime(slide, this.cursor);
+    const { buildIndex, buildTime } = getStateAtTime(
+      slide,
+      this.cursor,
+      getTransitionDuration(session.presentation, position.slideIndex),
+    );
     session.renderer.renderSlide(position.slideIndex, buildIndex, buildTime);
     animationControls.timeline.showTime(this.cursor);
     // The slide stays as it is at the playhead, so what's selected is outlined where it is then.

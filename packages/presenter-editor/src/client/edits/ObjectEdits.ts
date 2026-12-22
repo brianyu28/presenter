@@ -53,6 +53,8 @@ export class ObjectEdits {
         return;
       }
       const copyValues = objects.map(({ selected: { object } }, index): PropertyValues => ({
+        // Only one object on a slide can match each one on the next slide
+        key: null,
         // Copies aren't animated, so they need to have what animations changed to look the same
         ...source.getAnimatedValues(object),
         ...(values?.[index] ?? offsetPosition(source.getCurrentState(object), NEW_OBJECT_OFFSET)),
@@ -144,10 +146,22 @@ export class ObjectEdits {
         selection.getAll().map(({ object }, index) => {
           const animated = values[index] ?? {};
           const state = { ...(object as unknown as Record<string, unknown>), ...animated };
-          return isSameSlide ? { ...animated, ...offsetPosition(state, offset) } : animated;
+          return {
+            ...animated,
+            ...(isSameSlide && offsetPosition(state, offset)),
+            // An object on the slide could have the same key already, like the original
+            ...(this.isKeyUsed(object) && { key: null }),
+          };
         }),
       );
     });
+  }
+
+  /** Whether another object that isn't in a group on the slide has the same key as an object. */
+  private isKeyUsed(object: SlideObject): boolean {
+    const { key } = object as { key?: string | null };
+    const objects: readonly { key?: string | null }[] = this.editor.slide?.objects ?? [];
+    return key != null && objects.some((other) => other !== object && other.key === key);
   }
 
   /** Puts the selected objects in a group, where the frontmost of them was. */

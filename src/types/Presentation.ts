@@ -2,6 +2,7 @@ import { Color } from "./Color";
 import { Resources } from "./Resources";
 import { Size } from "./Size";
 import { Slide } from "./Slide";
+import { SlideTransition } from "./SlideTransition";
 import { Soundtrack } from "./Soundtrack";
 
 export interface Presentation {
@@ -22,6 +23,9 @@ export interface Presentation {
 
   /** Audio that plays alongside the presentation, like narration or music, which makes it a video. */
   readonly soundtrack: Soundtrack | null;
+
+  /** How each slide leads to the next, for slides that don't set their own `transition`. */
+  readonly transition: SlideTransition | null;
 }
 
 export function Presentation(props: Partial<Presentation> | null = null): Presentation {
@@ -31,6 +35,7 @@ export function Presentation(props: Partial<Presentation> | null = null): Presen
     title: "Presentation",
     size: Size({ width: 3840, height: 2160 }),
     soundtrack: null,
+    transition: null,
     resources: {
       images: {},
     },

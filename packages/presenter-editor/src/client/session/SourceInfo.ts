@@ -186,6 +186,8 @@ export class SourceInfo {
     }
     const getKeys = (props: object) => [
       ...Object.keys({ ...object, ...props }),
+      // Objects only have a key if they're given one
+      "key",
       ...(object.objectType === "Text" ? getTextTraceKeys(props as Record<string, unknown>) : []),
     ];
     const animations = getAnimations(slide, object).map((animation) => ({
@@ -230,8 +232,9 @@ export class SourceInfo {
     const animation =
       object === this.editor.selection.main?.object ? this.editor.build.changedAnimation : null;
     const isInBuild = (this.editor.build.parts as unknown[]).includes(holder.source);
-    // What text says is part of the object, rather than something for a build to change
-    return animation === null || isInBuild || key === "text"
+    // What text says and what an object matches are part of it, rather than something for a build
+    // to change
+    return animation === null || isInBuild || key === "text" || key === "key"
       ? { holder, currentValue, isNew: false }
       : {
           holder: { source: animation, props: animation.props, isAnimation: true },

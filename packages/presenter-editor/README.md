@@ -24,6 +24,7 @@ The editor uses the presentation's own copies of Presenter.js, Vite, and TypeScr
 - Use the toolbar to add slides, text, shapes, images, and components. Components are found from their types, so nothing needs to be registered.
 - The timeline below the slide has the slide's builds. Select an object and choose + to animate it, and drag animations to change their timing and order.
 - In presentations that use `presenter/3d`, drop a .glb file onto a slide to add a model, or choose one from the 3D models menu. Click a mesh in a scene to select it, double-click to go into a model's parts, and drag the arrows, rings, and square to move, turn, and scale it. With a scene selected, drag its empty space to orbit the camera, Shift-drag to pan, and Option-drag to move closer.
+- Choose a slide's transition below its notes, and the one that every slide uses in the presentation options. Objects with the same key on two slides move from one to the next. Play the slide's Start to see its transition.
 - Drop an audio file onto a slide to make it the presentation's soundtrack. The timeline then shows the audio, and slides and animations are timed to it: drag a slide's end to change its duration, press M to add a marker, drag across the audio to choose a part to play, and press K to change the selected object at the playhead. Markers are saved in `presenter-editor.json`.
 - The Code tab shows the code for what's selected, which you can edit there, with Vim's keys if you choose them in the settings.
 

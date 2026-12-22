@@ -26,6 +26,8 @@ export const PRESENTER = {
   animate: "Animate",
   /** The presentation's audio, which is its `soundtrack` */
   soundtrack: "Soundtrack",
+  /** Moves the objects that two slides share, as a slide's `transition` */
+  matchTransition: "MatchTransition",
   /** What draws a presentation in a browser, which the editor watches to see what's drawn */
   renderer: "BrowserCanvasRenderer",
 } as const;

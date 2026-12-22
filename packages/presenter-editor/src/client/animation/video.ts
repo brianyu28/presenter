@@ -38,16 +38,32 @@ export function getBuildsDuration(slide: Slide): number {
   return slide.animations.reduce((total, build) => total + getDuration(build), 0);
 }
 
-/** How long a slide lasts in a video. */
-export function getSlideDuration(slide: Slide): number {
-  return Math.max(0, getOwnDuration(slide) ?? getBuildsDuration(slide));
+/** How long the transition to a slide takes, which is 0 without one, in milliseconds. */
+export function getTransitionDuration(presentation: Presentation, slideIndex: number): number {
+  // Slides from before Presenter.js had transitions don't say anything about them
+  const slide: Partial<Slide> | undefined = presentation.slides[slideIndex];
+  const { transition: defaultTransition }: Partial<Presentation> = presentation;
+  const transition = slide?.transition === undefined ? defaultTransition : slide.transition;
+  return slideIndex === 0 || transition == null ? 0 : Math.max(0, transition.duration);
+}
+
+/** How long a slide lasts in a video, starting with its transition. */
+export function getSlideDuration(presentation: Presentation, slideIndex: number): number {
+  const slide = presentation.slides[slideIndex];
+  return slide === undefined
+    ? 0
+    : Math.max(
+        0,
+        getOwnDuration(slide) ??
+          getTransitionDuration(presentation, slideIndex) + getBuildsDuration(slide),
+      );
 }
 
 /** When each slide starts and ends in a video. */
 export function getSlideSpans(presentation: Presentation): SlideSpan[] {
   let start = 0;
-  return presentation.slides.map((slide) => {
-    const end = start + getSlideDuration(slide);
+  return presentation.slides.map((_, slideIndex) => {
+    const end = start + getSlideDuration(presentation, slideIndex);
     const span = { start, end };
     start = end;
     return span;
@@ -71,19 +87,34 @@ export function getShownBuild(
   return isVideo && buildIndex === 0 && (slide?.animations.length ?? 0) > 0 ? 1 : buildIndex;
 }
 
-/** When a build starts, in milliseconds since the slide's first build started. */
-export function getBuildStart(slide: Slide, buildIndex: number): number {
-  return slide.animations
+/** When a build starts in a video, in milliseconds since the slide's transition started. */
+export function getBuildStart(
+  presentation: Presentation,
+  slideIndex: number,
+  buildIndex: number,
+): number {
+  const animations = presentation.slides[slideIndex]?.animations ?? [];
+  return animations
     .slice(0, Math.max(0, buildIndex - 1))
-    .reduce((total, build) => total + getDuration(build), 0);
+    .reduce(
+      (total, build) => total + getDuration(build),
+      getTransitionDuration(presentation, slideIndex),
+    );
 }
 
-/** What a slide shows at a time since its first build started, as its builds play in turn. */
+/**
+ * What a slide shows at a time since it started, as its transition and then its builds play in
+ * turn. Partway into build 0 is partway through the transition.
+ */
 export function getStateAtTime(
   slide: Slide,
   time: number,
+  transitionDuration: number,
 ): { readonly buildIndex: number; readonly buildTime: number | null } {
-  let buildStart = 0;
+  if (time < transitionDuration) {
+    return { buildIndex: 0, buildTime: Math.max(0, time) };
+  }
+  let buildStart = transitionDuration;
   for (let buildIndex = 1; buildIndex <= slide.animations.length; buildIndex++) {
     const duration = getDuration(slide.animations[buildIndex - 1]);
     if (time < buildStart + duration) {

@@ -1,5 +1,6 @@
 import type ts from "typescript";
 
+import { PRESENTER } from "./presenterApi";
 import {
   AnimationMethod,
   Component,
@@ -82,6 +83,9 @@ export function getOptionType(ts: TypeScript, project: Project, fullType: ts.Typ
       checker.getTypeArguments(type as ts.TypeReference)[0],
     );
     return item === null ? { kind: "other" } : { kind: "list", item };
+  }
+  if (types.length === 1 && type.symbol?.name === PRESENTER.matchTransition) {
+    return { kind: "transition" };
   }
   if (type.aliasSymbol?.name === "TextContent" || isTextContent(ts, checker, types)) {
     return { kind: "text" };

@@ -215,9 +215,14 @@ export class PropertyEdits {
   planOwnEdit(object: SlideObject, values: PropertyValues): PlannedEdit | null {
     const { session, source } = this.editor;
     const props = object as unknown as Record<string, unknown>;
-    const targets = Object.entries(values).map(([key, value]): Target => ({
+    // An object that doesn't have a key doesn't need anything to clear it
+    const entries = Object.entries(values).filter(
+      ([key, value]) => key !== "key" || value !== null || props[key] != null,
+    );
+    const targets = entries.map(([key, value]): Target => ({
       key,
       value,
+      isCleared: key === "key" && value === null,
       // Properties that hide an object are optional, and are 1 when all of it is showing
       currentValue: props[key] ?? 1,
       source: getPropertySource(
@@ -422,6 +427,7 @@ export class PropertyEdits {
           key,
           value,
           currentValue: source.getTarget(object, key).currentValue,
+          isCleared: key === "key" && value === null,
           source: source.getSource(object, key),
         })),
     ]);
@@ -564,11 +570,13 @@ export class PropertyEdits {
    * video, a change with the playhead at the build's start is for how the slide starts.
    */
   private canAnimate({ selected, values }: ObjectChange): boolean {
-    const { audio, build, playback, position, slide, source } = this.editor;
+    const { audio, build, playback, position, session, source } = this.editor;
     const isAtStart =
       audio.isVideo &&
-      slide !== null &&
-      (playback.cursor ?? 0) <= getBuildStart(slide, position.buildIndex) + FRAME_TOLERANCE;
+      session !== null &&
+      (playback.cursor ?? 0) <=
+        getBuildStart(session.presentation, position.slideIndex, position.buildIndex) +
+          FRAME_TOLERANCE;
     return (
       position.buildIndex > 0 &&
       !isAtStart &&

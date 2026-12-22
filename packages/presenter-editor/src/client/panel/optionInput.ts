@@ -1,4 +1,4 @@
-import { ComponentOption, ListItemType, ListValue } from "../../shared/protocol";
+import { ComponentOption, ListItemType, ListValue, TransitionValue } from "../../shared/protocol";
 import { createColorInput, PaletteColor } from "./colorInput";
 import { createElement } from "../interface/dom";
 import { getString, getStyledText, isPlain } from "../text/styledText";
@@ -12,6 +12,7 @@ export function createOptionInput(
   { defaultText, name, text, type, value }: ComponentOption,
   onChange: (value: ComponentOption["value"]) => void,
   getPalette: () => PaletteColor[] = () => [],
+  isPresentation = false,
 ): HTMLElement | null {
   const isCalculated = text !== null && value === null;
   const placeholder = isCalculated ? "Calculated" : getDefaultLabel(defaultText);
@@ -92,9 +93,63 @@ export function createOptionInput(
     }
     case "list":
       return isCalculated ? null : createListInput(value as ListValue | null, type.item, onChange);
+    case "transition":
+      return createTransitionInput(
+        value as TransitionValue | null,
+        isCalculated ? "Calculated" : isPresentation ? null : "Same as presentation",
+        onChange,
+      );
     case "other":
       return null;
   }
+}
+
+/** Creates a choice of transitions, and a field for how long one takes. */
+function createTransitionInput(
+  value: TransitionValue | null,
+  /** What to call it when the code doesn't say, or null if that's the same as not having one */
+  unsetLabel: string | null,
+  onChange: (value: TransitionValue | null) => void,
+): HTMLElement {
+  const choice = value === null ? (unsetLabel === null ? "none" : "unset") : (value.type ?? "none");
+  const createChoice = (name: string, label: string) =>
+    createElement("option", { value: name, selected: name === choice }, [label]);
+  const select = createElement(
+    "select",
+    {
+      onchange: () =>
+        onChange(
+          select.value === "unset" || (select.value === "none" && unsetLabel === null)
+            ? null
+            : { type: select.value === "Match" ? "Match" : null, duration: null },
+        ),
+    },
+    [
+      unsetLabel !== null && createChoice("unset", unsetLabel),
+      createChoice("none", "None"),
+      createChoice("Match", "Match"),
+    ],
+  );
+  const input = createElement("input", {
+    type: "number",
+    min: "0",
+    step: "100",
+    placeholder: "1000",
+    title: "How long it takes, in milliseconds",
+    ariaLabel: "Transition duration",
+    value: value?.duration == null ? "" : String(value.duration),
+    onchange: () => {
+      if (!input.validity.badInput) {
+        const duration = input.value === "" ? null : Math.max(0, input.valueAsNumber);
+        onChange({ type: "Match", duration });
+      }
+    },
+  });
+  return createElement("div", { className: "transition-input" }, [
+    select,
+    choice === "Match" && input,
+    choice === "Match" && "ms",
+  ]);
 }
 
 /** Creates a table for editing a list, with a row for each item and a column for each field. */

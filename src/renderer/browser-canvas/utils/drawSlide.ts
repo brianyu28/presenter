@@ -1,8 +1,9 @@
 import { Presentation } from "../../../types/Presentation";
-import { Slide } from "../../../types/Slide";
 import { SlideObject } from "../../../types/SlideObject";
 import { getRgbStringForColor } from "../../../utils/color/getRgbStringForColor";
 import { getObjectState } from "../../../utils/presentation/getObjectState";
+import { getSlideTransition } from "../../../utils/transition/getSlideTransition";
+import { getTransitionSlide } from "../../../utils/transition/getTransitionSlide";
 import { UnifiedCanvasContext } from "../types/UnifiedCanvasContext";
 import { createObjectRenderer, ObjectRendererOptions } from "./createObjectRenderer";
 
@@ -12,8 +13,12 @@ interface Args extends Pick<
 > {
   readonly ctx: UnifiedCanvasContext;
   readonly presentation: Presentation;
-  readonly slide: Slide;
+  readonly slideIndex: number;
   readonly buildIndex: number;
+  /**
+   * How far into the build it is, in milliseconds, or `null` once it has finished. With a
+   * `buildIndex` of 0, it's how far into the transition from the slide before.
+   */
   readonly buildTime?: number | null;
 
   /** Canvas pixels per slide pixel */
@@ -30,7 +35,7 @@ interface Args extends Pick<
 export function drawSlide({
   ctx,
   presentation,
-  slide,
+  slideIndex,
   buildIndex,
   buildTime = null,
   resolution = 1,
@@ -38,7 +43,22 @@ export function drawSlide({
   ...options
 }: Args): void {
   const { backgroundColor, size } = presentation;
-  const objectState = getObjectState({ slide, buildIndex, buildTime });
+  const slide = presentation.slides[slideIndex];
+  if (slide === undefined) {
+    return;
+  }
+  const previousSlide = presentation.slides[slideIndex - 1];
+  const transition =
+    buildIndex === 0 && buildTime !== null ? getSlideTransition(presentation, slideIndex) : null;
+  const drawnSlide =
+    transition !== null && previousSlide !== undefined
+      ? getTransitionSlide(previousSlide, slide, transition, { ctx, slideSize: size })
+      : slide;
+  const objectState = getObjectState({
+    slide: drawnSlide,
+    buildIndex: drawnSlide === slide ? buildIndex : 1,
+    buildTime,
+  });
   const renderObject = createObjectRenderer({
     ...options,
     buildIndex,
@@ -58,7 +78,7 @@ export function drawSlide({
   ctx.context.translate((size.width * (1 - scale)) / 2, (size.height * (1 - scale)) / 2);
   ctx.context.scale(scale, scale);
 
-  for (const object of slide.objects) {
+  for (const object of drawnSlide.objects) {
     renderObject(object, 1, ctx);
   }
 

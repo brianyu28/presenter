@@ -54,10 +54,13 @@ export class Navigation {
       }
       const nextSlide = session.presentation.slides[slideIndex + direction];
       if (nextSlide !== undefined) {
-        this.show({
-          slideIndex: slideIndex + direction,
-          buildIndex: direction === 1 ? 0 : nextSlide.animations.length,
-        });
+        this.show(
+          {
+            slideIndex: slideIndex + direction,
+            buildIndex: direction === 1 ? 0 : nextSlide.animations.length,
+          },
+          shouldPlay,
+        );
       }
     });
   }

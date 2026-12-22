@@ -95,6 +95,18 @@ export function createPropertyInput(
     return input;
   }
 
+  if (key === "key" && (value === null || typeof value === "string")) {
+    const input = createElement("input", {
+      value: value ?? "",
+      placeholder: "None",
+      title: "Objects with the same key on two slides match when the second one has a transition",
+      spellcheck: false,
+      autocomplete: "off",
+      onchange: () => submit(input.value.trim() || null),
+    });
+    return input;
+  }
+
   const options = ENUMS[key]?.values;
   if (options !== undefined && typeof value === "string") {
     const select = createElement(

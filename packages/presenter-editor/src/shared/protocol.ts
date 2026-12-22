@@ -260,8 +260,21 @@ export type ListValue = (
   string | number | boolean | Readonly<Record<string, string | number | boolean>>
 )[];
 
+/** How a slide is reached from the one before it, as it's written in the code. */
+export interface TransitionValue {
+  /** The kind of transition, or null if there isn't one */
+  readonly type: "Match" | null;
+  /** In milliseconds, or null if the code doesn't set it */
+  readonly duration: number | null;
+}
+
+/** An option's value, or null to go back to its default. */
+export type OptionValue = StaticValue | ColorValue | ListValue | TransitionValue;
+
 export type OptionType =
-  | { readonly kind: "string" | "text" | "number" | "boolean" | "color" | "other" }
+  | {
+      readonly kind: "string" | "text" | "number" | "boolean" | "color" | "transition" | "other";
+    }
   | { readonly kind: "list"; readonly item: ListItemType }
   | {
       readonly kind: "choice";
@@ -287,7 +300,7 @@ export interface ComponentOption {
   /** The code that sets the option, or null if it isn't set */
   readonly text: string | null;
   /** The option's value, or null if it isn't set or it's calculated */
-  readonly value: StaticValue | ColorValue | ListValue;
+  readonly value: OptionValue;
 }
 
 /** Somewhere in the code that creates a component. */
@@ -674,11 +687,7 @@ export interface Api {
    * it, innermost first, along with how many times each one ran.
    */
   findSlideCall(request: { calls: { site: SiteId; count: number }[] }): { site: SiteId | null };
-  setOption(request: {
-    site: SiteId;
-    path: OptionPath;
-    value: StaticValue | ColorValue | ListValue;
-  }): Result<HistoryState>;
+  setOption(request: { site: SiteId; path: OptionPath; value: OptionValue }): Result<HistoryState>;
   /**
    * Adds a part of a 3D model to the ones that can be changed and animated, as a `ThreeModelNode` in
    * the `nodes` of the call that creates the model. It's found by its `path`, like "Body/Cube", if

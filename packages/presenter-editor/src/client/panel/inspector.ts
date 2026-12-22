@@ -13,6 +13,8 @@ interface PropertyGroup {
   readonly objectType?: string;
 }
 
+const TRANSITION_GROUP: PropertyGroup = { name: "Transition", keys: ["key"], isMinor: true };
+
 const GROUPS: readonly PropertyGroup[] = [
   {
     name: "Text",
@@ -80,6 +82,7 @@ const GROUPS: readonly PropertyGroup[] = [
     ],
     isMinor: true,
   },
+  TRANSITION_GROUP,
 ];
 
 /** Sections for objects in 3D scenes, which are placed in 3D. */
@@ -93,6 +96,7 @@ const THREE_GROUPS: readonly PropertyGroup[] = [
     keys: ["color", "materialColor", "opacity"],
     minorKeys: ["wireframe", "doubleSided"],
   },
+  TRANSITION_GROUP,
 ];
 
 const THREE_SCENE_GROUPS: readonly PropertyGroup[] = [
@@ -123,6 +127,7 @@ const THREE_SCENE_GROUPS: readonly PropertyGroup[] = [
     ],
   },
   { name: "Appearance", keys: ["backgroundColor", "opacity"] },
+  TRANSITION_GROUP,
 ];
 
 /** Names for properties, to show above their fields. The property's own name is its tooltip. */

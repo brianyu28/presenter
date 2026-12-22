@@ -1,5 +1,6 @@
 import { SlideAnimation } from "./SlideAnimation";
 import { SlideObject } from "./SlideObject";
+import { SlideTransition } from "./SlideTransition";
 import { SlideWebExtra } from "./SlideWebExtra";
 
 export interface Slide {
@@ -12,9 +13,9 @@ export interface Slide {
    */
   readonly autoPlayFirstBuild: boolean;
   /**
-   * How long the slide is shown in a video, in milliseconds, from when its first build starts. Its
-   * builds play one after another, with no wait between them. Without a duration, a slide in a
-   * video lasts as long as its builds do.
+   * How long the slide is shown in a video, in milliseconds, including its `transition`. After
+   * that, its builds play one after another, with no wait between them. Without a duration, a slide
+   * in a video lasts as long as its transition and builds do.
    */
   readonly duration: number | null;
   /** A screen-reader description of the slide. */
@@ -25,6 +26,12 @@ export interface Slide {
   readonly notes: string | null;
   readonly shortcut: string | string[] | null;
   readonly title: string;
+  /**
+   * How the slide before leads to this one, like `MatchTransition()`. It plays when advancing to
+   * the slide, but not when going back to it or jumping to it. Slides without one use the
+   * presentation's `transition`, and `null` shows this slide right away.
+   */
+  readonly transition?: SlideTransition | null;
 }
 
 export function Slide(props: Partial<Slide> | null = null): Slide {

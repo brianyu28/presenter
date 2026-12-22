@@ -1,5 +1,6 @@
 import { Show } from "../../animations/Show";
 import { Rectangle } from "../../objects/Rectangle";
+import { MatchTransition } from "../../transitions/MatchTransition";
 import { Animate } from "../../types/Animate";
 import { Pause } from "../../types/Pause";
 import { Presentation } from "../../types/Presentation";
@@ -102,5 +103,47 @@ describe("getImageExportFrames", () => {
         [...getImageExportFrames({ ...props, selection })].map((frame) => frame.imageIndex),
       ).toEqual([4, 5]);
     });
+  });
+
+  it("includes transitions, which are part of a slide's duration", () => {
+    const rectangle = Rectangle();
+    const slide = {
+      objects: [rectangle],
+      animations: [Animate(rectangle, { x: 100 }, 1000)],
+      transition: MatchTransition({ duration: 1000 }),
+    };
+    const getFrames = (duration: number | null) =>
+      [
+        ...getImageExportFrames({
+          presentation: Presentation({
+            slides: [Slide({ duration }), Slide({ ...slide, duration })],
+          }),
+          isAnimatedExport: true,
+          animationHoldFrames: 1,
+          framesPerSecond: 2,
+        }),
+      ].map(({ slideIndex, buildIndex, buildTime }) => [slideIndex, buildIndex, buildTime]);
+    const transition = [
+      [1, 0, 0],
+      [1, 0, 500],
+    ];
+    const build = [
+      [1, 1, 0],
+      [1, 1, 500],
+    ];
+
+    expect(getFrames(null)).toEqual([
+      [0, 0, null],
+      ...transition,
+      [1, 0, null],
+      ...build,
+      [1, 1, null],
+    ]);
+    expect(getFrames(2500)).toEqual([
+      ...Array.from({ length: 5 }, () => [0, 0, null]),
+      ...transition,
+      ...build,
+      [1, 1, null],
+    ]);
   });
 });

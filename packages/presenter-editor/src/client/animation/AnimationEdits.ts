@@ -370,19 +370,25 @@ export class AnimationEdits {
     buildIndex: number,
     partIndex: number,
   ): number | null {
-    const { audio, playback, slide } = this.editor;
+    const { audio, playback, position, session, slide } = this.editor;
     const { cursor } = playback;
     if (
       !audio.isVideo ||
       isNewBuild ||
       cursor === null ||
+      session === null ||
       slide === null ||
       animation.type === "Pause"
     ) {
       return null;
     }
     const base = getBaseAfter(slide.animations[buildIndex - 1], partIndex);
-    return Math.max(0, Math.round(cursor - getBuildStart(slide, buildIndex) - base));
+    return Math.max(
+      0,
+      Math.round(
+        cursor - getBuildStart(session.presentation, position.slideIndex, buildIndex) - base,
+      ),
+    );
   }
 
   /** Returns where a new animation goes, and where it'll be, or null if there isn't anywhere. */

@@ -1905,6 +1905,17 @@ dd input.unset {
   opacity: 0.4;
 }
 
+.transition-input {
+  align-items: center;
+  color: var(--muted);
+  display: flex;
+  gap: 5px;
+}
+
+.transition-input input {
+  flex: 0 0 72px;
+}
+
 dd input[type="color"] {
   height: 28px;
   padding: 2px;

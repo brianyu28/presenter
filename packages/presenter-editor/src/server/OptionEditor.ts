@@ -7,13 +7,14 @@ import {
   ComponentOption,
   HistoryState,
   ListValue,
+  OptionValue,
   OptionPath,
   OptionType,
-  StaticValue,
+  TransitionValue,
 } from "../shared/protocol";
 import { Located, Node, withoutTypes } from "./ast";
 import { getName } from "./bindings";
-import { addProperties } from "./codeEdits";
+import { addProperties, applyChanges } from "./codeEdits";
 import { ComponentCatalog } from "./ComponentCatalog";
 import { Option } from "./componentTypes";
 import { EditorError } from "./EditorError";
@@ -24,6 +25,7 @@ import { AUDIO_FILES, PublicFiles } from "./PublicFiles";
 import { Draft, SlideCode } from "./SlideCode";
 import { getCalleeName, SourceModule } from "./SourceModules";
 import { getStaticValue } from "./traceProperties";
+import { changeTransition, getTransitionCode, getTransitionValue } from "./transitionOption";
 
 type Request<K extends keyof Api> = Parameters<Api[K]>[0];
 
@@ -58,6 +60,19 @@ export class OptionEditor {
     const draft = this.slideCode.createDraft(module);
     const argument = call.arguments[option.path[0]] as Located | undefined;
     const existing = findOptionValue(call, option.path);
+    if (option.type.kind === "transition" && existing !== null) {
+      const node = withoutTypes(existing.node);
+      if (value === null) {
+        const { end, start } = node;
+        applyChanges(draft.output, draft.imports, module, [
+          { type: "remove-property", module: module.key, start, end },
+        ]);
+        return this.slideCode.apply(draft);
+      }
+      if (isTransitionValue(value) && changeTransition(draft, node, value)) {
+        return this.slideCode.apply(draft);
+      }
+    }
     const text = getOptionCode(
       draft,
       option.type,
@@ -155,7 +170,9 @@ export function describeOption(
         ? getChoice(node, option.type)
         : option.type.kind === "list"
           ? getListValue(node, option.type.item)
-          : (getStaticValue(node) ?? null);
+          : option.type.kind === "transition"
+            ? getTransitionValue(module, node)
+            : (getStaticValue(node) ?? null);
   const isIndented = typeof value === "string" && getIndentedText(node, value) !== null;
   return {
     ...option,
@@ -166,12 +183,19 @@ export function describeOption(
 
 /** Returns code for an option's value, in the same form as the code it's replacing. */
 function getOptionCode(
-  { imports, module }: Draft,
+  draft: Draft,
   type: OptionType,
-  value: StaticValue | ColorValue | ListValue,
+  value: OptionValue,
   existing: OptionValueNode | null,
   at: number,
 ): string {
+  const { imports, module } = draft;
+  if (isTransitionValue(value)) {
+    if (type.kind !== "transition") {
+      throw new EditorError("This can't be changed here.");
+    }
+    return getTransitionCode(draft, value);
+  }
   if (type.kind === "list") {
     if (!isListValue(value, type.item)) {
       throw new EditorError("This list can only have the values that its type allows.");
@@ -210,6 +234,10 @@ function getOptionCode(
     return `\`\n${lines.join("\n")}\n${indent}\``;
   }
   return `\`${escaped}\``;
+}
+
+function isTransitionValue(value: OptionValue): value is TransitionValue {
+  return typeof value === "object" && value !== null && "type" in value && "duration" in value;
 }
 
 /** Returns text without the indentation that's only there to make the code line up. */

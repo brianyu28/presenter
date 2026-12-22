@@ -147,7 +147,9 @@ export function getHolder(
 
 /** Returns the value that something gives a property, which is null for a number that it replaces. */
 export function getHeldValue({ props }: Holder, key: string): unknown {
-  return key === "value" && !(key in props) && "text" in props ? null : props[key];
+  // Properties that objects don't always have
+  const isMissing = !(key in props) && ((key === "value" && "text" in props) || key === "key");
+  return isMissing ? null : props[key];
 }
 
 /** Returns a name for an object, including what it says if there's any text in it. */

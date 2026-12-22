@@ -30,7 +30,7 @@ import {
 import { ARRAY_METHOD } from "./CurrentBuild";
 import { createEasingPicker } from "./easingPicker";
 import { Timeline, TimelineBuild, TimelinePart, TimelineVideo, Timing } from "./Timeline";
-import { getBuildStart, getSlideSpans } from "./video";
+import { getBuildStart, getSlideSpans, getTransitionDuration } from "./video";
 
 /** How long new pauses are, in milliseconds */
 const DEFAULT_PAUSE = 500;
@@ -145,7 +145,11 @@ export class AnimationControls {
         canMove: this.editor.build.getEditablePart(startIndex) !== null,
       };
     });
+    const { position, session } = this.editor;
     this.timeline.setVideo(this.getVideo());
+    this.timeline.setTransition(
+      session !== null && getTransitionDuration(session.presentation, position.slideIndex) > 0,
+    );
     const activeIndex = this.editor.build.partGroups.findIndex(
       ({ count, startIndex }) =>
         this.editor.build.activePartIndex !== null &&
@@ -210,7 +214,7 @@ export class AnimationControls {
     return {
       slideStart: span.start,
       slideDuration: span.end - span.start,
-      buildOffset: getBuildStart(slide, position.buildIndex),
+      buildOffset: getBuildStart(session.presentation, position.slideIndex, position.buildIndex),
       waveform,
       audioStart: soundtrack.start,
       markers: audio.markers,

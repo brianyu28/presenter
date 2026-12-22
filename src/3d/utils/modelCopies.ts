@@ -38,7 +38,6 @@ export function updateModelCopy(
   cloneModel: ThreeModules["cloneModel"],
   copy: ModelCopy | null,
   model: ThreeModel,
-  originalModel: ThreeModel,
   getCurrentObject: <TObject extends SlideObject>(object: TObject) => TObject | undefined,
 ): ModelCopy | null {
   const modelScene = model.src === "" ? null : getLoadedModelScene(model.src);
@@ -55,7 +54,7 @@ export function updateModelCopy(
   resetModelCopy(copy);
   // The clip poses the model first, so that changes to its parts add to the pose
   poseModelWithClip(THREE, copy, model);
-  applyModelOverrides(copy.root, model, originalModel, getCurrentObject);
+  applyModelOverrides(copy.root, model, getCurrentObject);
   return copy;
 }
 

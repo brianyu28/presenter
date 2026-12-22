@@ -9,11 +9,13 @@ import {
   isTimedPresentation,
   SlideChange,
 } from "../../utils/timeline/slideTiming";
+import { getSlideTransitionDuration } from "../../utils/transition/getSlideTransition";
 
 export interface ImageExportFrame {
   readonly imageIndex: number;
   readonly slideIndex: number;
   readonly buildIndex: number;
+  /** How far into the build it is, or for build 0, into the transition from the slide before */
   readonly buildTime: number | null;
   /**
    * An earlier image in the same export that looks exactly the same, which can be copied instead
@@ -130,9 +132,10 @@ function* getVideoFrames({
     }
 
     const slideTime = time - timing.start;
+    const transitionDuration = getSlideTransitionDuration(presentation, slideIndex);
     let changes = changesBySlide.get(slideIndex);
     if (changes === undefined) {
-      changes = getSlideChanges(slide);
+      changes = getSlideChanges(slide, transitionDuration);
       changesBySlide.set(slideIndex, changes);
     }
     const isRepeat =
@@ -143,7 +146,7 @@ function* getVideoFrames({
     yield {
       imageIndex,
       slideIndex,
-      ...getSlideStateAtTime(slide, slideTime),
+      ...getSlideStateAtTime(slide, slideTime, transitionDuration),
       repeatOf: isRepeat && previous !== null ? previous.imageIndex : null,
     };
     previous = { imageIndex, slideIndex, slideTime };
@@ -183,7 +186,22 @@ function* getBuildFrames({
       }
     };
 
+    /** Adds the frames that lead to a build, or for build 0, that lead to the slide. */
+    const animate = (buildIndex: number, duration: number) => {
+      const frameCount = Math.ceil((duration / 1000) * framesPerSecond);
+      for (let i = 0; i < frameCount; i++) {
+        frames.push({
+          imageIndex: imageIndex++,
+          slideIndex,
+          buildIndex,
+          buildTime: i * (duration / frameCount),
+          repeatOf: null,
+        });
+      }
+    };
+
     if (isAnimatedExport) {
+      animate(0, getSlideTransitionDuration(presentation, slideIndex));
       // A slide that plays its first build immediately doesn't pause on its starting state
       const isAutoPlayed =
         slideIndex > 0 && slide.autoPlayFirstBuild && slide.animations.length > 0;
@@ -195,19 +213,7 @@ function* getBuildFrames({
           continue;
         }
 
-        const durationMs = getSlideAnimationDuration(animation);
-        const totalFrames = Math.ceil((durationMs / 1000) * framesPerSecond);
-
-        for (let frameIndex = 0; frameIndex < totalFrames; frameIndex++) {
-          frames.push({
-            imageIndex: imageIndex++,
-            slideIndex,
-            buildIndex: animationIndex + 1,
-            buildTime: frameIndex * (durationMs / totalFrames),
-            repeatOf: null,
-          });
-        }
-
+        animate(animationIndex + 1, getSlideAnimationDuration(animation));
         hold(animationIndex + 1, animationHoldFrames);
       }
     } else {

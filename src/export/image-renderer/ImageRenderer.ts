@@ -135,20 +135,17 @@ export class ImageRenderer {
         height: Math.round(size.height * resolution),
       }),
     );
-    const slide = presentation.slides[slideIndex];
-    if (slide !== undefined) {
-      drawSlide({
-        ctx: getUnifiedContext(canvas.getContext("2d")),
-        presentation,
-        slide,
-        buildIndex,
-        buildTime,
-        createPath2D,
-        imageById: this.state.imageById,
-        objectRenderers,
-        resolution,
-      });
-    }
+    drawSlide({
+      ctx: getUnifiedContext(canvas.getContext("2d")),
+      presentation,
+      slideIndex,
+      buildIndex,
+      buildTime,
+      createPath2D,
+      imageById: this.state.imageById,
+      objectRenderers,
+      resolution,
+    });
     return canvas;
   }
 

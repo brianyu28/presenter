@@ -17,7 +17,17 @@ interface Args {
 /**
  * Returns a mapping from original object (by reference equality) to its current state.
  */
-export function getObjectState({
+export function getObjectState(args: Args): Map<SlideObject, SlideObject> {
+  const objectState = getUnresolvedObjectState(args);
+
+  // Live values, like audience responses, are read last, once animations have set them
+  resolveObjectState(objectState, animateObject);
+
+  return objectState;
+}
+
+/** Returns the state of a slide's objects like `getObjectState`, without reading live values. */
+export function getUnresolvedObjectState({
   slide,
   buildIndex,
   buildTime,
@@ -36,9 +46,6 @@ export function getObjectState({
     const animation = slide.animations[buildIndex - 1] ?? null;
     updateObjectStateWithAnimation(objectState, animation, buildTime);
   }
-
-  // Live values, like audience responses, are read last, once animations have set them
-  resolveObjectState(objectState, animateObject);
 
   return objectState;
 }

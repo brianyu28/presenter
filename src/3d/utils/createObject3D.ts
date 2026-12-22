@@ -339,14 +339,7 @@ function createModel(
   getCurrentObject: <TObject extends SlideObject>(object: TObject) => TObject | undefined,
 ): Three.Object3D | null {
   const drawn = getDrawnMesh(originalModel);
-  const copy = updateModelCopy(
-    THREE,
-    cloneModel,
-    drawn.model,
-    model,
-    originalModel,
-    getCurrentObject,
-  );
+  const copy = updateModelCopy(THREE, cloneModel, drawn.model, model, getCurrentObject);
   if (drawn.model !== null && drawn.model !== copy) {
     disposeModelCopy(drawn.model);
   }
