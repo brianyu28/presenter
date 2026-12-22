@@ -31,6 +31,8 @@ export const renderPath: BrowserCanvasObjectRenderer<Path> = ({
 
   drawFillAndStroke({
     ctx,
+    dashGap: path.dashGap,
+    dashLength: path.dashLength,
     drawn: path.drawn,
     fillColor: path.fillColor,
     isRounded: path.isRounded,

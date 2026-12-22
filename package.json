@@ -1,6 +1,6 @@
 {
   "name": "presenter",
-  "version": "0.15.1",
+  "version": "0.15.2",
   "description": "A JavaScript presentation library",
   "main": "dist/presenter.mjs",
   "types": "dist/index.d.ts",

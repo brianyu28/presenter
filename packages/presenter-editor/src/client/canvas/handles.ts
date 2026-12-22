@@ -243,12 +243,17 @@ function getEdgeResize(
       const resize = getFontSizeResize(object);
       const { fontSize } = object;
       const getFontSize = resize["fontSize"]!;
-      return object.width === null
-        ? resize
-        : {
-            ...resize,
-            width: (...args) => Math.round((object.width! * getFontSize(...args)) / fontSize),
-          };
+      // Text keeps wrapping in the same places
+      const getScaled =
+        (size: number): GetValue =>
+        (...args) =>
+          Math.round((size * getFontSize(...args)) / fontSize);
+      return {
+        ...resize,
+        ...(object.width !== null && { width: getScaled(object.width) }),
+        // Older versions of Presenter.js don't have a `maxWidth`
+        ...(typeof object.maxWidth === "number" && { maxWidth: getScaled(object.maxWidth) }),
+      };
     }
     // Equations are as big as their font, like text that doesn't wrap
     case "Equation":

@@ -9,7 +9,7 @@ import { SlideObject } from "../../../types/SlideObject";
 import { ChartScene } from "./ChartScene";
 import { createLabel, createPath } from "./ChartStyle";
 import { blendColors, fadeColor, getReadableColor, lerp } from "./math";
-import { getDashedPath, getLinePath } from "./shapes";
+import { getLinePath } from "./shapes";
 import { ChartAnnotation, ChartProps, ChartX } from "./types";
 
 interface Box {
@@ -324,12 +324,10 @@ function drawLine(
     { x: box.left, y: box.top },
     { x: box.right, y: box.bottom },
   ];
-  // Thicker lines have longer dashes, since their round ends fill in the space between them
-  const dash = Math.max(chart.fontSize * 0.25, lineWidth * 2);
-  const gap = Math.max(chart.fontSize * 0.2, lineWidth * 2.5);
-  const path = isDashed ? getDashedPath(from, to, dash, gap) : getLinePath([from, to]);
   const objects: SlideObject[] = [
-    createPath(size, path, {
+    createPath(size, getLinePath([from, to]), {
+      dashLength: isDashed ? Math.max(chart.fontSize * 0.25 + lineWidth, lineWidth * 3) : 0,
+      dashGap: Math.max(chart.fontSize * 0.2 - lineWidth, lineWidth * 1.5),
       strokeColor: style.ink,
       strokeWidth: lineWidth,
       isRounded: true,

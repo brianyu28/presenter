@@ -58,10 +58,14 @@ export const Table = /* @__PURE__ */ defineObject<TableProps>({
 
     fontFamily: "sans-serif",
     fontSize: 80,
+    headerFontSize: null,
+    headerFontWeight: FontWeight.BOLD,
     paddingX: null,
     paddingY: null,
     showRowLines: true,
     showColumnLines: false,
+    lineWidth: null,
+    headerLineWidth: null,
     borderWidth: 0,
     cornerRadius: 0,
 
@@ -82,6 +86,8 @@ const LAYOUT_KEYS = [
   "rows",
   "fontFamily",
   "fontSize",
+  "headerFontSize",
+  "headerFontWeight",
   "paddingX",
   "paddingY",
   "width",
@@ -111,7 +117,12 @@ function drawTable(table: TableProps, ctx: Context): SlideObject[] {
   }
   const inks = getInks({ ...table, axisColor: null });
   const headerHeight = lerp(from.headerHeight, to.headerHeight, progress);
-  const lineWidth = table.fontSize * 0.035;
+  const getLineWidth = (key: "lineWidth" | "headerLineWidth", automatic: number) => {
+    const change = get(key);
+    return lerp(change.from ?? automatic, change.to ?? automatic, change.progress);
+  };
+  const lineWidth = getLineWidth("lineWidth", table.fontSize * 0.035);
+  const headerLineWidth = getLineWidth("headerLineWidth", lineWidth * 1.5);
   const { cornerRadius } = table;
 
   const columns = matchSpans(from.columns, to.columns, progress);
@@ -276,7 +287,7 @@ function drawTable(table: TableProps, ctx: Context): SlideObject[] {
       }
     }
     if (headerHeight > 0 && table.headerBackgroundColor === null) {
-      drawLine(headerHeight, inks.muted, lineWidth * 1.5, 1);
+      drawLine(headerHeight, inks.muted, headerLineWidth, 1);
     }
     if (table.showColumnLines) {
       for (const { start, index, presence } of columns) {
@@ -284,7 +295,7 @@ function drawTable(table: TableProps, ctx: Context): SlideObject[] {
           objects.push(
             Line({
               startX: start,
-              startY: 0,
+              startY: table.showColumnLines === "body" ? headerHeight : 0,
               endX: start,
               endY: size.height,
               color: inks.grid,
@@ -319,7 +330,8 @@ function drawTable(table: TableProps, ctx: Context): SlideObject[] {
       opacity,
       {
         color,
-        fontWeight: FontWeight.BOLD,
+        fontSize: lerp(from.headerFontSize, to.headerFontSize, progress),
+        fontWeight: table.headerFontWeight,
       },
     );
   }

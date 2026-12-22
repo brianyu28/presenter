@@ -1,5 +1,6 @@
 import type pptxgen from "pptxgenjs";
 
+import { WrappedLine } from "../../../renderer/browser-canvas/utils/text/wrapTextUnits";
 import { Alignment } from "../../../types/Alignment";
 import { FontStyle } from "../../../types/FontStyle";
 import { FontWeight } from "../../../types/FontWeight";
@@ -18,12 +19,14 @@ import { removeInvalidCharacters } from "./removeInvalidCharacters";
 export interface PptxTextLine extends TextLine {
   /** Distance between lines as a multiple of the font's line height, or null for the default */
   readonly lineSpacing: number | null;
+  /** The line's text, split where PowerPoint should start a new line within the paragraph */
+  readonly rows: readonly WrappedLine[];
 }
 
 interface Args {
   readonly alignment: Alignment;
   readonly length: number | null;
-  /** The text's lines, before any wrapping, which each become a PowerPoint paragraph */
+  /** The text's lines, which each become a PowerPoint paragraph, however many rows they have */
   readonly lines: readonly PptxTextLine[];
   readonly opacity: number;
   /** The number of paragraphs to show, or null to show all of them */
@@ -60,15 +63,24 @@ export function getPptxText({
     });
 
     // Include an empty unit for empty lines, so that they still take up space
-    const lineUnits = line.units.length === 0 ? [{ text: "" }] : line.units;
+    const lineUnits =
+      line.units.length === 0
+        ? [{ text: "", isRowStart: false, trailingSpaces: 0 }]
+        : line.rows.flatMap(({ trailingSpaces, units }, rowIndex) =>
+            units.map((unit, index) => ({
+              ...unit,
+              isRowStart: rowIndex > 0 && index === 0,
+              trailingSpaces: index === units.length - 1 ? trailingSpaces : 0,
+            })),
+          );
 
-    lineUnits.forEach(({ text, ...unitStyle }, unitIndex) => {
+    lineUnits.forEach(({ text, isRowStart, trailingSpaces, ...unitStyle }, unitIndex) => {
       const targetText = !isShown
         ? ""
         : length === null
           ? text
           : text.slice(0, Math.max(0, length - consumedLength));
-      consumedLength += text.length;
+      consumedLength += text.length + trailingSpaces;
 
       const combinedStyle: TextStyle = { ...style, ...unitStyle };
       const { isSubscript, isSuperscript } = getTextScriptVariant(combinedStyle);
@@ -90,6 +102,7 @@ export function getPptxText({
           italic:
             combinedStyle.fontStyle === FontStyle.ITALIC ||
             combinedStyle.fontStyle === FontStyle.OBLIQUE,
+          softBreakBefore: isRowStart,
           subscript: isSubscript,
           superscript: isSuperscript,
         },

@@ -20,7 +20,7 @@ import { Axis, getAxis } from "./scale";
 import { getBoxPath, getLinePath, spreadApart } from "./shapes";
 import { ChartPlot, ChartX } from "./types";
 
-/** How much of `drawn` the last point on a line takes to appear. */
+/** How much of `drawn` the last point on a line takes to appear, if the line has points. */
 const POINT_GROWTH = 0.08;
 
 interface Slot {
@@ -130,6 +130,8 @@ export function drawCartesian(scene: ChartScene): SlideObject[] {
   /** Where each line is drawn up to, for its name. */
   const lineEnds = new Map<number, LinePoint>();
   const showValues = getAmount("showValues");
+  // Lines finish early if any of them has something to show once it's drawn, so that they all match
+  const pointGrowth = model.series.some(hasMarksOnLine) ? POINT_GROWTH : 0;
 
   const bars = drawBars();
   const lines = drawLines();
@@ -566,6 +568,22 @@ export function drawCartesian(scene: ChartScene): SlideObject[] {
     return result;
   }
 
+  /** Whether a series is a line or area that has points, labels or error bars along it. */
+  function hasMarksOnLine(series: ModelSeries): boolean {
+    if (series.weights.line + series.weights.area <= 0) {
+      return false;
+    }
+    // Points that are only there before or after a change still need time to grow
+    const { from, to } = get("pointRadius");
+    const radius = series.pointRadius ?? Math.max(from, to);
+    const points = series.items.map((item) => ({ u: getSlot(item).center }));
+    return (
+      showValues > 0 ||
+      (radius > 0 && getPointRoom(points, series, radius) > 0) ||
+      series.items.some(({ error }) => error.presence > 0)
+    );
+  }
+
   function drawLines(): SlideObject[] {
     const result: SlideObject[] = [];
     model.series.forEach((series, s) => {
@@ -587,7 +605,7 @@ export function drawCartesian(scene: ChartScene): SlideObject[] {
         };
       });
       const [first, last] = [points[0]!.u, points.at(-1)!.u];
-      const reach = lerp(first, last, clampUnit(chart.drawn / (1 - POINT_GROWTH)));
+      const reach = lerp(first, last, clampUnit(chart.drawn / (1 - pointGrowth)));
       // The parts of a stack that come and go grow from zero instead of being drawn
       const hold = series.isKept ? 0 : stack * series.stackable;
       const visible = getVisibleLine(points, {
@@ -660,8 +678,8 @@ export function drawCartesian(scene: ChartScene): SlideObject[] {
           chart.drawn >= 1
             ? 1
             : clampUnit(
-                (chart.drawn - ((point.u - first) / (last - first || 1)) * (1 - POINT_GROWTH)) /
-                  POINT_GROWTH,
+                (chart.drawn - ((point.u - first) / (last - first || 1)) * (1 - pointGrowth)) /
+                  Math.max(pointGrowth, 1e-6),
               );
         const linkVisibility = isAlone(points, i) ? item.presence : visible.visibility[i]!;
         const growth = lerp(
@@ -820,7 +838,11 @@ function isAlone(
 }
 
 /** Returns how big points on a line are, which shrink away where they'd run into each other. */
-function getPointRoom(points: readonly LinePoint[], series: ModelSeries, radius: number): number {
+function getPointRoom(
+  points: readonly Pick<LinePoint, "u">[],
+  series: ModelSeries,
+  radius: number,
+): number {
   if (series.pointRadius !== null || points.length < 2 || radius <= 0) {
     return 1;
   }

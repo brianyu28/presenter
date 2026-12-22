@@ -22,14 +22,30 @@ export const renderArrow: BrowserCanvasObjectRenderer<Arrow> = ({
   // The arrowhead overlaps the end of the line, so apply the color's transparency to both together
   const color = { ...arrow.color, alpha: 1 };
   drawWithOpacity(ctx, targetOpacity * arrow.color.alpha, (ctx, opacity) => {
-    const { path: arrowPath } = getPathFromPositions(arrowPoints, createPath2D);
+    // Dashes are placed along the whole arrow, so that they stay in place as it's drawn
+    const isDashed = arrow.dashLength > 0;
+    const { path: arrowPath, length: arrowLength } = getPathFromPositions(
+      isDashed
+        ? [
+            { x: arrow.startX, y: arrow.startY },
+            { x: arrow.endX, y: arrow.endY },
+          ]
+        : arrowPoints,
+      createPath2D,
+    );
     const { path: arrowheadPath } = getPathFromPositions(arrowheadPoints, createPath2D);
 
     // Draw main arrow line
     drawStroke({
       color,
       ctx,
+      dashGap: arrow.dashGap,
+      dashLength: arrow.dashLength,
+      drawn: isDashed ? arrow.drawn : 1,
+      isDrawnFromCenter: arrow.isDrawnFromCenter,
+      isEndDashed: true,
       path: arrowPath,
+      pathLength: arrowLength,
       opacity,
       width: arrow.width,
     });

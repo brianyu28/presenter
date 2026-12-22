@@ -10,6 +10,13 @@ export interface Path extends SlideObject {
   readonly objectType: typeof ObjectType.PATH;
   readonly anchor: Anchor;
   readonly strokeColor: Color;
+
+  /** Pixels between dashes. If `null`, it's the same as `dashLength`. */
+  readonly dashGap: number | null;
+
+  /** Length of each dash in pixels, including its ends if they're rounded. 0 is a solid line. */
+  readonly dashLength: number;
+
   readonly drawn: number;
   readonly fillColor: Color;
   readonly height: number;
@@ -39,6 +46,8 @@ export function Path(props: LiveProps<Path> | null = null): Path {
     objectType: ObjectType.PATH,
     anchor: DEFAULT_ANCHOR,
     strokeColor: DEFAULT_COLOR,
+    dashGap: null,
+    dashLength: 0,
     drawn: 1,
     fillColor: Transparent(),
     isRounded: false,

@@ -165,6 +165,10 @@ export class HitTester {
 function getMeasuredObject(object: SlideObject): SlideObject {
   // Objects that haven't faded in yet can still be selected from the list of objects
   const shown = object.opacity === 0 ? { ...object, opacity: 1 } : object;
+  // The gaps in a dashed line are part of it
+  if ("dashLength" in object) {
+    return { ...shown, dashLength: 0 } as SlideObject;
+  }
   // Text with a box covers all of its box, even where the box isn't drawn
   return object.objectType === "Text" && hasTextBox(object as TextBoxValues)
     ? ({

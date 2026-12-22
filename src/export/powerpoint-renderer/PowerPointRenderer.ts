@@ -30,13 +30,13 @@ import {
   POWERPOINT_RENDERER_DEFAULT_STATE,
   PowerPointRendererState,
 } from "./types/PowerPointRendererState";
+import { correctPowerPointFile } from "./utils/correctPowerPointFile";
 import { DEFAULT_OBJECT_RENDERERS, renderObjectAsImage } from "./utils/defaultObjectRenderers";
 import { getContentBounds } from "./utils/getContentBounds";
 import { getPptxBounds } from "./utils/getPptxBounds";
 import { getPptxFillColor } from "./utils/getPptxFillColor";
 import { getInchesFromPixels } from "./utils/getUnitsFromPixels";
 import { removeInvalidCharacters } from "./utils/removeInvalidCharacters";
-import { separateNotesParagraphs } from "./utils/separateNotesParagraphs";
 
 const LAYOUT_NAME = "PRESENTER";
 
@@ -106,7 +106,7 @@ export class PowerPointRenderer {
       }
     }
 
-    separateNotesParagraphs(powerpoint);
+    correctPowerPointFile(powerpoint);
     await mkdir(path.dirname(filename), { recursive: true });
     await powerpoint.writeFile({ fileName: filename });
   }

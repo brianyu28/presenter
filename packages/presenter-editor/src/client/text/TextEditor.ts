@@ -121,6 +121,10 @@ export class TextEditor {
     if (typeof state["width"] === "number") {
       style.whiteSpace = "pre-wrap";
       style.width = `${state["width"] * scale}px`;
+    } else if (typeof state["maxWidth"] === "number") {
+      style.whiteSpace = "pre-wrap";
+      style.width = "max-content";
+      style.maxWidth = `${state["maxWidth"] * scale}px`;
     }
     element.addEventListener("keydown", (event) => this.onKeyDown(event));
 

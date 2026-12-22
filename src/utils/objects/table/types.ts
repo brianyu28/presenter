@@ -1,6 +1,7 @@
 import { Alignment } from "../../../types/Alignment";
 import { Anchor } from "../../../types/Anchor";
 import { Color } from "../../../types/Color";
+import { FontWeight } from "../../../types/FontWeight";
 import { NumberFormat } from "../../../types/NumberFormat";
 import { SlideObject } from "../../../types/SlideObject";
 
@@ -60,12 +61,23 @@ export interface TableProps {
 
   readonly fontFamily: string;
   readonly fontSize: number;
+  /** The size of the header's text. `null` is the same as `fontSize`. */
+  readonly headerFontSize: number | null;
+  readonly headerFontWeight: FontWeight | number;
   /** Space on the left and right of each cell. `null` is half of `fontSize`. */
   readonly paddingX: number | null;
   /** Space above and below each cell. `null` is a third of `fontSize`. */
   readonly paddingY: number | null;
   readonly showRowLines: boolean;
-  readonly showColumnLines: boolean;
+  /** Whether to draw lines between columns. "body" leaves them out of the header. */
+  readonly showColumnLines: boolean | "body";
+  /** Width of the lines between rows and columns, in pixels. `null` scales with `fontSize`. */
+  readonly lineWidth: number | null;
+  /**
+   * Width of the line under the header, which is only drawn if there's no `headerBackgroundColor`.
+   * `null` is 1.5 times as wide as the lines between rows.
+   */
+  readonly headerLineWidth: number | null;
   /** Width of the line around the table, in pixels. */
   readonly borderWidth: number;
   readonly cornerRadius: number;

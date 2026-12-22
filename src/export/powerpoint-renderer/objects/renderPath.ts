@@ -7,6 +7,7 @@ import { Size } from "../../../types/Size";
 import { getPathCurves, PathCurve } from "../../../utils/objects/path/getPathCurves";
 import { PowerPointObjectRenderer } from "../types/PowerPointObjectRenderer";
 import { getPptxBounds } from "../utils/getPptxBounds";
+import { getPptxDashType } from "../utils/getPptxDashType";
 import { getPptxFillColor } from "../utils/getPptxFillColor";
 import { getPptxStroke } from "../utils/getPptxStroke";
 import { getTransformedBoundingBox } from "../utils/getTransformedBoundingBox";
@@ -81,6 +82,7 @@ export const renderPath: PowerPointObjectRenderer<Path> = ({
     targetOpacity,
     isStroked ? path.strokeWidth * scaleX : 0,
     pixelsPerInch,
+    getPptxDashType(path, path.strokeWidth),
   );
   slide.addShape(CUSTOM_SHAPE, {
     ...getPptxBounds(

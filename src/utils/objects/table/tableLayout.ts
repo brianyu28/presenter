@@ -2,7 +2,6 @@ import { ComputedObjectContext } from "../../../computed/defineObject";
 import { Text } from "../../../objects/Text";
 import { Alignment } from "../../../types/Alignment";
 import { Color } from "../../../types/Color";
-import { FontWeight } from "../../../types/FontWeight";
 import { SlideObject } from "../../../types/SlideObject";
 import { getUniqueKeys } from "../chart/math";
 import { formatNumber, getWrittenDecimals } from "../text/formatNumber";
@@ -33,6 +32,7 @@ export interface TableLayout {
   readonly columns: readonly LaidOutColumn[];
   readonly rows: readonly LaidOutRow[];
   readonly headerHeight: number;
+  readonly headerFontSize: number;
   readonly width: number;
   readonly height: number;
 }
@@ -121,7 +121,10 @@ export function getTableLayout(
     ),
   );
   const hasHeader = table.columns !== null;
-  const headerStyle = { fontWeight: FontWeight.BOLD };
+  const headerStyle = {
+    fontSize: table.headerFontSize ?? table.fontSize,
+    fontWeight: table.headerFontWeight,
+  };
 
   const measureText = (text: string, props: Partial<Text> = {}) =>
     ctx.measureText(createCellText(table, text, props));
@@ -178,7 +181,7 @@ export function getTableLayout(
   const lineHeight = measureText("0").height;
   const headerHeight = hasHeader
     ? Math.max(
-        lineHeight,
+        measureText("0", headerStyle).height,
         ...tableColumns.map(({ title }, c) => measureCell(title, c, headerStyle)),
       ) +
       2 * padding.y
@@ -205,7 +208,14 @@ export function getTableLayout(
     x += widths[c]!;
     return { key, title, alignment, write: writers[c]!, start, size: widths[c]! };
   });
-  return { columns, rows, headerHeight, width: x, height: y };
+  return {
+    columns,
+    rows,
+    headerHeight,
+    headerFontSize: headerStyle.fontSize,
+    width: x,
+    height: y,
+  };
 }
 
 /**

@@ -7,6 +7,13 @@ export interface Arrow extends SlideObject {
   readonly objectType: typeof ObjectType.ARROW;
   readonly arrowheadSize: number;
   readonly color: Color;
+
+  /** Pixels between dashes, which only the arrow's shaft has. If `null`, it's the same as `dashLength`. */
+  readonly dashGap: number | null;
+
+  /** Length of each dash in pixels. 0 is a solid line. */
+  readonly dashLength: number;
+
   readonly drawn: number;
   readonly endX: number;
   readonly endY: number;
@@ -27,6 +34,8 @@ export function Arrow(props: LiveProps<Arrow> | null = null): Arrow {
     objectType: ObjectType.ARROW,
     arrowheadSize,
     color: DEFAULT_COLOR,
+    dashGap: null,
+    dashLength: 0,
     drawn: 1,
     endX: 100,
     endY: 100,

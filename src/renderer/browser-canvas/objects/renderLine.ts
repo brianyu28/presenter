@@ -19,6 +19,8 @@ export const renderLine: BrowserCanvasObjectRenderer<Line> = ({
   drawStroke({
     color: line.color,
     ctx,
+    dashGap: line.dashGap,
+    dashLength: line.dashLength,
     drawn: line.drawn,
     isDrawnFromCenter: line.isDrawnFromCenter,
     isRounded: line.isRounded,

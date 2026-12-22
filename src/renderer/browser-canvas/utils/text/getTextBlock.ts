@@ -14,6 +14,8 @@ import { wrapTextUnits } from "./wrapTextUnits";
 export interface TextBlockLine extends TextLine {
   /** Distance from the top of the text block to the line's baseline. */
   readonly baseline: number;
+  /** Which line of the text it was, before wrapping. */
+  readonly lineIndex: number;
   readonly measurements: readonly TextUnitMeasurement[];
   /** Number of spaces left out where the line wrapped, which still count towards `length`. */
   readonly trailingSpaces: number;
@@ -27,27 +29,33 @@ export interface TextBlock {
 
 /**
  * Wraps and measures text, and determines where each of its lines goes. The block is the text inside
- * the box's padding, so it's as wide as the box less its padding when the text wraps.
+ * the box's padding, so it's as wide as the box less its padding when the box has a width.
  */
 export function getTextBlock(text: Text, ctx: UnifiedCanvasContext): TextBlock {
   const style = getTextStyleFromText(text);
   const { paddingX } = getTextBoxStyle(text);
-  // Objects from libraries created before `width` was introduced might omit it
-  const width = (text.width ?? null) === null ? null : text.width! - paddingX * 2;
+  // Objects from libraries created before `width` and `maxWidth` were introduced might omit them
+  const getInnerWidth = (width: number | null | undefined) =>
+    (width ?? null) === null ? null : width! - paddingX * 2;
+  const width = getInnerWidth(text.width);
+  const wrapWidth = width ?? getInnerWidth(text.maxWidth);
 
   const measure = (units: readonly TextUnit[]) =>
     getTextUnitMeasurements([units], style, ctx)[0] ?? [];
   const measureWidth = (units: readonly TextUnit[]) => getWidth(measure(units));
 
-  const lines = getTextLines(getTextContent(text)).flatMap((line) =>
-    width === null
-      ? [{ ...line, trailingSpaces: 0 }]
-      : wrapTextUnits(line.units, width - line.indent, measureWidth).map((wrappedLine, index) => ({
-          ...line,
-          ...wrappedLine,
-          marker: index === 0 ? line.marker : null,
-          spaceBefore: index === 0 ? line.spaceBefore : 0,
-        })),
+  const lines = getTextLines(getTextContent(text)).flatMap((line, lineIndex) =>
+    wrapWidth === null
+      ? [{ ...line, lineIndex, trailingSpaces: 0 }]
+      : wrapTextUnits(line.units, wrapWidth - line.indent, measureWidth).map(
+          (wrappedLine, index) => ({
+            ...line,
+            ...wrappedLine,
+            lineIndex,
+            marker: index === 0 ? line.marker : null,
+            spaceBefore: index === 0 ? line.spaceBefore : 0,
+          }),
+        ),
   );
 
   const measurements = lines.map((line) => measure(line.units));

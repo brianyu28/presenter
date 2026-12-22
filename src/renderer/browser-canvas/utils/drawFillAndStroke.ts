@@ -7,6 +7,8 @@ import { fillPath } from "./fillPath";
 
 interface Args {
   readonly ctx: UnifiedCanvasContext;
+  readonly dashGap?: number | null;
+  readonly dashLength?: number;
   readonly drawn: number;
   readonly fillColor: Color;
   readonly isRounded?: boolean;

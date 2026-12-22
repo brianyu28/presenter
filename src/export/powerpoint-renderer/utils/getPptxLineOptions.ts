@@ -5,11 +5,12 @@ import { Position } from "../../../types/Position";
 import { getLineBoundingBox } from "../../../utils/layout/getLineBoundingBox";
 import { ObjectTransform } from "../types/ObjectTransform";
 import { getPptxBounds } from "./getPptxBounds";
+import { DashStyle, getPptxDashType } from "./getPptxDashType";
 import { getPptxStroke } from "./getPptxStroke";
 import { getTransformedPosition } from "./getTransformedPosition";
 
 interface Args {
-  readonly line: {
+  readonly line: DashStyle & {
     readonly color: Color;
     readonly startX: number;
     readonly startY: number;
@@ -31,6 +32,12 @@ export function getPptxLineOptions({ line, opacity, pixelsPerInch, transform }: 
     ...getPptxBounds(getLineBoundingBox(start.x, start.y, end.x, end.y), pixelsPerInch),
     flipH: start.x > end.x,
     flipV: start.y > end.y,
-    line: getPptxStroke(line.color, opacity, line.width * transform.scale, pixelsPerInch),
+    line: getPptxStroke(
+      line.color,
+      opacity,
+      line.width * transform.scale,
+      pixelsPerInch,
+      getPptxDashType(line, line.width),
+    ),
   } satisfies pptxgen.ShapeProps;
 }

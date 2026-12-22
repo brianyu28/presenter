@@ -61,15 +61,17 @@ export function createPropertyInput(
   }
 
   // A 3D scene's shadow floor is optional, and text's box can fit its text. Either is left empty,
-  // as is the number of text that shows its text instead.
+  // as is the number of text that shows its text instead, and a gap that's as long as the dashes.
   const emptyLabel =
     key === "shadowFloorY"
       ? "None"
       : objectType === "Text" && (key === "width" || key === "height")
         ? "Fit"
-        : objectType === "Text" && key === "value"
+        : objectType === "Text" && (key === "value" || key === "maxWidth")
           ? "None"
-          : null;
+          : key === "dashGap"
+            ? "Same"
+            : null;
   if (emptyLabel !== null && (value === null || typeof value === "number")) {
     const input = createElement("input", {
       type: "number",

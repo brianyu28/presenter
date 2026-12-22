@@ -10,6 +10,7 @@ export function getPptxStroke(
   opacity: number,
   width: number,
   pixelsPerInch: number,
+  dashType: pptxgen.ShapeLineProps["dashType"] | null = null,
 ): pptxgen.ShapeLineProps {
   if (width === 0) {
     return { type: "none" };
@@ -17,5 +18,6 @@ export function getPptxStroke(
   return {
     ...getPptxFillColor(color, opacity),
     width: getPointsFromPixels(width, pixelsPerInch),
+    ...(dashType === null ? {} : { dashType }),
   };
 }

@@ -87,10 +87,17 @@ export interface Text extends SlideObject, TextStyle {
   readonly verticalAlignment: VerticalAlignment;
 
   /**
-   * Width of the box in pixels. Lines wrap where they reach the box's padding. If `null`, text
-   * doesn't wrap, and the box is as wide as its longest line, plus `paddingX` on each side.
+   * Width of the box in pixels. Lines wrap where they reach the box's padding. If `null`, the box is
+   * as wide as its longest line, plus `paddingX` on each side, and text only wraps if there's a
+   * `maxWidth`.
    */
   readonly width: number | null;
+
+  /**
+   * The widest that the box can be, in pixels, if `width` is `null`. Lines that would make it wider
+   * wrap, and the box still fits the longest line that's left.
+   */
+  readonly maxWidth: number | null;
 
   readonly x: number;
   readonly y: number;
@@ -123,6 +130,7 @@ export function Text(
     format: null,
     verticalAlignment: DEFAULT_VERTICAL_ALIGNMENT,
     width: null,
+    maxWidth: null,
     x: 0,
     y: 0,
     ...DEFAULT_TEXT_STYLE,

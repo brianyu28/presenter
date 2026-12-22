@@ -9,23 +9,6 @@ export function getLinePath(points: readonly Point[]): string {
   return points.map(({ x, y }, i) => `${i === 0 ? "M" : "L"} ${n(x)} ${n(y)}`).join(" ");
 }
 
-/** Returns a dashed line, as one path. */
-export function getDashedPath(from: Point, to: Point, dash: number, gap: number): string {
-  const length = Math.hypot(to.x - from.x, to.y - from.y);
-  if (length < 1 || dash + gap <= 0) {
-    return getLinePath([from, to]);
-  }
-  const at = (distance: number): Point => ({
-    x: from.x + ((to.x - from.x) * distance) / length,
-    y: from.y + ((to.y - from.y) * distance) / length,
-  });
-  const dashes: string[] = [];
-  for (let start = 0; start < length; start += dash + gap) {
-    dashes.push(getLinePath([at(start), at(Math.min(length, start + dash))]));
-  }
-  return dashes.join(" ");
-}
-
 /** How round each corner of a box is. */
 export interface CornerRadii {
   readonly topLeft?: number;

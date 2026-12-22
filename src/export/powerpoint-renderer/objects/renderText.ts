@@ -89,6 +89,8 @@ export const renderText: PowerPointObjectRenderer<Text> = (args) => {
     ...getPptxBounds(box, pixelsPerInch),
     margin: 0,
     ...(isWrapped ? { valign: getVerticalAlignment(text) } : {}),
+    // Text with a `maxWidth` already has line breaks where it wraps
+    ...(!isWrapped && (text.maxWidth ?? null) !== null ? { wrap: false } : {}),
   });
 };
 
@@ -181,7 +183,10 @@ function getPptxTextForBlock(
   targetOpacity: number,
 ) {
   const style = getTextStyleFromText(text);
-  const lines = getTextLines(getTextContent(text)).map((line) => {
+  // PowerPoint only wraps text that has a width. Text with a `maxWidth` wraps where it does on the
+  // slide instead, since a box that's exactly as wide as its longest line might wrap it again.
+  const isWrappedByPowerPoint = (text.width ?? null) !== null;
+  const lines = getTextLines(getTextContent(text)).map((line, lineIndex) => {
     const [measurements = []] = getTextUnitMeasurements([line.units], style, ctx);
     // PowerPoint's line spacing is a multiple of the font's own line height, not the font size
     const lineAdvance = Math.max(...measurements.map((unit) => unit.lineAdvance));
@@ -190,6 +195,9 @@ function getPptxTextForBlock(
       Math.max(...measurements.map((unit) => unit.bottom));
     return {
       ...line,
+      rows: isWrappedByPowerPoint
+        ? [{ trailingSpaces: 0, units: line.units }]
+        : block.lines.filter((row) => row.lineIndex === lineIndex),
       lineSpacing:
         block.lines.length < 2 || lineHeight === 0
           ? null

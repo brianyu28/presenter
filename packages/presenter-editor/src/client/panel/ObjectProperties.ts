@@ -257,7 +257,7 @@ const NUMBER_TEXT_KEYS: Readonly<Record<string, boolean>> = {
 const PLAIN_TEXT_KEYS: Readonly<Record<string, boolean>> = { value: true, format: false };
 
 /** Properties that are often null, which still have fields */
-const OPTIONAL_KEYS = new Set(["clip", "key", "shadowFloorY"]);
+const OPTIONAL_KEYS = new Set(["clip", "dashGap", "key", "maxWidth", "shadowFloorY"]);
 
 /** Whether a value can be shown in the panel, as opposed to something like a list of objects. */
 function isSimpleValue(key: string, value: unknown, objectType: string): boolean {

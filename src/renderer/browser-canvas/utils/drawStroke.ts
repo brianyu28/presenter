@@ -2,10 +2,15 @@ import { Color } from "../../../types/Color";
 import { getHexStringForColor } from "../../../utils/color/getHexStringForColor";
 import { UnifiedCanvasContext } from "../types/UnifiedCanvasContext";
 import { UnifiedPath2D } from "../types/UnifiedPath2D";
+import { getStrokeDashes } from "./getStrokeDashes";
 
 interface Args {
   readonly color: Color;
   readonly ctx: UnifiedCanvasContext;
+  readonly dashGap?: number | null;
+  readonly dashLength?: number;
+  /** Whether the part that's drawn always ends in a dash, for something at its end to join onto. */
+  readonly isEndDashed?: boolean;
   readonly drawn?: number | null;
   readonly isDrawnFromCenter?: boolean;
   readonly isRounded?: boolean;
@@ -19,6 +24,9 @@ interface Args {
 export function drawStroke({
   ctx,
   color,
+  dashGap = null,
+  dashLength = 0,
+  isEndDashed = false,
   drawn = null,
   isDrawnFromCenter = false,
   isRounded = false,
@@ -32,16 +40,20 @@ export function drawStroke({
     return;
   }
 
-  if (drawn !== null && pathLength !== null && drawn !== 1) {
-    const fullPathLength = pathLength + (isRounded ? width : 0);
-    const drawnLength = pathLength * drawn;
-    // Use a gap as long as the path so that the dash never repeats, even if the length is imprecise
-    ctx.context.setLineDash([drawnLength, fullPathLength]);
-    ctx.context.lineDashOffset = isDrawnFromCenter ? -(fullPathLength - drawnLength) / 2 : 0;
-  } else {
-    ctx.context.setLineDash([]);
-    ctx.context.lineDashOffset = 0;
+  const dashes = getStrokeDashes({
+    capLength: isRounded ? width : 0,
+    dashGap,
+    dashLength,
+    drawn: pathLength === null ? 1 : (drawn ?? 1),
+    isDrawnFromCenter,
+    isEndDashed,
+    pathLength: pathLength ?? 0,
+  });
+  if (dashes === null) {
+    return;
   }
+  ctx.context.setLineDash(dashes.pattern);
+  ctx.context.lineDashOffset = dashes.offset;
 
   ctx.context.lineWidth = width;
   ctx.context.strokeStyle = getHexStringForColor(color, opacity);
