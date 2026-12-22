@@ -6,7 +6,7 @@ import { getNoteRoom, isNote, isUprightLine } from "./annotations";
 import { createLabel } from "./ChartStyle";
 import { getLegendLayout, Insets, LegendLayout } from "./legend";
 import { lerp } from "./math";
-import { ReadChart } from "./readChartData";
+import { isStackable, ReadChart } from "./readChartData";
 import { AxisRange, Extent, getAxisRange, placeInRange, ScaleType } from "./scale";
 import { isWholeUtcDay } from "./timeSteps";
 import { ChartProps, isPolar } from "./types";
@@ -332,6 +332,7 @@ function getXRange(
   const xs = getXs(data.series);
   const isUtc = data.xType === "time" && xs.every(isWholeUtcDay);
   let extent = createExtent(xs);
+  const firstTime = data.xType === "time" ? (extent?.low ?? null) : null;
 
   // Bars are as wide as the space between them allows, with room for half of one at each end
   const barXs = getXs(data.series.filter(({ kind }) => kind === "bar")).sort((a, b) => a - b);
@@ -367,6 +368,7 @@ function getXRange(
       hasZero: false,
       isRounded: isScatter,
       steps,
+      firstTime,
       isUtc,
       isPlain: true,
     }),
@@ -380,12 +382,13 @@ function getYRange(chart: ChartProps, data: ReadChart, steps: number): AxisRange
   const values: number[] = [];
   const totals = new Map<number, { positive: number; negative: number }>();
   for (const series of data.series) {
+    const isInStack = isStacked && isStackable(series, data);
     for (const point of series.points) {
       if (point === null || point.y === null) {
         continue;
       }
       let top = point.y;
-      if (isStacked) {
+      if (isInStack) {
         const total = totals.get(point.x) ?? { positive: 0, negative: 0 };
         const side = point.y >= 0 ? "positive" : "negative";
         total[side] += point.y;
@@ -414,9 +417,11 @@ function getYRange(chart: ChartProps, data: ReadChart, steps: number): AxisRange
     max: chart.yMax,
     step: chart.yStep,
     format: chart.yFormat,
-    hasZero: isFilled || (chart.yZero ?? data.xType === "category"),
+    // Bars need some height on a log axis too, but it never reaches zero
+    hasZero: isFilled || (chart.yScale !== "log" && (chart.yZero ?? data.xType === "category")),
     isRounded: true,
     steps,
+    firstTime: null,
     isUtc: false,
     isPlain: false,
   });

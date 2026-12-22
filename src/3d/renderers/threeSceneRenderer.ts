@@ -19,7 +19,7 @@ import { colorToThreeHex } from "../utils/colorToThreeHex";
 import { createCamera } from "../utils/createCamera";
 import { applyMeshTransform, createObject3D } from "../utils/createObject3D";
 import { loadThreeModules } from "../utils/loadThreeModules";
-import { loadSceneModels } from "../utils/modelCache";
+import { getLoadedModelCount, loadSceneModels } from "../utils/modelCache";
 import { getNodeModel } from "../utils/modelNodes";
 import { warnOnce } from "../utils/warnOnce";
 import {
@@ -104,10 +104,18 @@ export const THREE_SCENE_RENDERER: ThreeSceneRenderer = {
 
     let loading = loadByScene.get(scene);
     if (loading === undefined) {
+      const isThreeLoaded = getThreeModules() !== null;
+      const modelCount = getLoadedModelCount();
       loading = loadThree().then(({ loader }) => loadSceneModels(loader, scene));
       loadByScene.set(scene, loading);
-      // Scenes are drawn again once they're loaded, even if a slide stopped waiting for them
-      loading.then(notify, notify);
+      // Scenes are drawn again once they're loaded, even if a slide stopped waiting for them. Those
+      // that had everything already, like a copy in a transition, look the same.
+      const notifyIfLoaded = () => {
+        if (!isThreeLoaded || getLoadedModelCount() !== modelCount) {
+          notify();
+        }
+      };
+      loading.then(notifyIfLoaded, notifyIfLoaded);
     }
     return loading;
   },

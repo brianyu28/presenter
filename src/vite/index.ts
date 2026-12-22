@@ -44,6 +44,8 @@ export type { LiveConnection };
 const DEFAULT_RELAY_PORT = 8787;
 const API_PATH = "/__presenter/live";
 const DATA_DIRECTORY = ".presenter";
+/** What Vite never serves by default, which setting `server.fs.deny` would otherwise replace. */
+const DEFAULT_DENIED_FILES = [".env", ".env.*", "*.{crt,pem}", "**/.git/**"];
 
 /**
  * Presenter.js's Vite plugin. While developing, it runs a relay on this computer for live
@@ -119,7 +121,13 @@ export function presenter(options: PresenterPluginOptions = {}): Plugin {
     if (requestedUrl !== null || hosted !== null) {
       const url = requestedUrl ?? hosted!;
       // The secret from the environment is only sent to the relay it's for
-      const isHosted = hosted === null || sameRelay(url, hosted);
+      const isHosted = hosted !== null && sameRelay(url, hosted);
+      if (!isHosted && getEnvCredential() !== null) {
+        log(
+          `this presentation uses the relay at ${url}. To use the secret or invite in your ` +
+            `environment with it, set PRESENTER_LIVE_URL to that address too.`,
+        );
+      }
       return {
         url,
         credential: isHosted ? getEnvCredential() : null,
@@ -138,6 +146,18 @@ export function presenter(options: PresenterPluginOptions = {}): Plugin {
 
   return {
     name: "presenter",
+
+    config: (userConfig) => ({
+      server: {
+        fs: {
+          // The relay's secret and responses are in the project, which Vite serves files from
+          deny: [
+            ...(userConfig.server?.fs?.deny === undefined ? DEFAULT_DENIED_FILES : []),
+            `**/${DATA_DIRECTORY}/**`,
+          ],
+        },
+      },
+    }),
 
     configResolved(resolvedConfig) {
       config = resolvedConfig;

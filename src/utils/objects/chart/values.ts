@@ -1,3 +1,4 @@
+import { NumberFormat } from "../../../types/NumberFormat";
 import { formatNumber, getWrittenDecimals } from "../text/formatNumber";
 import { ReadChart } from "./readChartData";
 import { ChartProps, ChartValueInfo } from "./types";
@@ -16,8 +17,8 @@ export function getValueDecimals(data: ReadChart): number {
 
 /**
  * Returns the function that writes a chart's values or, if `isShare`, that writes them as parts of a
- * whole, which are percentages unless the chart has a format for its values. While values change, they're rounded to as
- * many decimal places as the chart's data has.
+ * whole, which are percentages unless the chart has another format for its values. While values
+ * change, they're rounded to as many decimal places as the chart's data has.
  */
 export function getValueWriter(
   chart: Pick<ChartProps, "valueFormat" | "yFormat">,
@@ -25,9 +26,9 @@ export function getValueWriter(
   ...data: readonly ReadChart[]
 ): (value: number, info?: ChartValueInfo) => string {
   const { valueFormat } = chart;
-  if (valueFormat === null && isShare) {
-    return (_, { share } = NO_INFO) =>
-      formatNumber(share, { style: "percent", maximumFractionDigits: 0 });
+  if (isShare && (valueFormat === null || isPercentFormat(valueFormat))) {
+    const format = valueFormat ?? { style: "percent", maximumFractionDigits: 0 };
+    return (_, { share } = NO_INFO) => formatNumber(share, format);
   }
   const decimals = Math.max(0, ...data.map(getValueDecimals));
   const round = (value: number) => Math.round(value * 10 ** decimals) / 10 ** decimals;
@@ -38,4 +39,8 @@ export function getValueWriter(
   return typeof format === "function"
     ? (value) => format(round(value))
     : (value) => formatNumber(value, format, decimals);
+}
+
+function isPercentFormat(format: ChartProps["valueFormat"]): format is NumberFormat {
+  return typeof format === "object" && format !== null && format.style === "percent";
 }

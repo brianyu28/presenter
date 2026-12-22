@@ -22,6 +22,7 @@ import { insertAfterItem } from "./listEdits";
 import { getListCode, getListValue, isListValue } from "./listOptions";
 import { isPresenterCall, PRESENTER } from "./presenterApi";
 import { AUDIO_FILES, PublicFiles } from "./PublicFiles";
+import { removeImports } from "./removeUnused";
 import { Draft, SlideCode } from "./SlideCode";
 import { getCalleeName, SourceModule } from "./SourceModules";
 import { getStaticValue } from "./traceProperties";
@@ -67,10 +68,16 @@ export class OptionEditor {
         applyChanges(draft.output, draft.imports, module, [
           { type: "remove-property", module: module.key, start, end },
         ]);
+        removeImports(draft.output, module, [node]);
         return this.slideCode.apply(draft);
       }
       if (isTransitionValue(value) && changeTransition(draft, node, value)) {
         return this.slideCode.apply(draft);
+      }
+      // The new code can use the import for a transition that it replaces
+      const isMatch = isPresenterCall(module, node, PRESENTER.matchTransition);
+      if (!isMatch || (isTransitionValue(value) && value.type === null)) {
+        removeImports(draft.output, module, [node]);
       }
     }
     const text = getOptionCode(

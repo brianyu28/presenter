@@ -24,13 +24,17 @@ export function addKeyCommand(
     const content: MmlNode = parser.ParseArg(command);
     const key = `${name}#${++lastId}`;
     // Several elements are marked separately, since putting them in one could change the space
-    // around them. An exponent or subscript has to be one element, though.
+    // around them. An exponent or subscript has to be one element, though, and what already has one
+    // is put in an element so that another can follow it, like \key{a}{x^2}^3.
     const isScript = parser.stack.Top().isKind("subsup");
-    const nodes = !content.isInferred
-      ? [content]
-      : isScript
-        ? [parser.create("node", "mrow", content.childNodes)]
-        : content.childNodes;
+    const hasScript = content.isKind("msubsup") || content.isKind("munderover");
+    const nodes = hasScript
+      ? [parser.create("node", "mrow", [content])]
+      : !content.isInferred
+        ? [content]
+        : isScript
+          ? [parser.create("node", "mrow", content.childNodes)]
+          : content.childNodes;
     for (const node of nodes) {
       const innerKeys = node.attributes.get(KEYS_ATTRIBUTE) as string | undefined;
       node.attributes.set(KEYS_ATTRIBUTE, innerKeys === undefined ? key : `${key}\n${innerKeys}`);

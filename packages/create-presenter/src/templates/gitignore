@@ -3,3 +3,5 @@ dist/
 exports/
 .DS_Store
 .presenter/
+.env
+.env.*

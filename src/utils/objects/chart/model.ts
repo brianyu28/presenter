@@ -1,6 +1,6 @@
 import { Color } from "../../../types/Color";
 import { blendColors, getUniqueKeys, lerp, mergeKeys } from "./math";
-import { ChartXType, ReadChart, ReadPoint, ReadSeries } from "./readChartData";
+import { ChartXType, isStackable, ReadChart, ReadPoint, ReadSeries } from "./readChartData";
 import {
   ChartColors,
   ChartError,
@@ -54,6 +54,8 @@ export interface ModelSeries {
   readonly focus: number;
   /** How much the series is drawn as each kind, which blend while its kind changes. */
   readonly weights: Readonly<Record<ChartSeriesKind, number>>;
+  /** 1 if the series is part of the stacks in a stacked chart, and 0 for lines drawn over them. */
+  readonly stackable: number;
   /** Overrides of the chart's styles, or `null`. */
   readonly lineWidth: number | null;
   readonly pointRadius: number | null;
@@ -138,13 +140,14 @@ export function getChartModel(options: ModelOptions): ChartModel {
   const getFocus = (test: (highlight: Highlight) => boolean) =>
     lerp(test(before) ? 1 : 0, test(after) ? 1 : 0, highlight.progress);
 
+  const colorProgress = from === to ? colors.progress : progress;
   const getColor = (name: string, fromIndex: number, toIndex: number) => {
     const fromColor = fromIndex < 0 ? null : pickColor(colors.from, name, fromIndex);
     const toColor = toIndex < 0 ? null : pickColor(colors.to, name, toIndex);
     if (fromColor === null || toColor === null) {
       return toColor ?? fromColor ?? options.color;
     }
-    return blendColors(fromColor, toColor, from === to ? colors.progress : progress);
+    return blendColors(fromColor, toColor, colorProgress);
   };
 
   const categories = categoryKeys.map((key, c): ModelCategory => {
@@ -192,8 +195,15 @@ export function getChartModel(options: ModelOptions): ChartModel {
         : isRebinned && a !== undefined && b !== undefined
           ? pairBins(a.points, b.points, barDistances)
           : pairPoints(fromPoints ?? [], toPoints ?? [], either.kind);
-    const fromLevels = getLinkedLevels(pairs.map((pair) => pair.from));
-    const toLevels = getLinkedLevels(pairs.map((pair) => pair.to));
+    const xs = pairs.map((pair) => (pair.to ?? pair.from)?.x ?? 0);
+    const fromLevels = getLinkedLevels(
+      pairs.map((pair) => pair.from),
+      to.xType === "category" ? getCategoryPlaces(categories, "fromIndex") : xs,
+    );
+    const toLevels = getLinkedLevels(
+      pairs.map((pair) => pair.to),
+      to.xType === "category" ? getCategoryPlaces(categories, "toIndex") : xs,
+    );
 
     const items = pairs.map((pair, i): ModelItem => {
       const point = pair.to ?? pair.from;
@@ -205,13 +215,14 @@ export function getChartModel(options: ModelOptions): ChartModel {
           : lerp((pair.from ?? point)!.x, (pair.to ?? point)!.x, progress);
       const label = categoryLabels[i] ?? "";
       // Colors can be given by name for a single set of bars too
-      const named =
-        to.xType === "category" && !isPie
-          ? (pickNamedColor(colors.to, label) ?? null)
-          : isPie
-            ? categories[i]!.color
-            : null;
-      const base = named ?? color;
+      const [fromNamed, toNamed] = [colors.from, colors.to].map((side) =>
+        to.xType === "category" ? pickNamedColor(side, label) : undefined,
+      );
+      const base = isPie
+        ? categories[i]!.color
+        : fromNamed || toNamed
+          ? blendColors(fromNamed ?? color, toNamed ?? color, colorProgress)
+          : color;
       return {
         x,
         amount: lerp(pair.from?.y ?? 0, pair.to?.y ?? 0, progress),
@@ -244,6 +255,11 @@ export function getChartModel(options: ModelOptions): ChartModel {
       isKept: a !== undefined && b !== undefined,
       focus: seriesFocus,
       weights: blendWeights(a, b, progress),
+      stackable: lerp(
+        (a ? isStackable(a, from) : isStackable(b!, to)) ? 1 : 0,
+        (b ? isStackable(b, to) : isStackable(a!, from)) ? 1 : 0,
+        progress,
+      ),
       lineWidth: blendOverride("lineWidth"),
       pointRadius: blendOverride("pointRadius"),
       items,
@@ -298,10 +314,14 @@ export function pairPoints(
   const fromByKey = new Map(fromKeys.map((key, i) => [key, from[i]!]));
   const toByKey = new Map(toKeys.map((key, i) => [key, to[i]!]));
   if (from === to || toKeys.some((key) => fromByKey.has(key))) {
-    return mergeKeys(fromKeys, toKeys).map((key) => ({
+    const pairs = mergeKeys(fromKeys, toKeys).map((key) => ({
       from: fromByKey.get(key),
       to: toByKey.get(key),
     }));
+    // Lines go from left to right through the points of both sides
+    return kind === "line" || kind === "area"
+      ? pairs.sort((a, b) => (a.to ?? a.from)!.x - (b.to ?? b.from)!.x)
+      : pairs;
   }
   return Array.from({ length: Math.max(from.length, to.length) }, (_, i) => ({
     from: from[i] ?? undefined,
@@ -338,11 +358,32 @@ export function pairBins(
 }
 
 /**
+ * Returns where the middle of each category is on one side of a change, counted in categories. Those
+ * that aren't on that side have no width, so they're at the end of the one before them.
+ */
+function getCategoryPlaces(
+  categories: readonly ModelCategory[],
+  side: "fromIndex" | "toIndex",
+): number[] {
+  let end = 0;
+  return categories.map(({ [side]: index }) => {
+    if (index < 0) {
+      return end;
+    }
+    end = index + 1;
+    return index + 0.5;
+  });
+}
+
+/**
  * Returns where a line is at each point on one side of a change, or `null` where it doesn't go.
  * A point that's only on the other side, between two that the line goes through, starts out on the
- * line between them, so that the line bends as the point is added.
+ * line between them, so that the line bends as the point is added. `places` are along the x axis.
  */
-export function getLinkedLevels(points: readonly (ReadPoint | undefined)[]): (number | null)[] {
+function getLinkedLevels(
+  points: readonly (ReadPoint | undefined)[],
+  places: readonly number[],
+): (number | null)[] {
   const levels = points.map((point) => point?.y ?? null);
   let previous = -1;
   points.forEach((point, i) => {
@@ -352,7 +393,9 @@ export function getLinkedLevels(points: readonly (ReadPoint | undefined)[]): (nu
     const [start, end] = [levels[previous], levels[i]];
     if (typeof start === "number" && typeof end === "number") {
       for (let between = previous + 1; between < i; between++) {
-        levels[between] = lerp(start, end, (between - previous) / (i - previous));
+        const length = places[i]! - places[previous]!;
+        const fraction = length > 0 ? (places[between]! - places[previous]!) / length : 0.5;
+        levels[between] = lerp(start, end, fraction);
       }
     }
     previous = i;

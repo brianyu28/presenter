@@ -1,4 +1,4 @@
-import type { CallExpression } from "@babel/types";
+import type { CallExpression, ObjectProperty } from "@babel/types";
 
 import type { TransitionValue } from "../shared/protocol";
 import { Located, withoutTypes } from "./ast";
@@ -17,8 +17,8 @@ export function getTransitionValue(module: SourceModule, node: Located): Transit
   if (!isPresenterCall(module, node, PRESENTER.matchTransition)) {
     return null;
   }
-  const duration = findDuration(node as Located<CallExpression>);
-  const value = duration && getStaticValue(withoutTypes(duration));
+  const property = findDuration(node as Located<CallExpression>);
+  const value = property && getStaticValue(withoutTypes(property.value as Located));
   return { type: "Match", duration: typeof value === "number" ? value : null };
 }
 
@@ -61,9 +61,10 @@ export function changeTransition(
       properties: [{ key: "duration", text: String(duration) }],
     });
   } else if (existing !== null && duration !== null) {
-    output.update(existing.start, existing.end, String(duration));
+    // The whole property is replaced, since its value could be a variable that's also its name
+    output.update(existing.start, existing.end, `duration: ${duration}`);
   } else if (existing !== null && options.properties.length > 1) {
-    const { end, start } = withoutTypes(existing);
+    const { end, start } = withoutTypes(existing.value as Located);
     applyChanges(output, imports, module, [
       { type: "remove-property", module: module.key, start, end },
     ]);
@@ -73,8 +74,8 @@ export function changeTransition(
   return true;
 }
 
-/** Returns the code for how long a transition takes, if it's written in its options. */
-function findDuration(call: Located<CallExpression>): Located | null {
+/** Returns the property for how long a transition takes, if it's written in its options. */
+function findDuration(call: Located<CallExpression>): Located<ObjectProperty> | null {
   const [options] = call.arguments as Located[];
   const value = options && withoutTypes(options);
   const property =
@@ -84,5 +85,5 @@ function findDuration(call: Located<CallExpression>): Located | null {
             candidate.type === "ObjectProperty" && getName(candidate.key) === "duration",
         )
       : undefined;
-  return property?.type === "ObjectProperty" ? (property.value as Located) : null;
+  return property?.type === "ObjectProperty" ? (property as Located<ObjectProperty>) : null;
 }

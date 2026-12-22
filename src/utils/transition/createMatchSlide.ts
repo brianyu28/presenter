@@ -73,12 +73,13 @@ export function createMatchSlide(
   });
   const { copies, originals } = copyObjects(from.objects, objectState);
   const matches = matchObjects(copies, to.objects, originals);
+  const builder = new MatchBuilder(transition, matches, new Set(originals.keys()), options);
+  builder.unmatchFadingChildren();
   // Copies that refer to a matched object, like a line that connects two others, follow it
   for (const copy of originals.keys()) {
     replaceObjectsInCopy(copy as ObjectCopy, (object) => matches.toByFrom.get(object) ?? object);
   }
 
-  const builder = new MatchBuilder(transition, matches, new Set(originals.keys()), options);
   const objects = builder.mergeSlides(copies, to.objects);
   return Slide({ objects, animations: [builder.getAnimations()] });
 }
@@ -103,6 +104,24 @@ class MatchBuilder {
 
   getAnimations(): UnitSlideAnimation[] {
     return [...this.updates, ...this.changes];
+  }
+
+  /**
+   * Unmatches what's in computed objects, like a grid's items, if it would have to fade from one
+   * version to another. The computed objects fade between them instead, since they draw both.
+   */
+  unmatchFadingChildren(): void {
+    const { fromByTo, inComputed, toByFrom } = this.matches;
+    for (const to of inComputed) {
+      const from = fromByTo.get(to);
+      if (from !== undefined) {
+        this.placeByAnchor(from, to as ObjectCopy);
+        if (!this.canAnimate(from, to, this.getChangedKeys(from, to))) {
+          fromByTo.delete(to);
+          toByFrom.delete(from);
+        }
+      }
+    }
   }
 
   /** Merges the objects on two slides, which can have different backgrounds. */
@@ -203,25 +222,24 @@ class MatchBuilder {
     this.blended.add(to);
     this.placeByAnchor(from, to as ObjectCopy);
 
-    const contentLists = getContentLists(from, to);
-    for (const { key, from: fromList, to: toList } of contentLists) {
+    for (const { key, from: fromList, to: toList } of getContentLists(from, to)) {
       const merged = this.merge(fromList, toList);
       if (merged.length !== toList.length || merged.some((object, i) => object !== toList[i])) {
         this.update(to, { [key]: merged });
       }
     }
     if (isComputedObject(to)) {
-      // The object itself fades whatever is only in one of its states
+      // The object itself fades whatever is only in one of its states. Others that it refers to are
+      // on the slide, so they're blended there.
       for (const child of getObjectChildren(to)) {
         const partner = this.matches.fromByTo.get(child);
-        if (partner !== undefined) {
+        if (partner !== undefined && this.matches.inComputed.has(child)) {
           this.blend(partner, child);
         }
       }
     }
 
-    const contentKeys = new Set(contentLists.map(({ key }) => key));
-    const changedKeys = this.getChangedKeys(from, to, contentKeys);
+    const changedKeys = this.getChangedKeys(from, to);
     if (changedKeys.length === 0) {
       return [to];
     }
@@ -248,12 +266,14 @@ class MatchBuilder {
     return [from, to];
   }
 
-  /** Returns the properties that differ between two objects, apart from those in `ignored`. */
-  private getChangedKeys(
-    from: ObjectCopy,
-    to: SlideObject,
-    ignored: ReadonlySet<string>,
-  ): string[] {
+  /** Returns the properties that differ between two objects, apart from lists of objects in them. */
+  private getChangedKeys(from: ObjectCopy, to: SlideObject): string[] {
+    const ignored = new Set(getContentLists(from, to).map(({ key }) => key));
+    const isText = to.objectType === ObjectType.TEXT;
+    if (isText && from.value != null && (to as ObjectCopy).value != null) {
+      // Text with a value shows that instead
+      ignored.add("text");
+    }
     const isMatched = (a: SlideObject, b: SlideObject) => this.matches.toByFrom.get(a) === b;
     const keys = [...new Set([...Object.keys(from), ...Object.keys(to)])].filter(
       (key) => key !== "objectType" && !UNSEEN_KEYS.has(key) && !ignored.has(key),
@@ -311,10 +331,15 @@ class MatchBuilder {
   }
 
   private getBounds(object: SlideObject): BoundingBox | null {
-    return getObjectBounds(resolveLiveProps(object), {
-      ...this.options,
-      getCurrentObject: () => undefined,
-    });
+    try {
+      return getObjectBounds(resolveLiveProps(object), {
+        ...this.options,
+        getCurrentObject: () => undefined,
+      });
+    } catch {
+      // Drawing the object reports the error, and leaves out only that object
+      return null;
+    }
   }
 
   private update(object: SlideObject, props: Props): void {

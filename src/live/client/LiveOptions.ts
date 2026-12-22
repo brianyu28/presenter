@@ -11,7 +11,8 @@ export interface LiveOptions {
   /**
    * The relay's address, like `"https://live.example.com"`. Without one, the deck uses
    * `PRESENTER_LIVE_URL` if it's set, or else, while served with the `presenter/vite` plugin, a
-   * relay on this computer.
+   * relay on this computer. The secret or invite in the environment is only used with the relay
+   * at `PRESENTER_LIVE_URL`.
    */
   readonly url?: string;
   /**

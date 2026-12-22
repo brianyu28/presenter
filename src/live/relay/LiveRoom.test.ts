@@ -105,6 +105,20 @@ describe("LiveRoom", () => {
       expect((await locked.present()).last("hello")?.key).not.toBe(key);
     });
 
+    it("ends rooms' keys when the relay's secret changes", async () => {
+      const { present, storage } = makeRoom();
+      const key = (await present()).last("hello")!.key!;
+      const secret = "another-secret-that-is-long";
+      const changed = makeRoom({ storage, secret });
+      for (const join of [{ key }, { credential: { secret: SECRET } }]) {
+        expect((await changed.present(join)).last("error")?.code).toBe("not-allowed");
+      }
+      const remote = await changed.connect({ role: "remote", key });
+      expect(remote.last("error")?.code).toBe("not-allowed");
+      const presenter = await changed.present({ credential: { secret } });
+      expect(presenter.last("hello")?.key).not.toBe(key);
+    });
+
     it("ends a deleted room's key", async () => {
       const { room, present } = makeRoom();
       const key = (await present()).last("hello")!.key!;

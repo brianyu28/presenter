@@ -59,6 +59,10 @@ export function getLoadedModelScene(src: string): Object3D | null {
   return state?.status === "loaded" ? state.scene : null;
 }
 
+export function getLoadedModelCount(): number {
+  return [...modelStateBySrc.values()].filter(({ status }) => status === "loaded").length;
+}
+
 /** Returns the animations in a model that's loaded, like ones made in Blender. */
 export function getLoadedModelAnimations(src: string): readonly AnimationClip[] {
   const state = modelStateBySrc.get(src);

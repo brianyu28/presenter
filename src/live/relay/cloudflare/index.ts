@@ -44,7 +44,12 @@ export interface DurableObjects<T> {
 interface Attachment {
   readonly room: string;
   readonly info: ConnectionInfo | null;
+  /** When the socket connected */
+  readonly connected: number;
 }
+
+/** How long sockets have to join before a full room can close them. */
+const JOIN_TIMEOUT = 10_000;
 
 /** Durable Object storage writes and deletes at most this many keys at once. */
 const MAX_KEYS = 128;
@@ -116,13 +121,19 @@ export class Room extends DurableObject<RelayEnv> {
     if (route?.kind !== "socket") {
       return new Response("Not found.", { status: 404 });
     }
-    if (this.ctx.getWebSockets().length >= DEFAULT_RELAY_LIMITS.viewers + SPARE_CONNECTIONS) {
+    const limit = DEFAULT_RELAY_LIMITS.viewers + SPARE_CONNECTIONS;
+    const { length } = this.ctx.getWebSockets();
+    if (length >= limit && length - this.closeIdleSockets() >= limit) {
       return refuseWebSocket("room-full", "This presentation's audience is full.");
     }
     const { 0: client, 1: server } = new WebSocketPair();
     // Sleeping rooms keep their sockets, and wake up for their messages
     this.ctx.acceptWebSocket(server);
-    server.serializeAttachment({ room: route.room, info: null } satisfies Attachment);
+    server.serializeAttachment({
+      room: route.room,
+      info: null,
+      connected: Date.now(),
+    } satisfies Attachment);
     return new Response(null, { status: 101, webSocket: client });
   }
 
@@ -233,11 +244,21 @@ export class Room extends DurableObject<RelayEnv> {
     await registry.addRoom(name, meta.owner.type === "invite" ? meta.owner.id : null);
   }
 
+  /** Closes sockets that never joined, returning how many, so that they can't fill the room. */
+  private closeIdleSockets(): number {
+    const idle = this.ctx.getWebSockets().filter((socket) => {
+      const { connected } = socket.deserializeAttachment() as Attachment;
+      return this.getConnection(socket).info === null && Date.now() - connected > JOIN_TIMEOUT;
+    });
+    idle.forEach((socket) => this.getConnection(socket).close(1008, "Join the room first."));
+    return idle.length;
+  }
+
   /** Wraps a socket for the room, keeping what the room knows about it through sleeps. */
   private getConnection(socket: WebSocket): RelayConnection {
     let connection = this.connections.get(socket);
     if (connection === undefined) {
-      const { room, info: initialInfo } = socket.deserializeAttachment() as Attachment;
+      const { room, info: initialInfo, connected } = socket.deserializeAttachment() as Attachment;
       let info = initialInfo;
       connection = {
         get info() {
@@ -245,7 +266,7 @@ export class Room extends DurableObject<RelayEnv> {
         },
         set info(next) {
           info = next;
-          attempt(() => socket.serializeAttachment({ room, info } satisfies Attachment));
+          attempt(() => socket.serializeAttachment({ room, info, connected } satisfies Attachment));
         },
         send: (text) => attempt(() => socket.send(text)),
         close: (code, reason) => attempt(() => socket.close(code, reason)),

@@ -34,7 +34,7 @@ export type QRCode = ComputedObject<QRCodeProps>;
  * A QR code, drawn as squares so that it stays sharp at any size and in PDF and PowerPoint
  * exports. For example, `QRCode({ text: "https://example.com", size: 600 })`.
  */
-export const QRCode = defineObject<QRCodeProps>({
+export const QRCode = /* @__PURE__ */ defineObject<QRCodeProps>({
   type: "QRCode",
   defaults: {
     text: "",

@@ -118,10 +118,18 @@ export interface RoomMeta {
   readonly restored?: boolean;
 }
 
-/** Gives rooms that were stored before they had owners to the relay's secret, with a new key. */
+/**
+ * Makes rooms that were stored before they had owners ones that nobody has now, so that whoever has
+ * the relay's secret can take them over.
+ */
 function addOwner(meta: RoomMeta): RoomMeta {
   return meta.version === undefined
-    ? { ...meta, version: STORAGE_VERSION, owner: { type: "secret" }, key: randomToken() }
+    ? {
+        ...meta,
+        version: STORAGE_VERSION,
+        owner: { type: "secret", fingerprint: "" },
+        key: randomToken(),
+      }
     : meta;
 }
 

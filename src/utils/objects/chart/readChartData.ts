@@ -76,7 +76,10 @@ export function readChartData({ data, series, categories, kind }: ReadChartOptio
       xType,
       categories: [],
       series: shown.map((item, index) => {
-        const points = pointLists[index]!.map((point) => toReadPoint(point, +point.x));
+        // Points that aren't anywhere on the axis can't be drawn
+        const points = pointLists[index]!.filter((point) => Number.isFinite(+point.x)).map(
+          (point) => toReadPoint(point, +point.x),
+        );
         // Lines go from left to right, whatever order their points are in
         const isLine = ["line", "area"].includes(getSeriesKind(item.kind, kind));
         return toSeries(index, isLine ? points.sort((a, b) => a.x - b.x) : points);
@@ -119,6 +122,15 @@ export function readChartData({ data, series, categories, kind }: ReadChartOptio
 
 export function getSeriesKind(own: ChartSeriesKind | undefined, chart: ChartKind): ChartSeriesKind {
   return own ?? (isPolar(chart) ? "bar" : chart);
+}
+
+/**
+ * Whether a series is part of the stacks in a stacked chart. Lines and points that are over bars or
+ * areas, like a target, are drawn at their own values instead.
+ */
+export function isStackable(series: ReadSeries, chart: ReadChart): boolean {
+  const isFilled = ({ kind }: ReadSeries) => kind === "bar" || kind === "area";
+  return isFilled(series) || !chart.series.some(isFilled);
 }
 
 /** Marks points from lists of numbers with no categories, which are told apart by their index. */
@@ -174,7 +186,7 @@ function toReadPoint(point: ChartPoint, x: number): ReadPoint {
     x,
     // Numbers that aren't numbers, like the average of nothing, are gaps
     y: point.y !== null && Number.isFinite(point.y) ? point.y : null,
-    error: point.error ?? null,
+    error: [point.error ?? NaN].flat().every(Number.isFinite) ? point.error! : null,
     color: point.color ?? null,
   };
 }

@@ -14,7 +14,8 @@ export interface RelayAuthOptions {
  * relay let them open it without either.
  */
 export type RoomOwner =
-  | { readonly type: "secret" }
+  /** With a fingerprint of the secret, since changing it should stop the room's key from working. */
+  | { readonly type: "secret"; readonly fingerprint: string }
   | { readonly type: "invite"; readonly id: string }
   | { readonly type: "open" };
 
@@ -51,7 +52,9 @@ export class RelayAuth {
     }
     const { secret, invite: token } = credential as { secret?: unknown; invite?: unknown };
     if (secret !== undefined) {
-      return this.isSecret(secret) ? { type: "secret" } : null;
+      return this.isSecret(secret)
+        ? { type: "secret", fingerprint: await this.getFingerprint() }
+        : null;
     }
     const invite = await this.verifyInvite(token);
     return invite !== null && room.startsWith(invite.prefix)
@@ -63,7 +66,7 @@ export class RelayAuth {
   async isAllowed(owner: RoomOwner): Promise<boolean> {
     switch (owner.type) {
       case "secret":
-        return this.secret !== null;
+        return this.secret !== null && owner.fingerprint === (await this.getFingerprint());
       case "invite":
         return (await this.findInvite(owner.id)) !== null;
       case "open":
@@ -96,6 +99,11 @@ export class RelayAuth {
       return null;
     }
     return safeEqual(token, await this.inviteToken(id)) ? this.findInvite(id) : null;
+  }
+
+  /** Returns a string that only this secret has, which doesn't reveal the secret. */
+  private async getFingerprint(): Promise<string> {
+    return (await this.sign("presenter-room-owner")).slice(0, 22);
   }
 
   private async findInvite(id: string): Promise<Invite | null> {

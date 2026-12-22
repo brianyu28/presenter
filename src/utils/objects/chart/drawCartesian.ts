@@ -87,12 +87,13 @@ export function drawCartesian(scene: ChartScene): SlideObject[] {
   const totals = new Map<number, { positive: number; negative: number }>();
   const stacks = model.series.map((series) =>
     series.items.map((item) => {
-      const value = getValue(series, item, stack);
+      const amount = stack * series.stackable;
+      const value = getValue(series, item, amount);
       const total = totals.get(item.x) ?? { positive: 0, negative: 0 };
       totals.set(item.x, total);
       const side = value < 0 ? "negative" : "positive";
-      const base = stack * total[side];
-      total[side] += value;
+      const base = amount * total[side];
+      total[side] += value * series.stackable;
       return { value, base };
     }),
   );
@@ -539,12 +540,10 @@ export function drawCartesian(scene: ChartScene): SlideObject[] {
     const totalOpacity =
       showValues * clampUnit(barStack * 2.5 - 1.5) * clampUnit(1 - percent * 2.5);
     if (totalOpacity > 0.01) {
-      for (const item of model.series.flatMap(({ items }) => items)) {
-        const total = totals.get(item.x);
-        if (total === undefined) {
-          continue;
-        }
-        totals.delete(item.x);
+      const stacked = model.series.filter(({ stackable }) => stackable > 0);
+      const itemByX = new Map(stacked.flatMap(({ items }) => items.map((item) => [item.x, item])));
+      for (const item of itemByX.values()) {
+        const total = totals.get(item.x)!;
         const slot = getSlot(item);
         const growth = getGrowth(slot.center);
         const isNegative = total.positive === 0 && total.negative < 0;
@@ -562,7 +561,6 @@ export function drawCartesian(scene: ChartScene): SlideObject[] {
             totalOpacity * growth * getLabelOpacity(chart, focus),
           ),
         );
-        totals.set(item.x, total);
       }
     }
     return result;
@@ -591,7 +589,7 @@ export function drawCartesian(scene: ChartScene): SlideObject[] {
       const [first, last] = [points[0]!.u, points.at(-1)!.u];
       const reach = lerp(first, last, clampUnit(chart.drawn / (1 - POINT_GROWTH)));
       // The parts of a stack that come and go grow from zero instead of being drawn
-      const hold = series.isKept ? 0 : stack;
+      const hold = series.isKept ? 0 : stack * series.stackable;
       const visible = getVisibleLine(points, {
         curve: clampUnit(chart.curve),
         progress: getProgress(),

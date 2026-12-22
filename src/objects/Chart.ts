@@ -30,7 +30,7 @@ export type Chart = ComputedObject<ChartProps>;
  * data moves each value to its new place, matching up series and categories by name. Changing
  * `kind` turns bars into lines and points, and fades between those and pies.
  */
-export const Chart = defineObject<ChartProps>({
+export const Chart = /* @__PURE__ */ defineObject<ChartProps>({
   type: "Chart",
   defaults: {
     kind: "bar",

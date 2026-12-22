@@ -19,9 +19,11 @@ const MODEL_PART_TYPES: ReadonlySet<string> = new Set([
 /** The objects that two slides share. */
 export interface ObjectMatches {
   /** The old slide's object for each of the new slide's */
-  readonly fromByTo: ReadonlyMap<SlideObject, ObjectCopy>;
+  readonly fromByTo: Map<SlideObject, ObjectCopy>;
   /** The new slide's object for each of the old slide's */
-  readonly toByFrom: ReadonlyMap<SlideObject, SlideObject>;
+  readonly toByFrom: Map<SlideObject, SlideObject>;
+  /** The new slide's objects that are only in computed objects, like a grid's items */
+  readonly inComputed: ReadonlySet<SlideObject>;
 }
 
 /** Returns the lists of objects inside a pair of matched objects, by the property they're in. */
@@ -112,13 +114,14 @@ export function matchObjects(
   // since they can also refer to other objects on the slide
   const onFrom = getAllObjects(fromObjects);
   const onTo = getAllObjects(toObjects);
+  const inComputed = new Set<SlideObject>();
   for (const [from, to] of computed) {
-    matchLists(
-      getObjectChildren(from).filter((child) => !onFrom.has(child)) as ObjectCopy[],
-      getObjectChildren(to).filter((child) => !onTo.has(child)),
-    );
+    const fromChildren = getObjectChildren(from).filter((child) => !onFrom.has(child));
+    const toChildren = getObjectChildren(to).filter((child) => !onTo.has(child));
+    matchLists([...new Set(fromChildren as ObjectCopy[])], [...new Set(toChildren)]);
+    toChildren.forEach((child) => inComputed.add(child));
   }
-  return { fromByTo, toByFrom };
+  return { fromByTo, toByFrom, inComputed };
 }
 
 /** Whether one object can become another, rather than fading into it. */

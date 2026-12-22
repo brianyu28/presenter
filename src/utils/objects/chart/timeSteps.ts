@@ -30,6 +30,18 @@ export function getTimeStep(length: number): TimeStep {
   return TIME_STEPS.find((step) => step.length >= length * 0.98) ?? TIME_STEPS.at(-1)!;
 }
 
+/** Returns a step of exactly `length`, in milliseconds, or of whole months or years if it's long. */
+export function getGivenTimeStep(length: number): TimeStep {
+  if (length >= 28 * DAY) {
+    return getTimeStep(length);
+  }
+  if (length % DAY === 0) {
+    return { unit: "day", count: length / DAY, length };
+  }
+  const unit = length % HOUR === 0 ? "hour" : length % MINUTE === 0 ? "minute" : "second";
+  return { unit, count: 1, length };
+}
+
 /**
  * Whether a time is midnight in UTC, which is what `new Date("2026-01-31")` makes. Times like that
  * are meant as dates, so they're written as dates in UTC wherever the presentation is shown.
@@ -56,10 +68,14 @@ export function formatDate(
   return new Intl.DateTimeFormat("en-US", { ...zone, ...options }).format(new Date(time));
 }
 
-/** Returns the steps on a time axis from `min` to `max`, on round times like the start of a month. */
+/**
+ * Returns the steps on a time axis from `min` to `max`, on round times like the start of a month, or
+ * a whole number of days from the day of `first`.
+ */
 export function getTimeTicks(
   min: number,
   max: number,
+  first: number,
   { unit, count, length }: TimeStep,
   isUtc: boolean,
   format: ((time: number) => string) | null,
@@ -74,7 +90,9 @@ export function getTimeTicks(
     isUtc ? Date.UTC(year, month, day) : new Date(year, month, day).getTime();
 
   // Steps are counted from somewhere round before the start: a year, a month or a day
-  const [year, month, day] = read(min);
+  const isDays = unit === "day";
+  const skipped = isDays ? Math.ceil(Math.max(0, first - min) / length) * count : 0;
+  const [year, month, day] = read(isDays ? first : min);
   const getTime = (index: number): number => {
     switch (unit) {
       case "year":
@@ -82,7 +100,7 @@ export function getTimeTicks(
       case "month":
         return make(year, (Math.floor(month / count) + index) * count, 1);
       case "day":
-        return make(year, month, day + index * count);
+        return make(year, month, day - skipped + index * count);
       default:
         return make(year, month, day) + index * length;
     }

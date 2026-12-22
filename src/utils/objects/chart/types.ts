@@ -143,7 +143,8 @@ export interface ChartProps {
   readonly categories: readonly string[] | null;
   /**
    * Whether series are stacked on each other, rather than drawn side by side. "percent" stacks each
-   * category's shares of its total.
+   * category's shares of its total, on an axis that always goes up to 100%. Lines and points over
+   * bars or areas aren't part of their stacks.
    */
   readonly stacked: boolean | "percent";
   /** Whether bars go across, with the x axis down the side. */
@@ -167,7 +168,10 @@ export interface ChartProps {
 
   /** Whether to write the value of each bar, point or slice. Stacks show their totals. */
   readonly showValues: boolean;
-  /** How to write those values. Defaults to `yFormat`, or percentages for pies and "percent". */
+  /**
+   * How to write those values. Defaults to `yFormat`, or percentages for pies and "percent", where
+   * a percent format also writes each value's share of its total.
+   */
   readonly valueFormat: NumberFormat | ((value: number, info: ChartValueInfo) => string) | null;
   /**
    * Where the legend goes. "auto" shows one at the top of charts with more than one series, and
@@ -194,7 +198,10 @@ export interface ChartProps {
   /** How values are spaced along a number axis. "log" goes up by powers of ten. */
   readonly xScale: "linear" | "log";
   readonly yScale: "linear" | "log";
-  /** The step between labels on a number axis. On a time axis, it's in milliseconds. */
+  /**
+   * The step between labels on a number axis. On a time axis, it's in milliseconds, and steps of
+   * four weeks or longer become whole months or years.
+   */
   readonly xStep: number | null;
   readonly yStep: number | null;
   /** How to write labels. Times take a date format, or a function of their milliseconds. */

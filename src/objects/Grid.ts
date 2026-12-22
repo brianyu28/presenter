@@ -53,15 +53,15 @@ export interface GridProps {
 export type Grid = ComputedObject<GridProps>;
 
 interface GridLayout {
-  /** Where each item's own origin goes, from the grid's top left corner */
-  readonly positions: Map<SlideObject, Position>;
+  /** Where each item's own origin goes, from the grid's top left corner. */
+  readonly placed: readonly PlacedItem[];
   readonly size: Size;
 }
 
 /** Properties that change the layout, which the grid animates by moving items to their new places. */
 const LAYOUT_KEYS = ["items", "cols", "cellWidth", "cellHeight", "alignX", "alignY"] as const;
 
-const GridObject = defineObject<GridProps>({
+const GridObject = /* @__PURE__ */ defineObject<GridProps>({
   type: "Grid",
   defaults: {
     items: [],
@@ -81,13 +81,7 @@ const GridObject = defineObject<GridProps>({
     const to = getGridLayout(grid, ctx);
     const changes = LAYOUT_KEYS.map((key) => ctx.transition(key));
     if (changes.every((change) => change === null)) {
-      return [
-        placeItems(
-          grid,
-          to.size,
-          [...to.positions].map(([item, at]) => ({ item, at })),
-        ),
-      ];
+      return [placeItems(grid, to.size, to.placed)];
     }
 
     // Items in both layouts move between their cells, and the rest fade in or out where they are
@@ -98,18 +92,23 @@ const GridObject = defineObject<GridProps>({
     });
     const from = getGridLayout(before as unknown as GridProps, ctx);
     const placed: PlacedItem[] = [];
-    for (const [item, start] of from.positions) {
-      const end = to.positions.get(item);
-      placed.push(
-        end === undefined
-          ? { item, at: start, opacity: 1 - progress }
-          : { item, at: mix(start, end, progress) },
-      );
+    // An object can be in more than one cell, so each time it's in the grid matches up once
+    const arriving = new Set(to.placed);
+    const endsByItem = new Map<SlideObject, PlacedItem[]>();
+    for (const end of to.placed) {
+      endsByItem.set(end.item, [...(endsByItem.get(end.item) ?? []), end]);
     }
-    for (const [item, end] of to.positions) {
-      if (!from.positions.has(item)) {
-        placed.push({ item, at: end, opacity: progress });
+    for (const start of from.placed) {
+      const end = endsByItem.get(start.item)?.shift();
+      if (end === undefined) {
+        placed.push({ ...start, opacity: 1 - progress });
+      } else {
+        arriving.delete(end);
+        placed.push({ item: start.item, at: mix(start.at, end.at, progress) });
       }
+    }
+    for (const end of arriving) {
+      placed.push({ ...end, opacity: progress });
     }
     const size = Size({
       width: from.size.width + (to.size.width - from.size.width) * progress,
@@ -154,7 +153,7 @@ function getGridLayout(grid: GridProps, ctx: ComputedObjectContext<GridProps>): 
   const heightAt = (row: number, col: number) =>
     getCellSize(grid.cellHeight, row, col) ?? rowHeights[row] ?? 0;
 
-  const positions = new Map<SlideObject, Position>();
+  const placed: PlacedItem[] = [];
   let width = 0;
   let y = 0;
   for (let row = 0; row < rows; row++) {
@@ -166,10 +165,8 @@ function getGridLayout(grid: GridProps, ctx: ComputedObjectContext<GridProps>): 
       const cellWidth = widthAt(row, col);
       const cellHeight = heightAt(row, col);
       if (item !== null) {
-        positions.set(
-          item,
-          getAlignedPosition(grid, bounds[index] ?? null, x, y, cellWidth, cellHeight),
-        );
+        const at = getAlignedPosition(grid, bounds[index] ?? null, x, y, cellWidth, cellHeight);
+        placed.push({ item, at });
       }
       x += cellWidth + gapX;
       rowHeight = Math.max(rowHeight, cellHeight);
@@ -178,7 +175,7 @@ function getGridLayout(grid: GridProps, ctx: ComputedObjectContext<GridProps>): 
     y += rowHeight + gapY;
   }
 
-  return { positions, size: Size({ width, height: Math.max(0, y - gapY) }) };
+  return { placed, size: Size({ width, height: Math.max(0, y - gapY) }) };
 }
 
 /** Returns where an item's origin goes so that its box sits in a cell as the grid aligns it. */
@@ -299,4 +296,4 @@ function cells(props: Partial<GridCellsProps>): {
  * Lays out objects in rows and columns. Each item stays an object of its own, which can be
  * animated as usual, and animating `items` or `cols` moves items to their new cells.
  */
-export const Grid = Object.assign(GridObject, { cells });
+export const Grid = /* @__PURE__ */ Object.assign(GridObject, { cells });

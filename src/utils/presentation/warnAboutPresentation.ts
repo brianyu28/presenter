@@ -73,7 +73,7 @@ function warnAboutMissingObjects(presentation: Presentation): void {
   });
 }
 
-/** Only the first of the objects with the same key can be matched with one on another slide. */
+/** Objects with the same key are matched in order, which might not be what the slides mean. */
 function warnAboutDuplicateKeys(presentation: Presentation): void {
   presentation.slides.forEach((slide, slideIndex) => {
     const checkKeys = (objects: readonly SlideObject[]) => {
@@ -84,7 +84,7 @@ function warnAboutDuplicateKeys(presentation: Presentation): void {
           if (objectByKey.has(key)) {
             warnOnce(
               `${getBuildLabel(slide, slideIndex, 0)} has more than one object with the key ` +
-                `"${key}", so a transition only matches the first.`,
+                `"${key}", so a transition might match the wrong ones.`,
             );
           }
           objectByKey.set(key, object);

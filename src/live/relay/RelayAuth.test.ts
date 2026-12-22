@@ -16,7 +16,7 @@ async function makeInvite(id: string, prefix: string, expires: number | null = n
 
 describe("RelayAuth", () => {
   it("knows the secret and invites that cover a room", async () => {
-    expect(await auth.identify("demo", { secret })).toEqual({ type: "secret" });
+    expect(await auth.identify("demo", { secret })).toMatchObject({ type: "secret" });
     const invite = await makeInvite("alice", "demo");
     expect(await auth.identify("demo-1", { invite })).toEqual({ type: "invite", id: "alice" });
   });

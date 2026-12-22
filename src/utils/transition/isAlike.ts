@@ -15,16 +15,23 @@ export function areObjectsAlike(from: SlideObject, to: SlideObject, isMatched: I
   return new Comparison(isMatched).areObjectsAlike(from, to);
 }
 
-/** Whether two values of a property are the same, counting objects that are matched as the same. */
+/**
+ * Whether two values of a property are the same, counting objects that are matched as the same.
+ * Different functions never are, since they can use different values even if they're written alike.
+ */
 export function areValuesAlike(from: unknown, to: unknown, isMatched: IsMatched): boolean {
-  return new Comparison(isMatched).areAlike(from, to);
+  return new Comparison(isMatched, false).areAlike(from, to);
 }
 
 class Comparison {
   /** Pairs that are already being compared, since objects can refer to each other */
   private readonly visited = new Map<object, Set<object>>();
 
-  constructor(private readonly isMatched: IsMatched) {}
+  constructor(
+    private readonly isMatched: IsMatched,
+    /** Whether functions that are written the same way are alike */
+    private readonly comparesSource: boolean = true,
+  ) {}
 
   areObjectsAlike(from: SlideObject, to: SlideObject): boolean {
     if (from === to || this.isMatched(from, to)) {
@@ -41,7 +48,7 @@ class Comparison {
       return true;
     }
     if (typeof from === "function" && typeof to === "function") {
-      return areFunctionsAlike(from, to);
+      return this.comparesSource && areFunctionsAlike(from, to);
     }
     if (typeof from !== "object" || typeof to !== "object" || from === null || to === null) {
       return false;

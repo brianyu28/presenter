@@ -38,7 +38,7 @@ export type Table = ComputedObject<TableProps>;
  * `rows` change, each row moves to its new place, matched up by its first cell, and its numbers
  * count to their new values.
  */
-export const Table = defineObject<TableProps>({
+export const Table = /* @__PURE__ */ defineObject<TableProps>({
   type: "Table",
   defaults: {
     columns: null,
@@ -310,15 +310,25 @@ function drawTable(table: TableProps, ctx: Context): SlideObject[] {
     const opacity =
       getColumnOpacity(column) *
       lerp(from.headerHeight > 0 ? 1 : 0, to.headerHeight > 0 ? 1 : 0, progress);
-    drawText(title, column, alignment, headerHeight / 2, opacity, {
-      color,
-      fontWeight: FontWeight.BOLD,
-    });
+    drawText(
+      title,
+      column,
+      (column.to ?? column.from)!.size,
+      alignment,
+      headerHeight / 2,
+      opacity,
+      {
+        color,
+        fontWeight: FontWeight.BOLD,
+      },
+    );
   }
 
   function drawText(
     text: string,
     column: TableSpan,
+    /** The column's width when it isn't changing, so that text doesn't wrap partway to it. */
+    restingWidth: number,
     alignment: Alignment,
     y: number,
     opacity: number,
@@ -331,7 +341,8 @@ function drawTable(table: TableProps, ctx: Context): SlideObject[] {
     const width = Math.max(1, column.size - 2 * padding.x);
     const label = createCellText(table, text, { ...style, alignment });
     // Only text that needs to wrap is given a width, so that exports keep the rest on one line
-    const isWrapped = text.includes(" ") && ctx.measureText(label).width > width + 0.5;
+    const textWidth = Math.max(1, restingWidth - 2 * padding.x);
+    const isWrapped = text.includes(" ") && ctx.measureText(label).width > textWidth + 0.5;
     const [fraction, anchor] = ANCHORS[alignment];
     const placed: Text = {
       ...label,
@@ -339,7 +350,7 @@ function drawTable(table: TableProps, ctx: Context): SlideObject[] {
       y,
       anchor,
       opacity,
-      width: isWrapped ? width : null,
+      width: isWrapped ? textWidth : null,
     };
     objects.push(placed);
   }
@@ -351,7 +362,12 @@ function drawTable(table: TableProps, ctx: Context): SlideObject[] {
     }
     const before = row.from?.cells[column.fromIndex] ?? null;
     const after = row.to?.cells[column.toIndex] ?? null;
-    const place = (cell: TableCell, amount: number, decimals: number | null = null) => {
+    const place = (
+      cell: TableCell,
+      amount: number,
+      restingWidth: number,
+      decimals: number | null = null,
+    ) => {
       const { alignment, write } = (column.to ?? column.from)!;
       const y = row.start + row.size / 2;
       if (isObjectCell(cell)) {
@@ -360,6 +376,7 @@ function drawTable(table: TableProps, ctx: Context): SlideObject[] {
         drawText(
           typeof cell === "string" ? cell : write(cell, decimals),
           column,
+          restingWidth,
           alignment,
           y,
           amount * opacity,
@@ -368,16 +385,19 @@ function drawTable(table: TableProps, ctx: Context): SlideObject[] {
       }
     };
 
+    const [fromWidth, toWidth] = [column.from ?? column.to!, column.to ?? column.from!].map(
+      ({ size: width }) => width,
+    ) as [number, number];
     // Cells of rows and columns on only one side of a change come and go with them
     const isBefore = row.from !== undefined && column.from !== undefined;
     const isAfter = row.to !== undefined && column.to !== undefined;
     if (!isBefore || !isAfter || before === after || progress >= 1) {
-      place(isAfter ? after : before, 1);
+      place(isAfter ? after : before, 1, isAfter ? toWidth : fromWidth);
     } else if (typeof before === "number" && typeof after === "number") {
-      place(lerp(before, after, progress), 1, getDecimalsBetween(before, after));
+      place(lerp(before, after, progress), 1, toWidth, getDecimalsBetween(before, after));
     } else {
-      place(before, clampUnit(1 - 2 * progress));
-      place(after, clampUnit(2 * progress - 1));
+      place(before, clampUnit(1 - 2 * progress), fromWidth);
+      place(after, clampUnit(2 * progress - 1), toWidth);
     }
   }
 

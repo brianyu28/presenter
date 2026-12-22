@@ -264,17 +264,30 @@ export function isValidRoomName(room: string): boolean {
   return ROOM_PATTERN.test(room);
 }
 
-/** Makes a room name from a title, like "spring-talk" from "Spring Talk!". */
+/**
+ * Makes a room name from a title, like "spring-talk" from "Spring Talk!". Titles that are mostly in
+ * other alphabets end with a code that's different for each one, so they don't share a room.
+ */
 export function toRoomName(title: string): string {
-  const name = title
-    .normalize("NFKD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase()
+  const letters = title.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase();
+  const name = letters
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "")
     .slice(0, 48)
     .replace(/-+$/, "");
-  return name.length > 0 ? name : "presentation";
+  const base = name.length > 0 ? name : "presentation";
+  const used = letters.match(/[a-z0-9]/g)?.length ?? 0;
+  const left = letters.match(/(?![a-z0-9])[\p{L}\p{N}]/gu)?.length ?? 0;
+  return left > used ? `${base}-${getShortHash(title.normalize("NFKC"))}` : base;
+}
+
+/** Returns a few letters and digits that are the same whenever the text is (FNV-1a). */
+function getShortHash(text: string): string {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) {
+    hash = Math.imul(hash ^ text.charCodeAt(i), 0x01000193);
+  }
+  return (hash >>> 0).toString(36);
 }
 
 /** Paths that every relay serves, under its base URL. */

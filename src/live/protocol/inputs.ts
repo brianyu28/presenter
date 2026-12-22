@@ -184,7 +184,7 @@ export function normalizeResponse(input: InputSpec, value: unknown): unknown {
       }
       const rounded =
         input.step !== null && input.step > 0 ? roundToStep(value, input.step, 0) : value;
-      if (input.min !== null && rounded < input.min) {
+      if (!Number.isFinite(rounded) || (input.min !== null && rounded < input.min)) {
         return null;
       }
       if (input.max !== null && rounded > input.max) {

@@ -1,7 +1,7 @@
 import { NumberFormat } from "../../../types/NumberFormat";
 import { formatNumber } from "../text/formatNumber";
 import { clampUnit, lerp } from "./math";
-import { formatDate, getTimeStep, getTimeTicks } from "./timeSteps";
+import { formatDate, getGivenTimeStep, getTimeStep, getTimeTicks } from "./timeSteps";
 
 /** How an axis places values. On a "percent" axis, they're placed by their share of a total. */
 export type ScaleType = "linear" | "log" | "time" | "percent";
@@ -42,6 +42,8 @@ export interface AxisOptions {
   readonly isRounded: boolean;
   /** About how many steps there's room for. */
   readonly steps: number;
+  /** The time that steps of days are counted from, so that they fall on the data. */
+  readonly firstTime: number | null;
   /** Whether times are dates in UTC, rather than times where the presentation is shown. */
   readonly isUtc: boolean;
   /** Whether numbers under 10,000 are written plainly, for numbers that might be years. */
@@ -145,7 +147,9 @@ function getLogRange(options: AxisOptions): AxisRange {
     return power * ([...multiples, 10].find((m) => m * power >= value * (1 - TOLERANCE)) ?? 10);
   };
   const isValid = (value: number | null): value is number => value !== null && value > 0;
-  const min = isValid(options.min) ? options.min : floorTo(low);
+  // Bars that end on a step would have no height if the axis started there
+  const start = floorTo(options.hasZero ? low * 0.999 : low);
+  const min = isValid(options.min) ? options.min : start;
   let max = isValid(options.max) ? options.max : ceilTo(high);
   if (max <= min) {
     max = min * 10;
@@ -180,7 +184,10 @@ function getTimeRange(options: AxisOptions): AxisRange {
   if (max <= min) {
     max = min + 86_400_000;
   }
-  const step = getTimeStep(options.step ?? (max - min) / Math.max(1, options.steps));
+  const step =
+    options.step !== null && options.step > 0
+      ? getGivenTimeStep(options.step)
+      : getTimeStep((max - min) / Math.max(1, options.steps));
   const { format } = options;
   const write =
     format === null
@@ -188,7 +195,12 @@ function getTimeRange(options: AxisOptions): AxisRange {
       : typeof format === "function"
         ? format
         : (time: number) => formatDate(time, options.isUtc, format as Intl.DateTimeFormatOptions);
-  return { type: "time", min, max, ticks: getTimeTicks(min, max, step, options.isUtc, write) };
+  return {
+    type: "time",
+    min,
+    max,
+    ticks: getTimeTicks(min, max, options.firstTime ?? min, step, options.isUtc, write),
+  };
 }
 
 /** The number of decimal places that a step has, so that labels on its axis have as many. */
