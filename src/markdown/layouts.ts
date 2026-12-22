@@ -1,3 +1,4 @@
+import type { Grid } from "../objects/Grid";
 import { Row } from "../objects/Row";
 import { Stack } from "../objects/Stack";
 import { Text } from "../objects/Text";
@@ -79,10 +80,12 @@ function createMiddleSlide(props: MarkdownLayoutProps, alignment: Alignment, sca
   const { regions, size } = props;
   const { x, width, gap } = getFrame(size);
   const title = createTitle(props, scale, { alignment, width });
-  const main = regions.main({ alignment, width });
+  const main = regions.main({ alignment, width }) as Grid;
+  // Without anything under it, the title is halfway down on its own
+  const content = main.items.length > 0 ? [main] : [];
   return {
     objects: [
-      Stack(title === null ? [main] : [title, main], {
+      Stack(title === null ? content : [title, ...content], {
         x,
         y: size.height / 2,
         anchor: Anchor.LEFT,
