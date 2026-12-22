@@ -89,6 +89,18 @@ describe("createMatchSlide", () => {
     expect(draw(500)).toMatchObject([{ x: 100, objects: [{ width: 200 }, { opacity: 1 / 6 }] }]);
   });
 
+  test("keeps a group that fits its contents from fitting both slides' contents", () => {
+    const box = (key: string, x: number) => Rectangle({ key, x, width: 100, height: 100 });
+    const fitted = (objects: SlideObject[]) =>
+      Group(objects, { key: "group", anchor: Anchor.CENTER, x: 500, width: null, height: null });
+    const draw = drawTransition(
+      Slide({ objects: [fitted([box("a", 0)])] }),
+      Slide({ objects: [fitted([box("a", 100), box("b", 300)])] }),
+    );
+    expect(draw(0)).toMatchObject([{ x: 500, width: 100 }]);
+    expect(draw(DURATION)).toMatchObject([{ x: 400, width: 300 }]);
+  });
+
   test("keeps an object in place when its anchor changes", () => {
     const box = { key: "box", width: 100, height: 100 };
     const draw = drawTransition(

@@ -2,6 +2,7 @@ import { ThreeObjectType } from "../../3d/objects/ThreeObjectType";
 import { isComputedObject } from "../../computed/defineObject";
 import type { ExpandOptions } from "../../computed/expandComputedObject";
 import { resolveLiveProps } from "../../live/values/resolveLiveValues";
+import { Group } from "../../objects/Group";
 import { Rectangle } from "../../objects/Rectangle";
 import type { MatchTransition } from "../../transitions/MatchTransition";
 import { Animate } from "../../types/Animate";
@@ -13,7 +14,7 @@ import { SlideObject } from "../../types/SlideObject";
 import { Update } from "../../types/Update";
 import { interpolateColor } from "../interpolate/interpolateColor";
 import { interpolateNumber } from "../interpolate/interpolateNumber";
-import { getObjectBounds } from "../layout/getObjectBounds";
+import { getGroupLayout, getObjectBounds } from "../layout/getObjectBounds";
 import { getObjectChildren } from "../presentation/getObjectChildren";
 import { getUnresolvedObjectState } from "../presentation/getObjectState";
 import { copyObjects, ObjectCopy, replaceObjectsInCopy } from "./copyObjects";
@@ -91,6 +92,9 @@ class MatchBuilder {
   /** Old backgrounds that stay until a new one has covered them */
   private oldBackgrounds: ReadonlySet<SlideObject> = new Set();
   private newBackground: SlideObject | null = null;
+  /** Copies of the old slide's groups already hold the new slide's objects, where they matched */
+  private readonly getOldObject = <T extends SlideObject>(object: T): T | undefined =>
+    this.matches.fromByTo.get(object) as T | undefined;
 
   constructor(
     private readonly transition: MatchTransition,
@@ -219,6 +223,7 @@ class MatchBuilder {
     }
     this.blended.add(to);
     this.placeByAnchor(from, to as ObjectCopy);
+    const end = this.fixGroupSizes(from, to);
 
     for (const { key, from: fromList, to: toList } of getContentLists(from, to)) {
       const merged = this.merge(fromList, toList);
@@ -237,13 +242,13 @@ class MatchBuilder {
       }
     }
 
-    const changedKeys = this.getChangedKeys(from, to);
+    const changedKeys = this.getChangedKeys(from, end);
     if (changedKeys.length === 0) {
       return [to];
     }
     if (this.canAnimate(from, to, changedKeys)) {
       this.update(to, pick(from, changedKeys));
-      this.animate(to, pick(to, changedKeys));
+      this.animate(to, pick(end, changedKeys));
       return [to];
     }
     return this.crossfade(from, to, changedKeys);
@@ -307,12 +312,53 @@ class MatchBuilder {
     if (from.anchor === to.anchor || typeof x !== "number" || typeof y !== "number") {
       return;
     }
-    const before = this.getBounds(from);
-    const after = this.getBounds({ ...from, anchor: to.anchor } as SlideObject);
+    const before = this.getBounds(from, this.getOldObject);
+    const after = this.getBounds({ ...from, anchor: to.anchor } as SlideObject, this.getOldObject);
     if (before !== null && after !== null) {
       from.anchor = to.anchor;
       from.x = x + before.origin.x - after.origin.x;
       from.y = y + before.origin.y - after.origin.y;
+    }
+  }
+
+  /**
+   * Gives groups that fit their contents the sizes that they have on each slide, so that they don't
+   * jump to fit what's leaving and entering too. Returns how the new group looks once it's done.
+   */
+  private fixGroupSizes(from: ObjectCopy, to: SlideObject): SlideObject {
+    const fitsContents = [from, to].some(
+      (group) =>
+        (group as Partial<Group>).width === null || (group as Partial<Group>).height === null,
+    );
+    if (to.objectType !== ObjectType.GROUP || !fitsContents) {
+      return to;
+    }
+    const start = this.getFixedSize(from, this.getOldObject);
+    const end = this.getFixedSize(to, () => undefined);
+    if (start === null || end === null) {
+      return to;
+    }
+    Object.assign(from, start);
+    this.update(to, end);
+    return { ...to, ...end } as SlideObject;
+  }
+
+  /** Returns the size and position that keep a group in place without fitting its contents. */
+  private getFixedSize(
+    object: SlideObject,
+    getCurrentObject: ExpandOptions["getCurrentObject"],
+  ): Props | null {
+    try {
+      const group = resolveLiveProps(object) as Group;
+      const { box } = getGroupLayout(group, { ...this.options, getCurrentObject });
+      return {
+        x: group.x - box.origin.x * group.scale * group.scaleX,
+        y: group.y - box.origin.y * group.scale * group.scaleY,
+        ...box.size,
+      };
+    } catch {
+      // Drawing the group reports the error
+      return null;
     }
   }
 
@@ -333,12 +379,12 @@ class MatchBuilder {
     );
   }
 
-  private getBounds(object: SlideObject): BoundingBox | null {
+  private getBounds(
+    object: SlideObject,
+    getCurrentObject: ExpandOptions["getCurrentObject"] = () => undefined,
+  ): BoundingBox | null {
     try {
-      return getObjectBounds(resolveLiveProps(object), {
-        ...this.options,
-        getCurrentObject: () => undefined,
-      });
+      return getObjectBounds(resolveLiveProps(object), { ...this.options, getCurrentObject });
     } catch {
       // Drawing the object reports the error, and leaves out only that object
       return null;

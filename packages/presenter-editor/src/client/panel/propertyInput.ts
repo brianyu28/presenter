@@ -60,13 +60,13 @@ export function createPropertyInput(
     return select;
   }
 
-  // A 3D scene's shadow floor is optional, text's box can fit its text, and an image's size can come
-  // from its file. Each is left empty, as is the number of text that shows its text instead, and a
-  // gap that's as long as the dashes.
+  // A 3D scene's shadow floor is optional, text and groups can fit what's in them, and an image's
+  // size can come from its file. Each is left empty, as is the number of text that shows its text
+  // instead, and a gap that's as long as the dashes.
   const emptyLabel =
     key === "shadowFloorY"
       ? "None"
-      : objectType === "Text" && (key === "width" || key === "height")
+      : (objectType === "Text" || objectType === "Group") && (key === "width" || key === "height")
         ? "Fit"
         : objectType === "Image" && (key === "width" || key === "height")
           ? "Auto"

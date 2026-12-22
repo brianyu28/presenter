@@ -1,15 +1,18 @@
 import { Group } from "../../../objects/Group";
-import { Position } from "../../../types/Position";
-import { Size } from "../../../types/Size";
+import { getGroupLayout } from "../../../utils/layout/getObjectBounds";
 import { PowerPointObjectRenderer } from "../types/PowerPointObjectRenderer";
-import { getTransformedBoundingBox } from "../utils/getTransformedBoundingBox";
+import { getTransformedPosition } from "../utils/getTransformedPosition";
 
 export const renderGroup: PowerPointObjectRenderer<Group> = ({
+  ctx,
+  getCurrentObject,
+  imageById,
   object: group,
   originalObject,
   opacity,
   renderAsImage,
   renderObject,
+  slideSize,
   transform,
 }) => {
   const targetOpacity = opacity * group.opacity;
@@ -29,12 +32,8 @@ export const renderGroup: PowerPointObjectRenderer<Group> = ({
     return;
   }
 
-  const { origin } = getTransformedBoundingBox(
-    Position({ x: group.x, y: group.y }),
-    group.anchor,
-    Size({ width: group.width * scale, height: group.height * scale }),
-    transform,
-  );
+  const layout = getGroupLayout(group, { ctx, getCurrentObject, imageById, slideSize });
+  const origin = getTransformedPosition(layout.origin, transform);
   const childTransform = {
     translateX: origin.x,
     translateY: origin.y,

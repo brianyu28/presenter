@@ -7,7 +7,7 @@ import { Size } from "../types/Size";
 import { SlideObject } from "../types/SlideObject";
 import { VerticalAlignment } from "../types/VerticalAlignment";
 import { getBoundingBox } from "../utils/layout/getBoundingBox";
-import { Group } from "./Group";
+import { Group, SizedGroup } from "./Group";
 
 /** A cell's size: a number of pixels, a function of the cell's row and column, or `null` to fit. */
 export type GridCellSize = number | ((row: number, col: number) => number) | null;
@@ -221,7 +221,7 @@ export interface GridCellsProps {
   readonly gapX: number;
   readonly gapY: number;
   /** Additional properties for the group that holds the grid. */
-  readonly groupProps: Partial<Group>;
+  readonly groupProps: Partial<SizedGroup>;
   /** The width of each cell, or a function of its row and column. */
   readonly width: number | ((row: number, col: number) => number);
   /** The height of each cell, or a function of its row and column. */
@@ -238,7 +238,7 @@ export interface GridCellsProps {
  * before Presenter.js 0.15, so older presentations can change `Grid(` to `Grid.cells(`.
  */
 function cells(props: Partial<GridCellsProps>): {
-  readonly grid: Group;
+  readonly grid: SizedGroup;
   readonly objects: (SlideObject | null)[][];
 } {
   const {

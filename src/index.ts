@@ -41,7 +41,7 @@ export {
 } from "./objects/Chart";
 export { Circle } from "./objects/Circle";
 export { Grid, type GridCellSize, type GridCellsProps, type GridProps } from "./objects/Grid";
-export { Group } from "./objects/Group";
+export { Group, type SizedGroup } from "./objects/Group";
 export { Image } from "./objects/Image";
 export { Line } from "./objects/Line";
 export { Mask } from "./objects/Mask";

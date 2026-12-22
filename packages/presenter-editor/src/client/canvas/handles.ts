@@ -286,7 +286,10 @@ function getEdgeResize(
     case "Equation":
       return getFontSizeResize(object);
     case "Group": {
-      const { height, scale, width } = object;
+      const { scale } = object;
+      // A group that fits its contents is as big as it looks
+      const width = object.width ?? size.width / Math.abs(scale * object.scaleX);
+      const height = object.height ?? size.height / Math.abs(scale * object.scaleY);
       const getNewScale: GetValue = (x, y) =>
         Math.max(0.01, Math.round(scale * getScale(x, y, size) * 100) / 100);
       return {

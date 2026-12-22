@@ -7,7 +7,8 @@ import { SlideObject } from "../types/SlideObject";
 export interface Group extends SlideObject {
   readonly objectType: typeof ObjectType.GROUP;
   readonly anchor: Anchor;
-  readonly height: number;
+  /** `null` fits the contents as they are now, so the group can move when they do. */
+  readonly height: number | null;
   readonly objects: SlideObject[];
   readonly rotateOriginPreviewSize: number;
   readonly rotateOriginX: number;
@@ -22,11 +23,26 @@ export interface Group extends SlideObject {
   readonly scale: number;
   readonly scaleX: number;
   readonly scaleY: number;
-  readonly width: number;
+  /** `null` fits the contents as they are now, so the group can move when they do. */
+  readonly width: number | null;
   readonly x: number;
   readonly y: number;
 }
 
+/** A group whose box has a size of its own, rather than fitting its contents. */
+export interface SizedGroup extends Group {
+  readonly height: number;
+  readonly width: number;
+}
+
+export function Group(
+  objects: SlideObject[],
+  props?: LiveProps<Omit<SizedGroup, "objects">> | null,
+): SizedGroup;
+export function Group(
+  objects: SlideObject[],
+  props?: LiveProps<Omit<Group, "objects">> | null,
+): Group;
 export function Group(
   objects: SlideObject[],
   props: LiveProps<Omit<Group, "objects">> | null = null,

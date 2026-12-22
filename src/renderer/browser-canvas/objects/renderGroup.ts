@@ -1,29 +1,20 @@
 import { Group } from "../../../objects/Group";
-import { Position } from "../../../types/Position";
-import { Size } from "../../../types/Size";
 import { getHexStringForColor } from "../../../utils/color/getHexStringForColor";
-import { getBoundingBox } from "../../../utils/layout/getBoundingBox";
+import { getGroupLayout } from "../../../utils/layout/getObjectBounds";
 import { BrowserCanvasObjectRenderer } from "../types/BrowserCanvasObjectRenderer";
 import { drawObjectsWithOpacity } from "../utils/drawObjectsWithOpacity";
 
 export const renderGroup: BrowserCanvasObjectRenderer<Group> = ({
   ctx,
+  getCurrentObject,
+  imageById,
   object: group,
-  renderObject,
   opacity,
+  renderObject,
+  slideSize,
 }) => {
   const scaleX = group.scale * group.scaleX;
   const scaleY = group.scale * group.scaleY;
-  // Keep negative scales negative so that a flipped group stays in place around its anchor
-  const boundingBox = getBoundingBox(
-    Position({ x: group.x, y: group.y }),
-    group.anchor,
-    Size({
-      width: group.width * scaleX,
-      height: group.height * scaleY,
-    }),
-  );
-
   const { rotation, rotateOriginX, rotateOriginY, skewOriginX, skewOriginY, skewX, skewY } = group;
 
   // Prevent rendering if scale is zero
@@ -31,10 +22,11 @@ export const renderGroup: BrowserCanvasObjectRenderer<Group> = ({
     return;
   }
 
+  const { origin, box } = getGroupLayout(group, { ctx, getCurrentObject, imageById, slideSize });
   ctx.context.save();
 
   // Apply translation and scale transformations
-  ctx.context.translate(boundingBox.origin.x, boundingBox.origin.y);
+  ctx.context.translate(origin.x, origin.y);
   ctx.context.scale(scaleX, scaleY);
 
   // Apply rotation transformation
@@ -59,7 +51,7 @@ export const renderGroup: BrowserCanvasObjectRenderer<Group> = ({
   // If there's a preview color, render it to help with debugging group size/position
   if (group.previewColor !== null) {
     ctx.context.fillStyle = getHexStringForColor(group.previewColor);
-    ctx.context.fillRect(0, 0, group.width, group.height);
+    ctx.context.fillRect(box.origin.x, box.origin.y, box.size.width, box.size.height);
   }
 
   // Show indicator for rotation origin, to help with developing and debugging rotation
