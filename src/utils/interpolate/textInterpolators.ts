@@ -1,6 +1,6 @@
+import { retypeTextContent } from "../../text/textContentChanges";
 import { Interpolator } from "../../types/Interpolator";
 import { TextContent } from "../../types/TextContent";
-import { retypeTextContent } from "../objects/text/textContentChanges";
 
 const isTextContent = (value: unknown, propertyName: string): value is TextContent =>
   propertyName === "text" && (typeof value === "string" || Array.isArray(value));

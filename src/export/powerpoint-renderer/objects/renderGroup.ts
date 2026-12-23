@@ -1,5 +1,5 @@
 import { Group } from "../../../objects/Group";
-import { getGroupLayout } from "../../../utils/layout/getObjectBounds";
+import { getGroupLayout } from "../../../utils/objects/group/groupLayout";
 import { PowerPointObjectRenderer } from "../types/PowerPointObjectRenderer";
 import { getTransformedPosition } from "../utils/getTransformedPosition";
 

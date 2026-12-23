@@ -1,6 +1,6 @@
 import { Group } from "../../../objects/Group";
 import { getHexStringForColor } from "../../../utils/color/getHexStringForColor";
-import { getGroupLayout } from "../../../utils/layout/getObjectBounds";
+import { getGroupLayout } from "../../../utils/objects/group/groupLayout";
 import { BrowserCanvasObjectRenderer } from "../types/BrowserCanvasObjectRenderer";
 import { drawObjectsWithOpacity } from "../utils/drawObjectsWithOpacity";
 import { startWebViews } from "../utils/webViews/startWebViews";

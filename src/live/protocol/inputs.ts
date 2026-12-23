@@ -1,4 +1,4 @@
-import { countDecimals } from "../../utils/objects/text/formatNumber";
+import { countDecimals } from "../../text/formatNumber";
 
 /**
  * What an open input asks of the audience, as the relay and the audience page see it. Inputs are

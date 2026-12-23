@@ -25,41 +25,9 @@ export type Handle = "nw" | "n" | "ne" | "e" | "se" | "s" | "sw" | "w" | "start"
 /** Returns a property's new value after a movement in the object's coordinates. */
 export type GetValue = (x: number, y: number, isProportional: boolean) => number;
 
-const CORNERS = ["nw", "ne", "se", "sw"] as const;
-const SIDES = ["n", "e", "s", "w"] as const;
 const POSITION_KEYS = ["x", "y", "startX", "startY", "endX", "endY"];
 /** The smallest size that something can be dragged to, compared to its original size. */
 const MINIMUM_SCALE = 0.02;
-
-/** Returns where an object can be resized from. */
-export function getHandles(slideObject: SlideObject): Handle[] {
-  const object = slideObject as ResizableObject;
-  switch (object.objectType) {
-    case "Rectangle":
-      return [...CORNERS, ...SIDES];
-    case "WebView":
-      return object.rotation === 0 ? [...CORNERS, ...SIDES] : [];
-    case "Circle":
-    case "Equation":
-    case "Image":
-    case "Path":
-    case "SVG":
-      return [...CORNERS];
-    case "Text":
-      if (hasTextBox(object)) {
-        return [...CORNERS, ...SIDES];
-      }
-      // Text only has a width when it's wrapped
-      return object.width === null ? [...CORNERS] : [...CORNERS, "e", "w"];
-    case "Group":
-      return object.rotation === 0 && object.skewX === 0 && object.skewY === 0 ? [...CORNERS] : [];
-    case "Line":
-    case "Arrow":
-      return ["start", "end"];
-    default:
-      return [];
-  }
-}
 
 /** Returns the properties that change when an object is moved, given how it looks now. */
 export function getMovement(object: Record<string, unknown>): Record<string, GetValue> {

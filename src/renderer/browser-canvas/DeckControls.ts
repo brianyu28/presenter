@@ -1,0 +1,196 @@
+import { openNavigatorWindow } from "../../navigator/openNavigatorWindow";
+import { isInteractiveElement } from "../../utils/dom/isInteractiveElement";
+import { isFullBodyPresentation } from "../../utils/presentation/isFullBodyPresentation";
+import { setupKeyEventListeners } from "../../utils/presentation/setupKeyEventListeners";
+import type { BrowserCanvasRenderer } from "./BrowserCanvasRenderer";
+import type { LiveConnection } from "./LiveConnection";
+import type { Playback } from "./Playback";
+import { ControlStrip, createControlStrip } from "./utils/controls/createControlStrip";
+import { createShortcutHelp, ShortcutHelp } from "./utils/controls/createShortcutHelp";
+import {
+  fullscreenOnOtherScreen,
+  getFullscreenElement,
+  hasExtendedScreen,
+  isFullscreenSupported,
+  keepScreenOnWhileFullscreen,
+  toggleFullscreen,
+} from "./utils/controls/fullscreen";
+import { setupTouchNavigation } from "./utils/controls/setupTouchNavigation";
+
+/** How people control a presentation on its own page: keys, touch and the strip of buttons. */
+export class DeckControls {
+  private readonly strip: ControlStrip | null = null;
+  private readonly help: ShortcutHelp;
+  /** What goes full screen. */
+  private readonly fullscreenElement: HTMLElement;
+
+  constructor(
+    private readonly renderer: BrowserCanvasRenderer,
+    private readonly playback: Playback,
+    private readonly live: LiveConnection,
+    container: HTMLElement,
+    signal: AbortSignal,
+  ) {
+    const { controls, element, presentation } = renderer.props;
+    const { shortcutState } = renderer.state;
+    const isFullBody = isFullBodyPresentation(element);
+    const keyTarget = isFullBody ? window : container;
+    const showNavigator = isFullBody ? () => openNavigatorWindow(presentation) : null;
+    this.fullscreenElement = isFullBody ? document.documentElement : container;
+
+    setupKeyEventListeners(
+      presentation,
+      container,
+      shortcutState,
+      {
+        onNext: (skipIntermediateBuilds) => {
+          this.strip?.hide();
+          renderer.next(skipIntermediateBuilds);
+        },
+        onPrevious: (skipIntermediateBuilds) => {
+          this.strip?.hide();
+          renderer.previous(skipIntermediateBuilds);
+        },
+        onRenderSlide: (slideIndex, buildIndex) => {
+          // Remember this slide/build so that a shortcut can go back to it
+          const { slide, build } = playback.position;
+          shortcutState.previousPosition = { slideIndex: slide, buildIndex: build };
+          renderer.renderSlide(slideIndex ?? slide, buildIndex);
+        },
+        onShowNavigator: () => showNavigator?.(),
+      },
+      { focusOnPointerDown: !isFullBody, keyEventTarget: keyTarget, signal },
+    );
+    this.setupKeys(keyTarget, signal);
+
+    element.addEventListener(
+      "mousemove",
+      () => {
+        element.style.cursor = "auto";
+        this.strip?.show();
+      },
+      { signal },
+    );
+    setupTouchNavigation(
+      container,
+      {
+        onNext: () => renderer.next(),
+        onPrevious: () => renderer.previous(),
+        onTouch: () => this.strip?.show(),
+      },
+      signal,
+    );
+
+    if (controls !== false) {
+      this.strip = createControlStrip(container, {
+        onPrevious: () => renderer.previous(),
+        onNext: () => renderer.next(),
+        onNavigator: showNavigator,
+        onFullscreen: isFullscreenSupported()
+          ? () => void toggleFullscreen(this.fullscreenElement)
+          : null,
+        onPresent: () => void this.presentOnTwoScreens(),
+        onHelp: () => this.help.toggle(),
+        onTakeOver: () => live.takeOver(),
+      });
+      const update = () => this.update();
+      for (const type of ["fullscreenchange", "webkitfullscreenchange"]) {
+        document.addEventListener(type, update, { signal });
+      }
+      // Screens change when a projector is plugged in, which changes whether the deck can present
+      const screen = window.screen as Screen & Partial<EventTarget>;
+      screen.addEventListener?.("change", update, { signal });
+    }
+    this.help = createShortcutHelp(container, {
+      hasNavigator: isFullBody,
+      isLive: () => live.isLive,
+      shortcutKeys: Object.keys(shortcutState.shortcuts),
+    });
+    keepScreenOnWhileFullscreen(signal);
+  }
+
+  /** Shows where the presentation is and which buttons apply. */
+  update(): void {
+    const { position } = this.playback;
+    this.strip?.update({
+      slide: position.slide,
+      slideCount: this.renderer.props.presentation.slides.length,
+      hasPrevious: position.slide > 0 || position.build > 0,
+      hasNext: this.playback.getNext(position) !== null,
+      isFullscreen: getFullscreenElement() !== null,
+      canPresent: hasExtendedScreen(),
+      isReplaced: this.live.isReplaced,
+    });
+  }
+
+  destroy(): void {
+    this.strip?.destroy();
+    this.help.destroy();
+  }
+
+  /** Puts the deck full screen on the other screen and the navigator on this one, if it can. */
+  private async presentOnTwoScreens(): Promise<void> {
+    const { element, presentation } = this.renderer.props;
+    const bounds = await fullscreenOnOtherScreen(this.fullscreenElement);
+    if (bounds === null) {
+      await toggleFullscreen(this.fullscreenElement);
+    }
+    if (isFullBodyPresentation(element)) {
+      openNavigatorWindow(presentation, bounds);
+    }
+  }
+
+  /**
+   * Keys beyond changing slides: `?` lists the shortcuts, F goes full screen, and Q shows the
+   * audience page's QR code over the slides, for joining a live talk.
+   */
+  private setupKeys(target: HTMLElement | Window, signal: AbortSignal): void {
+    target.addEventListener(
+      "keyup",
+      (event) => {
+        const keyEvent = event as KeyboardEvent;
+        if (
+          isInteractiveElement(keyEvent.target) ||
+          keyEvent.ctrlKey ||
+          keyEvent.metaKey ||
+          keyEvent.altKey ||
+          this.renderer.state.shortcutState.textCommand !== null
+        ) {
+          return;
+        }
+        switch (keyEvent.key) {
+          case "f":
+          case "F":
+            if (isFullscreenSupported()) {
+              void toggleFullscreen(this.fullscreenElement);
+            }
+            return;
+          case "q":
+          case "Q":
+            this.live.setJoinScreen(!this.live.isJoinScreenShown);
+            return;
+          case "Escape":
+            this.help.hide();
+            if (this.live.isJoinCodeShown) {
+              this.live.setJoinScreen(false);
+            }
+            return;
+          default:
+            return;
+        }
+      },
+      { signal },
+    );
+    // Shift is often let go before the key, so `?` is only certain when the key goes down
+    target.addEventListener(
+      "keydown",
+      (event) => {
+        const keyEvent = event as KeyboardEvent;
+        if (keyEvent.key === "?" && !keyEvent.repeat && !isInteractiveElement(keyEvent.target)) {
+          this.help.toggle();
+        }
+      },
+      { signal },
+    );
+  }
+}

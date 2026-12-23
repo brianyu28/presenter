@@ -1,21 +1,38 @@
 import { Animate } from "../../types/Animate";
 import { AnimationType } from "../../types/AnimationType";
-import { SlideAnimation } from "../../types/SlideAnimation";
+import { SlideAnimation, UnitSlideAnimation } from "../../types/SlideAnimation";
 import { SlideObject } from "../../types/SlideObject";
 import { Update } from "../../types/Update";
-import { assertNever } from "../core/assertNever";
 
-export interface ScheduledAnimation {
-  readonly animation: Animate<SlideObject> | Update<SlideObject>;
-
-  /** When the animation starts, not including its own delay, in milliseconds into the build. */
+/** When part of a build happens, in milliseconds into the build. */
+export interface AnimationTiming<T = UnitSlideAnimation> {
+  readonly animation: T;
+  /** When the animation starts, not including its own delay. */
   readonly startTime: number;
-
-  /** When the object starts to change, after the animation's delay, in milliseconds into the build. */
+  /** When the object starts to change, after the animation's delay. */
   readonly changeTime: number;
-
-  /** When the animation is complete, in milliseconds into the build. */
+  /** When the animation is complete. */
   readonly endTime: number;
+}
+
+export type ScheduledAnimation = AnimationTiming<Animate<SlideObject> | Update<SlideObject>>;
+
+/** Returns when each part of a build happens, including its pauses, in the order they're written. */
+export function getAnimationTimings(slideAnimation: SlideAnimation): AnimationTiming[] {
+  let startTime = 0;
+  return [slideAnimation].flat().map((animation) => {
+    const changeTime = startTime + (animation.type === AnimationType.PAUSE ? 0 : animation.delay);
+    const endTime = changeTime + (animation.type === AnimationType.UPDATE ? 0 : animation.duration);
+    const timing = { animation, startTime, changeTime, endTime };
+    // What comes after a pause or an animation that blocks waits for it to end
+    if (
+      animation.type === AnimationType.PAUSE ||
+      (animation.type === AnimationType.ANIMATE && animation.block)
+    ) {
+      startTime = endTime;
+    }
+    return timing;
+  });
 }
 
 /**
@@ -24,33 +41,7 @@ export interface ScheduledAnimation {
  * stay in the order they're written in.
  */
 export function getAnimationSchedule(slideAnimation: SlideAnimation): ScheduledAnimation[] {
-  const animations = Array.isArray(slideAnimation) ? slideAnimation : [slideAnimation];
-  const schedule: ScheduledAnimation[] = [];
-  let startTime = 0;
-
-  for (const animation of animations) {
-    switch (animation.type) {
-      case AnimationType.ANIMATE: {
-        const changeTime = startTime + animation.delay;
-        const endTime = changeTime + animation.duration;
-        schedule.push({ animation, startTime, changeTime, endTime });
-        if (animation.block) {
-          startTime = endTime;
-        }
-        break;
-      }
-      case AnimationType.UPDATE: {
-        const changeTime = startTime + animation.delay;
-        schedule.push({ animation, startTime, changeTime, endTime: changeTime });
-        break;
-      }
-      case AnimationType.PAUSE:
-        startTime += animation.duration;
-        break;
-      default:
-        assertNever(animation);
-    }
-  }
-
-  return schedule.sort((a, b) => a.changeTime - b.changeTime);
+  return getAnimationTimings(slideAnimation)
+    .filter((timing): timing is ScheduledAnimation => timing.animation.type !== AnimationType.PAUSE)
+    .sort((a, b) => a.changeTime - b.changeTime);
 }

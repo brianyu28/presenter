@@ -1,4 +1,4 @@
-import { TextLine } from "../../../utils/objects/text/getTextLines";
+import { TextLine } from "../../../text/getTextLines";
 
 /**
  * Returns the number that each line's list starts from, or null for lines without numbers.

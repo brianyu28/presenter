@@ -1,11 +1,11 @@
+import { blend, Weighted } from "../../../computed/weighted";
 import { Text } from "../../../objects/Text";
+import { countDecimals } from "../../../text/formatNumber";
 import { Alignment } from "../../../types/Alignment";
 import { Size } from "../../../types/Size";
-import { countDecimals } from "../text/formatNumber";
 import { getNoteRoom, isNote, isUprightLine } from "./annotations";
 import { createLabel } from "./ChartStyle";
 import { getLegendLayout, Insets, LegendLayout } from "./legend";
-import { lerp } from "./math";
 import { isStackable, ReadChart } from "./readChartData";
 import { AxisRange, Extent, getAxisRange, placeInRange, ScaleType } from "./scale";
 import { isWholeUtcDay } from "./timeSteps";
@@ -16,8 +16,8 @@ import { getValueWriter } from "./values";
 export interface CategoryLabels {
   /** The width that names wrap at, or `null` if they don't. */
   readonly width: number | null;
-  /** Shows a name for every one of this many categories. */
-  readonly every: number;
+  /** The keys of the categories that there's room to name. */
+  readonly shown: ReadonlySet<string>;
 }
 
 /** Where everything goes around a chart's plot, when the chart isn't changing. */
@@ -63,7 +63,7 @@ export function getChartLayout(
       insets: legend.insets,
       xRange,
       yRange,
-      categoryLabels: { width: null, every: 1 },
+      categoryLabels: { width: null, shown: new Set() },
       isPieCompact: isPieCompact(chart, data, legend, pieNames, measureLabel),
       pieNames,
       xLabelRoom: 0,
@@ -128,18 +128,19 @@ export function getChartLayout(
     bottom += xLabelRoom;
   }
 
-  let categoryLabels: CategoryLabels = { width: null, every: 1 };
+  let nameWidth: number | null = null;
+  let every = 1;
   const names = data.categories.map(({ label }) => label);
   const namesWidth = Math.max(0, ...names.map((name) => measureLabel(name).width));
   if (isHorizontal) {
     if (hasSideLabels && xRange === null) {
       // Long names wrap rather than leaving little room for the chart
       const mostWidth = chart.width * 0.4;
-      categoryLabels = { width: namesWidth > mostWidth ? mostWidth : null, every: 1 };
+      nameWidth = namesWidth > mostWidth ? mostWidth : null;
       left += Math.min(namesWidth, mostWidth) + gap;
       const slotHeight = (chart.height - top - bottom) / Math.max(1, names.length);
       if (slotHeight < lineHeight * 0.9) {
-        categoryLabels = { ...categoryLabels, every: Math.ceil(lineHeight / slotHeight) };
+        every = Math.ceil(lineHeight / slotHeight);
       }
     } else if (hasSideLabels) {
       left += getTicksWidth(xRange!) + gap;
@@ -162,7 +163,7 @@ export function getChartLayout(
           names.some((name) => /\s/.test(name.trim())) &&
           Math.max(...words.map((word) => measureLabel(word).width)) <= labelWidth;
         if (isWrapped) {
-          categoryLabels = { width: labelWidth, every: 1 };
+          nameWidth = labelWidth;
           labelHeight = Math.max(
             ...names.map(
               (name) =>
@@ -171,7 +172,7 @@ export function getChartLayout(
           );
         } else {
           // Names that can't fit side by side leave some out, evenly
-          categoryLabels = { width: null, every: Math.ceil((namesWidth * 1.1) / slotWidth) };
+          every = Math.ceil((namesWidth * 1.1) / slotWidth);
         }
       }
       bottom += labelHeight + gap;
@@ -223,7 +224,10 @@ export function getChartLayout(
     insets: { left, top, right, bottom },
     xRange,
     yRange,
-    categoryLabels,
+    categoryLabels: {
+      width: nameWidth,
+      shown: new Set(data.categories.flatMap(({ key }, i) => (i % every === 0 ? key : []))),
+    },
     isPieCompact: false,
     pieNames: new Map(),
     xLabelRoom,
@@ -427,13 +431,15 @@ function getYRange(chart: ChartProps, data: ReadChart, steps: number): AxisRange
   });
 }
 
-export function blendInsets(from: Insets, to: Insets, progress: number): Insets {
-  return from === to
-    ? to
-    : {
-        left: lerp(from.left, to.left, progress),
-        top: lerp(from.top, to.top, progress),
-        right: lerp(from.right, to.right, progress),
-        bottom: lerp(from.bottom, to.bottom, progress),
-      };
+export function blendInsets<T>(
+  layouts: readonly Weighted<T>[],
+  getInsets: (layout: T) => Insets,
+): Insets {
+  const blendSide = (side: keyof Insets) => blend(layouts, (layout) => getInsets(layout)[side]);
+  return {
+    left: blendSide("left"),
+    top: blendSide("top"),
+    right: blendSide("right"),
+    bottom: blendSide("bottom"),
+  };
 }

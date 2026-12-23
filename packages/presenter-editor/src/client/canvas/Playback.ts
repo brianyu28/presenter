@@ -1,12 +1,11 @@
-import { getDuration } from "../animation/animations";
 import {
-  findSlideAtTime,
-  getShownBuild,
-  getSlideSpans,
-  getSlideStart,
-  getStateAtTime,
-  getTransitionDuration,
-} from "../animation/video";
+  getPresentationTimeline,
+  getSlideAnimationDuration,
+  getSlideStateAtTime,
+  getSlideTransitionDuration,
+} from "presenter";
+
+import { findSlideAtTime, getShownBuild, getSlideStart } from "../animation/video";
 import type { Editor } from "../editor";
 
 /** Where a video started playing, to work out where it is without its audio. */
@@ -61,8 +60,8 @@ export class Playback {
     const { buildIndex, slideIndex } = navigation.position;
     const duration =
       buildIndex === 0 && session !== null
-        ? getTransitionDuration(session.presentation, slideIndex)
-        : getDuration(slide?.animations[buildIndex - 1]);
+        ? getSlideTransitionDuration(session.presentation, slideIndex)
+        : getSlideAnimationDuration(slide?.animations[buildIndex - 1] ?? []);
     if (session === null || dragging.isActive || preview.isShowing || duration === 0) {
       return;
     }
@@ -120,7 +119,7 @@ export class Playback {
     }
     const playCount = ++this.playCount;
     this.setActive(true);
-    const total = getSlideSpans(session.presentation).at(-1)?.end ?? 0;
+    const total = getPresentationTimeline(session.presentation).duration;
     const slideStart = getSlideStart(session.presentation, position.slideIndex);
     const startTime = slideStart + slideTime;
     // Without audio, or past its end, the video still plays, by the clock
@@ -284,7 +283,7 @@ export class Playback {
     if (session === null) {
       return;
     }
-    const spans = getSlideSpans(session.presentation);
+    const spans = getPresentationTimeline(session.presentation).slides;
     const slideIndex = findSlideAtTime(spans, videoTime, navigation.position.slideIndex);
     if (slideIndex !== navigation.position.slideIndex) {
       const slide = session.presentation.slides[slideIndex];
@@ -301,10 +300,10 @@ export class Playback {
     }
     this.cursor = Math.max(0, slideTime);
     this.isHolding = true;
-    const { buildIndex, buildTime } = getStateAtTime(
+    const { buildIndex, buildTime } = getSlideStateAtTime(
       slide,
       this.cursor,
-      getTransitionDuration(session.presentation, position.slideIndex),
+      getSlideTransitionDuration(session.presentation, position.slideIndex),
     );
     session.renderer.renderSlide(position.slideIndex, buildIndex, buildTime);
     animationControls.timeline.showTime(this.cursor);

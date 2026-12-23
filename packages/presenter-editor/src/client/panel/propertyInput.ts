@@ -1,5 +1,6 @@
 import { createColorInput, PaletteColor } from "./colorInput";
 import { createElement } from "../interface/dom";
+import { getObjectKind } from "../session/objectKinds";
 import {
   getString,
   getStyledText,
@@ -19,6 +20,9 @@ const TEXT_CHOICES: Record<string, readonly string[]> = {
   toneMapping: ["None", "Neutral", "ACES", "AgX"],
   cameraType: ["Perspective", "Orthographic"],
 };
+
+/** What the panel shows for properties that any kind of object can leave empty */
+const EMPTY_LABELS: Record<string, string> = { dashGap: "Same", shadowFloorY: "None" };
 
 /** The ID of a list of fonts that the presentation uses, for suggestions */
 export const FONT_LIST_ID = "font-families";
@@ -44,7 +48,7 @@ export function createPropertyInput(
   value: unknown,
   onChange: (value: unknown) => void,
   getPalette: () => PaletteColor[] = () => [],
-  objectType: string | null = null,
+  objectType = "",
 ): HTMLElement | null {
   const submit = (newValue: unknown) => {
     if (!areEqual(newValue, value)) {
@@ -64,22 +68,8 @@ export function createPropertyInput(
     return select;
   }
 
-  // A 3D scene's shadow floor is optional, text and groups can fit what's in them, and an image's
-  // size can come from its file. Each is left empty, as is the number of text that shows its text
-  // instead, and a gap that's as long as the dashes.
-  const emptyLabel =
-    key === "shadowFloorY"
-      ? "None"
-      : (objectType === "Text" || objectType === "Group") && (key === "width" || key === "height")
-        ? "Fit"
-        : objectType === "Image" && (key === "width" || key === "height")
-          ? "Auto"
-          : objectType === "Text" && (key === "value" || key === "maxWidth")
-            ? "None"
-            : key === "dashGap"
-              ? "Same"
-              : null;
-  if (emptyLabel !== null && (value === null || typeof value === "number")) {
+  const emptyLabel = EMPTY_LABELS[key] ?? getObjectKind({ objectType }).emptyLabels?.[key];
+  if (emptyLabel !== undefined && (value === null || typeof value === "number")) {
     const input = createElement("input", {
       type: "number",
       step: "any",

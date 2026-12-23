@@ -1,10 +1,10 @@
 import { ComputedObjectContext } from "../../../computed/defineObject";
 import { Text } from "../../../objects/Text";
+import { formatNumber } from "../../../text/formatNumber";
 import { Alignment } from "../../../types/Alignment";
 import { Color } from "../../../types/Color";
 import { SlideObject } from "../../../types/SlideObject";
 import { getUniqueKeys } from "../chart/math";
-import { formatNumber, getWrittenDecimals } from "../text/formatNumber";
 import { TableCell, TableColumn, TableProps, TableRow } from "./types";
 
 /** A part of a table along one of its sides: a row or a column. */
@@ -88,11 +88,6 @@ export function getColumnWriter(
   // Numbers under 10,000 are written plainly, since they might be years
   const useGrouping = cells.some((cell) => typeof cell === "number" && Math.abs(cell) >= 10_000);
   return (value, decimals) => formatNumber(value, format ?? { useGrouping }, decimals);
-}
-
-/** How many decimal places a number is written with as it counts from one value to another. */
-export function getDecimalsBetween(from: number, to: number): number {
-  return Math.max(getWrittenDecimals(from), getWrittenDecimals(to));
 }
 
 export function getPadding({ fontSize, paddingX, paddingY }: TableProps) {

@@ -1,4 +1,3 @@
-import { ThreeObjectType } from "../../3d/objects/ThreeObjectType";
 import { isComputedObject } from "../../computed/defineObject";
 import type { ExpandOptions } from "../../computed/expandComputedObject";
 import { resolveLiveProps } from "../../live/values/resolveLiveValues";
@@ -14,7 +13,9 @@ import { SlideObject } from "../../types/SlideObject";
 import { Update } from "../../types/Update";
 import { interpolateColor } from "../interpolate/interpolateColor";
 import { interpolateNumber } from "../interpolate/interpolateNumber";
-import { getGroupLayout, getObjectBounds } from "../layout/getObjectBounds";
+import { getObjectBounds } from "../layout/getObjectBounds";
+import { getGroupLayout } from "../objects/group/groupLayout";
+import { getObjectKind } from "../objects/objectKinds";
 import { getObjectChildren } from "../presentation/getObjectChildren";
 import { getUnresolvedObjectState } from "../presentation/getObjectState";
 import { copyObjects, ObjectCopy, replaceObjectsInCopy } from "./copyObjects";
@@ -23,35 +24,6 @@ import { getContentLists, matchObjects, ObjectMatches } from "./matchObjects";
 
 /** How long objects that are only on one slide take to fade, as a fraction of the transition. */
 const FADE_FRACTION = 0.6;
-
-/** Properties that some objects animate their own way, though they can't always be blended. */
-const CONTENT_KEYS: Readonly<Record<string, ReadonlySet<string>>> = {
-  [ObjectType.TEXT]: new Set(["text", "value", "format", "length", "paragraphs"]),
-  [ObjectType.EQUATION]: new Set(["latex", "display", "typesetter"]),
-  // The size that an image leaves out comes from its file
-  [ObjectType.IMAGE]: new Set(["width", "height"]),
-  // A web view that's on both slides keeps running, so its HTML stays the same
-  [ObjectType.WEB_VIEW]: new Set([
-    ...["layer", "mount", "overflow", "pointerEvents", "poster", "releaseKeyboard", "url"],
-  ]),
-};
-
-/** Objects that hold others, which can't be drawn twice to fade from one to the other. */
-const CONTAINER_TYPES: ReadonlySet<string> = new Set([
-  ObjectType.GROUP,
-  ObjectType.MASK,
-  ...Object.values(ThreeObjectType),
-]);
-
-/** Parts of a 3D model that change how it's posed, and what they are when they change nothing. */
-const MODEL_PART_REST: Readonly<Record<string, Readonly<Record<string, number>>>> = {
-  [ThreeObjectType.MODEL_NODE]: {
-    ...{ x: 0, y: 0, z: 0, rotationX: 0, rotationY: 0, rotationZ: 0 },
-    ...{ scale: 1, scaleX: 1, scaleY: 1, scaleZ: 1 },
-  },
-  [ThreeObjectType.MODEL_MATERIAL]: {},
-  [ThreeObjectType.MODEL_MORPH]: { weight: 0 },
-};
 
 type Props = Record<string, unknown>;
 
@@ -193,7 +165,7 @@ class MatchBuilder {
   }
 
   private fadeOut(object: SlideObject): void {
-    const rest = MODEL_PART_REST[object.objectType];
+    const rest = getObjectKind(object)?.restProps;
     if (rest !== undefined) {
       this.animate(object, rest);
     } else if (!this.oldBackgrounds.has(object) && object.opacity !== 0) {
@@ -202,7 +174,7 @@ class MatchBuilder {
   }
 
   private fadeIn(object: SlideObject): void {
-    const rest = MODEL_PART_REST[object.objectType];
+    const rest = getObjectKind(object)?.restProps;
     if (rest !== undefined) {
       this.update(object, rest);
       this.animate(object, pick(object, Object.keys(rest)));
@@ -299,11 +271,10 @@ class MatchBuilder {
 
   /** Whether an object can change by itself, rather than fading from one version to another. */
   private canAnimate(from: ObjectCopy, to: SlideObject, changedKeys: readonly string[]): boolean {
-    const contentKeys = CONTENT_KEYS[to.objectType];
+    const { contentKeys, isContainer = false } = getObjectKind(to) ?? {};
     return (
-      isComputedObject(to) ||
-      CONTAINER_TYPES.has(to.objectType) ||
-      changedKeys.every((key) => contentKeys?.has(key) || canBlend(from, to, key))
+      isContainer ||
+      changedKeys.every((key) => contentKeys?.includes(key) || canBlend(from, to, key))
     );
   }
 

@@ -1,10 +1,9 @@
-import type { Slide } from "presenter";
+import { getPresentationTimeline, type Slide } from "presenter";
 
 import type { Component, HistoryState } from "../../shared/protocol";
 import { api } from "../api";
 import type { Editor } from "../editor";
 import { findItem, FoundItem } from "../session/lists";
-import { getOwnDuration, getSlideDuration } from "../animation/video";
 
 /** How long a new slide in a video lasts, in milliseconds */
 const NEW_SLIDE_DURATION = 5000;
@@ -45,19 +44,17 @@ export class SlideEdits {
   changeDuration(duration: number, keepLaterSlides: boolean): Promise<void> {
     return this.editor.edits.run(async () => {
       const { messages, position, session } = this.editor;
-      const slides = session?.presentation.slides ?? [];
+      const slides = session ? getPresentationTimeline(session.presentation).slides : [];
       const slide = slides[position.slideIndex];
       if (slide === undefined) {
         return;
       }
-      const previous = getSlideDuration(session!.presentation, position.slideIndex);
       if (!(await this.setDuration(position.slideIndex, duration))) {
         return;
       }
       const next = slides[position.slideIndex + 1];
       if (keepLaterSlides && next !== undefined) {
-        const nextDuration = getSlideDuration(session!.presentation, position.slideIndex + 1);
-        const newDuration = nextDuration - (duration - previous);
+        const newDuration = next.end - slide.start - duration;
         if (newDuration <= 0) {
           messages.showNote(
             "The next slide would be too short to keep the slides after it in place.",
@@ -89,7 +86,7 @@ export class SlideEdits {
     const value = Math.round(duration);
     return edits.send(() => api.setOption({ site: call.site, path: option.path, value }), {
       // What's on the screen stays, even when this is the next slide's duration
-      isCorrect: ({ presentation }) => getOwnDuration(presentation.slides[slideIndex]!) === value,
+      isCorrect: ({ presentation }) => presentation.slides[slideIndex]!.duration === value,
     });
   }
 

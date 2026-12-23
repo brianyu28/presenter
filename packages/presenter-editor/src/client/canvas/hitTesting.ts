@@ -1,6 +1,7 @@
 import type { SlideObject } from "presenter";
 
 import type { Drawing, Runtime } from "../../runtime/runtime";
+import { getObjectKind } from "../session/objectKinds";
 import { getChildren } from "../session/objects";
 import { hasTextBox, type TextBoxValues } from "../text/textBox";
 
@@ -14,9 +15,6 @@ export interface Bounds extends Point {
   readonly width: number;
   readonly height: number;
 }
-
-/** Objects that are picked anywhere in their box, rather than only where they're drawn */
-const BOX_TYPES = new Set(["Text", "Equation", "Chart", "Table"]);
 
 /** Width of the canvas used to measure objects, which trades accuracy for speed. */
 const MEASURING_WIDTH = 960;
@@ -73,7 +71,7 @@ export class HitTester {
           point.y >= bounds.y &&
           point.y <= bounds.y + bounds.height;
         // Text and charts are mostly gaps, which are awkward to avoid
-        return isInside && (BOX_TYPES.has(object.objectType) || this.isDrawnAt(drawing, point));
+        return isInside && (getObjectKind(object).isPickedInBox || this.isDrawnAt(drawing, point));
       }) ?? null
     );
   }

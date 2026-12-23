@@ -63,6 +63,7 @@ export interface ModelSeries {
 }
 
 export interface ModelCategory {
+  readonly key: string;
   readonly label: string;
   /** The category's color, for slices. */
   readonly color: Color;
@@ -155,6 +156,7 @@ export function getChartModel(options: ModelOptions): ChartModel {
     const fromIndex = fromCategoryKeys.get(key) ?? -1;
     const toIndex = toCategoryKeys.get(key) ?? -1;
     return {
+      key,
       label,
       color: getColor(label, fromIndex, toIndex),
       presence: lerp(fromIndex < 0 ? 0 : 1, toIndex < 0 ? 0 : 1, progress),

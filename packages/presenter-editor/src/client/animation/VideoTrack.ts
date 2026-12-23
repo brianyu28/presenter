@@ -44,14 +44,15 @@ export class VideoTrack {
     this.keypoints,
     ...this.rangeHandles,
   ]);
+  private readonly label = createElement("b");
   readonly audioRow = createElement("div", { className: "audio-row", hidden: true }, [
     createElement(
       "span",
       {
         className: "part-label",
-        title: "Drag over the audio to choose part of the slide, to play just that part",
+        title: "Drag over the track to choose part of the slide, to play just that part",
       },
-      [createElement("b", {}, ["Audio"])],
+      [this.label],
     ),
     this.audioTrack,
   ]);
@@ -156,6 +157,7 @@ export class VideoTrack {
       return;
     }
     const { view } = this.props;
+    this.label.textContent = video.audioStart === null ? "Video" : "Audio";
 
     // Where the slide ends, which can be dragged, and markers where things were heard
     const pastEnd = createElement("div", { className: "past-end" });
@@ -226,7 +228,7 @@ export class VideoTrack {
     if (context !== null && video.waveform !== null) {
       context.fillStyle = getComputedStyle(canvas).color;
       const { end, start } = this.props.view.get();
-      const from = video.audioStart + video.slideStart + start;
+      const from = (video.audioStart ?? 0) + video.slideStart + start;
       drawWaveform(context, video.waveform, { start: from, end: from + end - start });
     }
   }

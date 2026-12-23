@@ -1,10 +1,10 @@
+import { ControllerState } from "../../controller/ControllerState";
+import { confirmClear, copyField, switchButton } from "../../controller/widgets";
 import { drawQRCode } from "../../live/client/liveOverlay";
 import type { LiveSessionStatus } from "../../live/client/LiveSession";
-import { h, plural, replace } from "../../live/pages/shared/dom";
-import { place, update } from "../../live/pages/shared/update";
+import { h, plural, replace } from "../../ui/dom";
+import { place, update } from "../../ui/update";
 import { SessionAction } from "../link";
-import { ControllerState } from "../shared/ControllerState";
-import { confirmClear, copyField, switchButton } from "../shared/widgets";
 
 export interface LivePopover {
   /** The top bar's chip, which shows the live talk's status and opens the popover. */

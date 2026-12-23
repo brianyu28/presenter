@@ -1,5 +1,6 @@
 import { readFileSync } from "fs";
 import { builtinModules } from "module";
+import { resolve } from "path";
 import { defineConfig } from "vite";
 
 /** The version of Presenter.js in this repository, which the editor is built and tested with */
@@ -19,6 +20,8 @@ const ENTRIES = {
 export default defineConfig(({ mode }) => {
   const { entry, format, fileName } = ENTRIES[mode as keyof typeof ENTRIES];
   return {
+    // The editor has its own copy of what it uses from Presenter.js, like how animations are timed
+    resolve: { alias: { presenter: resolve("../../src/index.ts") } },
     define: {
       __PRESENTER_VERSION__: JSON.stringify(PRESENTER_VERSION),
       __EDITOR_VERSION__: JSON.stringify(EDITOR_VERSION),

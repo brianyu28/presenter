@@ -1,4 +1,4 @@
-import { DeckHost, getDeckChannel, runDeckCommand } from "../../navigator/NavigatorBridge";
+import { DeckHost, getDeckChannel, runDeckCommand } from "../../controller/DeckHost";
 import { warnOnce } from "../../utils/core/warnOnce";
 import { getSpeakerNotes } from "../../utils/slide/getSpeakerNotes";
 import {

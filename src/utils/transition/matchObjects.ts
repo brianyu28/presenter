@@ -2,19 +2,13 @@ import { ThreeObjectType } from "../../3d/objects/ThreeObjectType";
 import { isComputedObject, OBJECT_DEFINITION } from "../../computed/defineObject";
 import { resolveLiveProps } from "../../live/values/resolveLiveValues";
 import { SlideObject } from "../../types/SlideObject";
+import { getObjectKind } from "../objects/objectKinds";
 import { getObjectChildren } from "../presentation/getObjectChildren";
 import { ObjectCopy } from "./copyObjects";
 import { areObjectsAlike, UNSEEN_KEYS } from "./isAlike";
 
 /** Properties that hold the objects inside a group, mask or 3D object. */
-const CONTENT_KEYS = ["objects", "meshes", "front", "nodes", "materials", "morphs"] as const;
-
-/** Parts of a 3D model that are found by name, so the same part is the same thing. */
-const MODEL_PART_TYPES: ReadonlySet<string> = new Set([
-  ThreeObjectType.MODEL_NODE,
-  ThreeObjectType.MODEL_MATERIAL,
-  ThreeObjectType.MODEL_MORPH,
-]);
+const LIST_KEYS = ["objects", "meshes", "front", "nodes", "materials", "morphs"] as const;
 
 /** The objects that two slides share. */
 export interface ObjectMatches {
@@ -35,7 +29,7 @@ export function getContentLists(
   if (isComputedObject(to)) {
     return [];
   }
-  return CONTENT_KEYS.flatMap((key) => {
+  return LIST_KEYS.flatMap((key) => {
     const fromList = (from as ObjectCopy)[key];
     const toList = (to as ObjectCopy)[key];
     return Array.isArray(fromList) && Array.isArray(toList)
@@ -140,9 +134,12 @@ function isSameKind(from: ObjectCopy, to: SlideObject): boolean {
   return to.objectType !== ThreeObjectType.MODEL || from.src === (to as ObjectCopy).src;
 }
 
-/** Returns an ID for the part of a 3D model that an object changes, or `null` for other objects. */
+/**
+ * Returns an ID for the part of a 3D model that an object changes, or `null` for other objects. Parts
+ * are found by name, so the same part is the same thing.
+ */
 function getModelPartId(object: SlideObject): string | null {
-  if (!MODEL_PART_TYPES.has(object.objectType)) {
+  if (getObjectKind(object)?.restProps === undefined) {
     return null;
   }
   const { name, path, presenterId } = object as ObjectCopy;

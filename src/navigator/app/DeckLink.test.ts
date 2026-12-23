@@ -1,5 +1,6 @@
+import { DeckHost } from "../../controller/DeckHost";
 import { Presentation } from "../../types/Presentation";
-import { DeckHost, NavigatorBridge } from "../NavigatorBridge";
+import { NavigatorBridge } from "../NavigatorBridge";
 import { DeckLink } from "./DeckLink";
 
 /** Channels that deliver to each other in order, soon after each message, like a browser's. */

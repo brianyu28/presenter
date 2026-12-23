@@ -70,8 +70,8 @@ export interface TimelineVideo {
   /** When the current build starts, in milliseconds since the slide's first build started */
   readonly buildOffset: number;
   readonly waveform: Waveform | null;
-  /** Where the video starts in the audio, in milliseconds */
-  readonly audioStart: number;
+  /** Where the video starts in the audio, in milliseconds, or null without any */
+  readonly audioStart: number | null;
   /** Times in the video, in milliseconds */
   readonly markers: readonly number[];
   readonly slideIndex: number;

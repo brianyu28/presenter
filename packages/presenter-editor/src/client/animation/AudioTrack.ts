@@ -1,5 +1,7 @@
+import { isTimedPresentation, type Presentation, type Soundtrack } from "presenter";
+
 import type { Editor } from "../editor";
-import { FRAME_TOLERANCE, getSoundtrack, SoundtrackInfo } from "./video";
+import { FRAME_TOLERANCE } from "./video";
 
 /** Peaks of the audio per second, which is enough to see words in a waveform. */
 const PEAKS_PER_SECOND = 200;
@@ -20,7 +22,9 @@ export interface Waveform {
  * someone puts where they hear something, to line animations up with.
  */
 export class AudioTrack {
-  soundtrack: SoundtrackInfo | null = null;
+  soundtrack: Soundtrack | null = null;
+  /** Whether the presentation plays as a video, with or without audio */
+  isVideo = false;
   waveform: Waveform | null = null;
   private audio: HTMLAudioElement | null = null;
   private url: string | null = null;
@@ -34,8 +38,9 @@ export class AudioTrack {
   constructor(private readonly editor: Editor) {}
 
   /** Loads the soundtrack of a presentation that has loaded, if it has one and it's changed. */
-  update(presentation: Parameters<typeof getSoundtrack>[0], pageUrl: string): void {
-    this.soundtrack = getSoundtrack(presentation);
+  update(presentation: Presentation, pageUrl: string): void {
+    this.soundtrack = presentation.soundtrack;
+    this.isVideo = isTimedPresentation(presentation);
     this.legacyKey = `presenterEditor:markers:${new URL(pageUrl).pathname}:${presentation.title}`;
     this.legacyMarkers = loadLegacyMarkers(this.legacyKey);
     this.moveLegacyMarkers();
@@ -60,10 +65,6 @@ export class AudioTrack {
         (error) => console.warn("Could not load the soundtrack's waveform:", error),
       );
     }
-  }
-
-  get isVideo(): boolean {
-    return this.soundtrack !== null;
   }
 
   /** Where the audio is, as a time in the video, in milliseconds. */
@@ -130,9 +131,12 @@ export class AudioTrack {
           this.legacyMarkers);
   }
 
-  /** The soundtrack's file, the same whether or not its `src` starts with a slash */
+  /**
+   * The soundtrack's file, the same whether or not its `src` starts with a slash, or empty for a
+   * video without one
+   */
   private get markersKey(): string | undefined {
-    return this.soundtrack?.src.replace(/^\.?\//, "");
+    return this.isVideo ? (this.soundtrack?.src.replace(/^\.?\//, "") ?? "") : undefined;
   }
 
   addMarker(videoTime: number): void {

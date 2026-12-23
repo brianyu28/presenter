@@ -1,5 +1,5 @@
-import { h, replace } from "../../live/pages/shared/dom";
-import { ControllerState, slideTitle } from "../shared/ControllerState";
+import { ControllerState, slideTitle } from "../../controller/ControllerState";
+import { h, replace } from "../../ui/dom";
 import type { NavigatorHost } from "./startNavigator";
 
 export type Layout = "both" | "next";

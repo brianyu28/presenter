@@ -1,12 +1,13 @@
+import { blend } from "../../../computed/weighted";
 import { Line } from "../../../objects/Line";
 import { Text } from "../../../objects/Text";
 import { Alignment } from "../../../types/Alignment";
 import { Anchor } from "../../../types/Anchor";
 import { Position } from "../../../types/Position";
 import { SlideObject } from "../../../types/SlideObject";
+import { drawChangingOverlay } from "./annotations";
 import { ChartScene } from "./ChartScene";
 import { createLabel, createPath, getLabelOpacity, getMarkOpacity } from "./ChartStyle";
-import { drawChangingOverlay } from "./drawCartesian";
 import { blendInsets } from "./layout";
 import { drawLegend } from "./legend";
 import { clampUnit, lerp } from "./math";
@@ -24,18 +25,16 @@ const THINNEST_LABELLED = 0.03;
 
 /** Draws a pie or a donut in the chart's own coordinates, with a slice for each category. */
 export function drawPolar(scene: ChartScene): SlideObject[] {
-  const { chart, size, inks, model, layout, get, getAmount, measure } = scene;
+  const { chart, size, inks, model, layouts, get, getAmount, measure } = scene;
   const { fontSize } = chart;
   const { categories } = model;
   const objects: SlideObject[] = drawLegend(
     chart,
     categories.map(({ label, color, focus }) => ({ name: label, color, focus })),
-    layout.from.legend,
-    layout.to.legend,
-    layout.progress,
+    layouts.map(({ value, weight }) => ({ value: value.legend, weight })),
   );
 
-  const insets = blendInsets(layout.from.insets, layout.to.insets, layout.progress);
+  const insets = blendInsets(layouts, (layout) => layout.insets);
   const width = size.width - insets.left - insets.right;
   const height = size.height - insets.top - insets.bottom;
   const centerX = insets.left + width / 2;
@@ -53,24 +52,14 @@ export function drawPolar(scene: ChartScene): SlideObject[] {
   );
 
   // Slices are named beside them unless there's a legend, with their values under their names
-  const isNamed = (position: string) => (position === "none" ? 1 : 0);
-  const nameAmount = lerp(
-    isNamed(layout.from.legend.position),
-    isNamed(layout.to.legend.position),
-    layout.progress,
-  );
+  const nameAmount = blend(layouts, ({ legend }) => (legend.position === "none" ? 1 : 0));
   const valueAmount = getAmount("showValues");
   const lineHeight = fontSize * 1.15;
   const isBoth = nameAmount * valueAmount;
-  const compact = lerp(
-    layout.from.isPieCompact ? 1 : 0,
-    layout.to.isPieCompact ? 1 : 0,
-    layout.progress,
-  );
+  const compact = blend(layouts, ({ isPieCompact }) => (isPieCompact ? 1 : 0));
   const nameSizes = categories.map(
     ({ label }) =>
-      layout.to.pieNames.get(label) ??
-      layout.from.pieNames.get(label) ??
+      layouts.flatMap(({ value }) => value.pieNames.get(label) ?? []).at(-1) ??
       measure(createLabel(chart, label)),
   );
   const valueWidths = texts.map((text) => measure(createLabel(chart, text)).width);

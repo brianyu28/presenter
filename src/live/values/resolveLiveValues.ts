@@ -1,9 +1,9 @@
 import { Text } from "../../objects/Text";
+import { getCountingDecimals, VALUE_DECIMALS } from "../../text/getTextContent";
 import { Animate } from "../../types/Animate";
 import { Easing } from "../../types/Easing";
 import { SlideObject } from "../../types/SlideObject";
 import { isDeepEqual } from "../../utils/core/isDeepEqual";
-import { getCountingDecimals, VALUE_DECIMALS } from "../../utils/objects/text/getTextContent";
 import { liveStore } from "./liveStore";
 import { isLiveValue, LIVE_VALUE, LiveData, LiveValue, liveValueRegistry } from "./LiveValue";
 

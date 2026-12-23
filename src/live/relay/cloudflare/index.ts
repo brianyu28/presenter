@@ -12,13 +12,13 @@ import {
   refuseConnection,
   RelayConnection,
   RoomExport,
-  RoomMeta,
   RoomSummary,
 } from "../LiveRoom";
 import { NOT_FOUND_PAGE, RelayPage, relayPage } from "../pages";
 import { parseDuration } from "../parseDuration";
 import { DEFAULT_RELAY_LIMITS, SPARE_CONNECTIONS } from "../Relay";
 import { RelayAuth } from "../RelayAuth";
+import { RoomMeta } from "../RoomData";
 import { matchAdminPath, matchRelayPath } from "../routes";
 import { createInviteStore, Invite, RoomStorage } from "../storage";
 

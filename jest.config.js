@@ -1,4 +1,8 @@
 const moduleNameMapper = { "^three$": "<rootDir>/node_modules/three/build/three.module.js" };
+const packageModuleNameMapper = {
+  ...moduleNameMapper,
+  "^presenter$": "<rootDir>/src/index.ts",
+};
 const transformIgnorePatterns = ["/node_modules/(?!(.pnpm|d3-ease|marked|three)/)"];
 const diagnostics = { ignoreCodes: ["TS151001"] };
 
@@ -24,7 +28,7 @@ module.exports = {
           { tsconfig: "<rootDir>/packages/presenter-editor/tsconfig.json", diagnostics },
         ],
       },
-      moduleNameMapper,
+      moduleNameMapper: packageModuleNameMapper,
       transformIgnorePatterns,
     },
     {
@@ -37,7 +41,7 @@ module.exports = {
           { tsconfig: "<rootDir>/packages/presenter-code/tsconfig.json", diagnostics },
         ],
       },
-      moduleNameMapper: { ...moduleNameMapper, "^presenter$": "<rootDir>/src/index.ts" },
+      moduleNameMapper: packageModuleNameMapper,
       transformIgnorePatterns,
     },
   ],

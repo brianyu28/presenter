@@ -1,12 +1,12 @@
 import { UnifiedCanvasContext } from "../renderer/browser-canvas/types/UnifiedCanvasContext";
 import type { UnifiedImage } from "../renderer/browser-canvas/types/UnifiedImage";
-import { getTextBox } from "../renderer/browser-canvas/utils/text/getTextBox";
+import { getTextBox } from "../text/getTextBox";
 import { Size } from "../types/Size";
 import { SlideObject } from "../types/SlideObject";
 import { getObjectBounds } from "../utils/layout/getObjectBounds";
 import { ComputedObject, ComputedObjectContext, getObjectDefinition } from "./defineObject";
 import { getDrawingVersion } from "./drawingVersion";
-import { getSettledObject, separateTransitions } from "./transitions";
+import { getSettledObject, getSides, separateTransitions } from "./transitions";
 
 /** What's needed to draw computed objects, which comes from whatever is drawing the slide. */
 export interface ExpandOptions {
@@ -72,6 +72,11 @@ export function expandComputedObject(
   const ctx: ComputedObjectContext<object> = {
     slideSize: options.slideSize,
     transition: (key) => (transitions.get(key as string) as never) ?? null,
+    layouts: (keys, getLayout) =>
+      getSides(props, transitions, keys).map(({ value, weight }) => ({
+        value: getLayout(value),
+        weight,
+      })),
     measureText: (text) => getTextBox(text, options.ctx).bounds.size,
     boundsOf: (other) =>
       getObjectBounds(getState(other), { ...options, getCurrentObject: getState }, other),

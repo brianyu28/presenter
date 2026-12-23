@@ -1,4 +1,4 @@
-import type { Interpolator, Slide } from "presenter";
+import { getAnimationTimings, type Interpolator, Pause, type Slide } from "presenter";
 
 import type { ContentInterpolatorName } from "../../shared/protocol";
 import { areEqual } from "../values";
@@ -6,60 +6,15 @@ import { areEqual } from "../values";
 export type Build = Slide["animations"][number];
 export type Animation = Exclude<Build, unknown[]>;
 
-interface ScheduledPart {
-  readonly animation: Animation;
-  /** When the part starts if it doesn't have a delay, in milliseconds into the build */
-  readonly base: number;
-  /** When anything starts to change, after any delay */
-  readonly start: number;
-  readonly end: number;
-}
-
 /** Returns a build's animations as a list, even if there's only one. */
 export function getParts(build: Build | undefined): Animation[] {
   return build === undefined ? [] : Array.isArray(build) ? build : [build];
 }
 
-/** Returns when each part of a build happens, in the same way that Presenter.js works it out. */
-export function getSchedule(build: Build | undefined): ScheduledPart[] {
-  let base = 0;
-  return getParts(build).map((animation) => {
-    const partBase = base;
-    // Older versions of Presenter.js don't have delays for changes that happen at once
-    const delay = animation.type === "Pause" ? 0 : ((animation as { delay?: number }).delay ?? 0);
-    const start = base + delay;
-    const end = start + (animation.type === "Update" ? 0 : animation.duration);
-    if (isWaitedFor(animation)) {
-      base = end;
-    }
-    return { animation, base: partBase, start, end };
-  });
-}
-
-/** Whether the parts of a build after an animation wait for it to end before they start. */
-function isWaitedFor(animation: Animation): boolean {
-  return animation.type === "Pause" || (animation.type === "Animate" && animation.block);
-}
-
-/**
- * Returns when a part added after some of a build's parts would start without a delay, in
- * milliseconds into the build. That's when the last of them that's waited for ends.
- */
+/** Returns when a part added after some of a build's parts would start without a delay. */
 export function getBaseAfter(build: Build | undefined, partCount: number): number {
-  const previous = getSchedule(build)[partCount - 1];
-  return previous === undefined
-    ? 0
-    : isWaitedFor(previous.animation)
-      ? previous.end
-      : previous.base;
-}
-
-/** Returns how long a build takes, not including a pause at the end since nothing waits for it. */
-export function getDuration(build: Build | undefined): number {
-  const ends = getSchedule(build).map(({ animation, end }) =>
-    animation.type === "Pause" ? 0 : end,
-  );
-  return Math.max(0, ...ends);
+  const parts = [...getParts(build).slice(0, partCount), Pause(0)];
+  return getAnimationTimings(parts).at(-1)!.startTime;
 }
 
 const POSITION = /^(x|y|startX|startY|endX|endY)$/;

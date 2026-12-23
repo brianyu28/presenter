@@ -1,6 +1,11 @@
-import "../shared/base.css";
+import "../../../ui/base.css";
 import "./style.css";
 
+import { announce } from "../../../ui/announce";
+import { h, icon, load, prefersReducedMotion, replace, save } from "../../../ui/dom";
+import { openSheet } from "../../../ui/sheet";
+import { update } from "../../../ui/update";
+import { randomId } from "../../../utils/core/randomId";
 import { LiveSocket, LiveSocketError, LiveSocketStatus } from "../../client/LiveSocket";
 import { InputSpec } from "../../protocol/inputs";
 import {
@@ -10,12 +15,7 @@ import {
   LiveErrorCode,
   ServerMessage,
 } from "../../protocol/messages";
-import { announce } from "../shared/announce";
-import { h, icon, load, prefersReducedMotion, replace, save } from "../shared/dom";
-import { randomId } from "../shared/randomId";
-import { createStatus, ENDED, getRelayLocation, notice } from "../shared/relay";
-import { openSheet } from "../shared/sheet";
-import { update } from "../shared/update";
+import { createStatus, ENDED, getRelayLocation, notice } from "../relay";
 import { Card, CardContext, createCard } from "./cards";
 import { QuestionBoard } from "./QuestionBoard";
 

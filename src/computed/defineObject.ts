@@ -7,6 +7,7 @@ import { ObjectLoader } from "../types/ObjectLoader";
 import { ObjectType } from "../types/ObjectType";
 import { Size } from "../types/Size";
 import { SlideObject } from "../types/SlideObject";
+import { Weighted } from "./weighted";
 
 /** Where an object keeps its definition. Shared between copies of Presenter.js, and kept by spreads. */
 export const OBJECT_DEFINITION = Symbol.for(
@@ -35,6 +36,14 @@ export interface ComputedObjectContext<P> {
    * listed in `discrete`.
    */
   transition<K extends keyof P>(key: K): Transition<P[K]> | null;
+
+  /**
+   * Returns the layouts that the object is between while any of `keys` change, like 70% of the one
+   * before and 30% of the one after, or its only layout if none are. Blending them by weight keeps
+   * things moving smoothly, even if animations that overlap change different keys. List `keys` in
+   * `discrete` too if they include numbers.
+   */
+  layouts<T>(keys: readonly (keyof P)[], getLayout: (props: P) => T): readonly Weighted<T>[];
 
   /** Measures the size of a text object's box, as it would be drawn. */
   measureText(text: Text): Size;

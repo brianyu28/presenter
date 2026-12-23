@@ -1,10 +1,10 @@
-import "../shared/base.css";
+import "../../../ui/base.css";
 import "./style.css";
 
+import { h, load, plural, save } from "../../../ui/dom";
+import { place, update } from "../../../ui/update";
 import type { AdminInvite, AdminRooms, NewInvite } from "../../relay/admin";
 import type { RoomSummary } from "../../relay/LiveRoom";
-import { h, load, plural, save } from "../shared/dom";
-import { place, update } from "../shared/update";
 
 /** The relay's base, since the page is served at `<base>/admin`. */
 const base = location.pathname.replace(/\/admin\/?$/, "");

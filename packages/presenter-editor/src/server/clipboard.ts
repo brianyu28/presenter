@@ -2,8 +2,16 @@ import path from "path";
 
 import type { ImportDeclaration, Statement } from "@babel/types";
 
-import { Clip, ClipDefinition, ClipImport, ClipName } from "../shared/protocol";
-import { isReference, Located, Node, Variable, walk, withoutTypes } from "./ast";
+import { Clip, ClipDefinition, ClipImport } from "../shared/protocol";
+import {
+  isReference,
+  Located,
+  Node,
+  renameInExpression,
+  Variable,
+  walk,
+  withoutTypes,
+} from "./ast";
 import { getName } from "./bindings";
 import {
   findDeclaration,
@@ -43,24 +51,17 @@ export function copyItem(
   const text = code.slice(node.start, node.end) + suffix;
 
   const innerNames = getInnerNames(node);
-  const names: ClipName[] = [];
+  const names = new Set<string>();
   walk(node, (child, parent) => {
     if (isReference(child, parent) && !innerNames.has((child as Variable).name)) {
-      const { end, name, start } = child as Variable;
-      const isShorthand = parent?.type === "ObjectProperty" && parent.shorthand;
-      names.push({
-        name,
-        start: start - node.start,
-        end: end - node.start,
-        isShorthand,
-      });
+      names.add((child as Variable).name);
     }
   });
 
   const imports: ClipImport[] = [];
   const localNames = new Set<string>();
   const scopes = getAncestors(module, node).slice(1);
-  for (const name of new Set(names.map(({ name }) => name))) {
+  for (const name of names) {
     if (scopes.some((scope) => declaresInScope(scope, name))) {
       throw new EditorError(
         `This uses “${name}”, which is only defined in this slide's code, so it can't be copied.`,
@@ -93,14 +94,10 @@ export function copyItem(
       definitions.push({ name, clip, isObject: objectNames.has(name) });
     }
   }
-  const definedNames = new Set(definitions.map(({ name }) => name));
   const callee = node.type === "CallExpression" ? getCalleeName(node.callee) : null;
   return {
     text,
     definitions,
-    names: names.filter(
-      ({ name }) => imports.some(({ local }) => local === name) || definedNames.has(name),
-    ),
     imports,
     file: module.file,
     localNames: [...localNames],
@@ -185,17 +182,7 @@ export function pasteItem(
       imported === "*" ? findNamespace(module, from, local) : addImport(from, imported),
     );
   }
-  let text = clip.text;
-  for (const { end, isShorthand, name, start } of clip.names.toSorted(
-    (a, b) => b.start - a.start,
-  )) {
-    const newName = localNames.get(name) ?? name;
-    if (newName !== name) {
-      text =
-        text.slice(0, start) + (isShorthand ? `${name}: ${newName}` : newName) + text.slice(end);
-    }
-  }
-  return text;
+  return renameInExpression(clip.text, localNames);
 }
 
 /** Returns the names that code declares itself, like the parameters of a function in it. */

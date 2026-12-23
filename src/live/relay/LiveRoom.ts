@@ -1,5 +1,5 @@
 import { InputSpec, isValidInputId, isValidReaction, normalizeResponse } from "../protocol/inputs";
-import { LogEntry, ResponseLog } from "../protocol/log";
+import { LogEntry } from "../protocol/log";
 import {
   AudienceState,
   ClientMessage,
@@ -19,11 +19,12 @@ import {
   ServerMessage,
 } from "../protocol/messages";
 import { PublicQuestions, QuestionBoards } from "./QuestionBoards";
-import { ReactionCounts } from "./ReactionCounts";
-import { isRoomKey, randomToken, RelayAuth, RoomOwner, safeEqual } from "./RelayAuth";
-import { restoreLog } from "./restoreLog";
+import { randomToken, RelayAuth } from "./RelayAuth";
+import { RoomAccess } from "./RoomAccess";
+import { RoomData, RoomMeta, STORAGE_VERSION } from "./RoomData";
 import { sanitizeAudience } from "./sanitizeAudience";
 import { RoomStorage } from "./storage";
+import { ViewerLimits } from "./ViewerLimits";
 
 /** What a relay knows about a connection, which platforms keep with it, even while asleep. */
 export interface ConnectionInfo {
@@ -95,52 +96,6 @@ export interface LiveRoomOptions {
   readonly now?: () => number;
 }
 
-/** The version of what rooms store, to raise if it changes in a way older relays can't read. */
-const STORAGE_VERSION = 1;
-
-export interface RoomMeta {
-  readonly version: number;
-  readonly epoch: string;
-  readonly created: number;
-  /** Whose the room is, who decides whether its key works. */
-  readonly owner: RoomOwner;
-  /**
-   * What remotes join with, and what lets the presenter back in without a credential. It's kept as
-   * it is so that the presenter gets the same one on another computer, and remotes' links still work.
-   */
-  readonly key: string;
-  readonly lastPresenter: number;
-  /** The highest `seq` given out, since entries with higher ones may have been cleared. */
-  readonly lastSeq?: number;
-  /** Most entries the presenter asked the log to hold. */
-  readonly maxEntries?: number;
-  /** Whether a presenter gave back responses that the relay had lost, which only works once. */
-  readonly restored?: boolean;
-}
-
-/**
- * Makes rooms that were stored before they had owners ones that nobody has now, so that whoever has
- * the relay's secret can take them over.
- */
-function addOwner(meta: RoomMeta): RoomMeta {
-  return meta.version === undefined
-    ? {
-        ...meta,
-        version: STORAGE_VERSION,
-        owner: { type: "secret", fingerprint: "" },
-        key: randomToken(),
-      }
-    : meta;
-}
-
-/** How many entries a room's log holds, unless its presenter asks for a different number. */
-export const DEFAULT_ROOM_ENTRIES = 10_000;
-
-interface KeptMessage {
-  readonly to: LiveAudience;
-  readonly data: unknown;
-}
-
 /** What a presenter has sent so far of a log that the relay lost. */
 interface Restore {
   readonly entries: unknown[];
@@ -150,21 +105,14 @@ interface Restore {
 
 /** How long viewers can join after the presenter was last connected. */
 const JOIN_WINDOW = 24 * 60 * 60 * 1000;
-const MAX_KEPT_CHANNELS = 32;
 const CHANNEL_PATTERN = /^[a-z][a-z0-9-]{0,31}$/;
 const PARTICIPANT_PATTERN = /^[A-Za-z0-9_-]{8,64}$/;
 const MAX_NAME_LENGTH = 40;
 const BROADCAST_DELAY = 250;
-/** How many messages a viewer can send at once, before the per-second limit applies. */
-const VIEWER_BURST = 10;
-/** How many refused messages end a viewer's connection. */
-const MAX_REFUSED_MESSAGES = 200;
 /** How many questions a viewer can have waiting for an answer, on one input. */
 const MAX_WAITING_QUESTIONS = 20;
 /** The longest log a presenter can give back, in characters of JSON. */
 const MAX_RESTORE_SIZE = 32 * 1024 * 1024;
-/** How long to wait before looking again for entries to remove from a full log. */
-const COMPACT_INTERVAL = 1000;
 /** Reactions come in bursts, so their totals are stored at most this often. */
 const REACTIONS_SAVE_DELAY = 2000;
 
@@ -181,31 +129,26 @@ const AUDIENCES: readonly LiveAudience[] = ["all", "viewers", "remotes", "presen
 export class LiveRoom {
   private readonly options: LiveRoomOptions;
   private readonly now: () => number;
-  private loading: Promise<void> | null = null;
-  private queue: Promise<void> = Promise.resolve();
-
-  private meta: RoomMeta | null = null;
-  private audience: AudienceState | null = null;
-  private readonly kept = new Map<string, KeptMessage>();
-  private log = new ResponseLog();
-  private readonly reactions = new ReactionCounts();
-  /** Inputs where only each viewer's latest response counts. */
-  private singleInputs = new Set<string>();
+  private readonly data: RoomData;
+  private readonly access: RoomAccess;
+  private readonly viewerLimits: ViewerLimits;
   private readonly boards = new QuestionBoards();
+  private queue: Promise<void> = Promise.resolve();
 
   /** Connections that the room closed, whose last messages may still arrive. */
   private readonly ended = new WeakSet<RelayConnection>();
-  private readonly rates = new WeakMap<RelayConnection, { tokens: number; time: number }>();
-  private readonly refusals = new WeakMap<RelayConnection, number>();
   private readonly restores = new WeakMap<RelayConnection, Restore>();
   private presenceTimer: ReturnType<typeof setTimeout> | null = null;
   private reactionsTimer: ReturnType<typeof setTimeout> | null = null;
   private readonly boardTimers = new Map<string, ReturnType<typeof setTimeout>>();
-  private lastCompact = -Infinity;
 
   constructor(options: LiveRoomOptions) {
     this.options = options;
     this.now = options.now ?? Date.now;
+    const { auth, limits, name, storage } = options;
+    this.data = new RoomData(name, storage, limits.logEntries, this.now);
+    this.access = new RoomAccess(name, auth);
+    this.viewerLimits = new ViewerLimits(limits.viewerMessagesPerSecond, this.now);
   }
 
   get name(): string {
@@ -233,9 +176,9 @@ export class LiveRoom {
         return;
       }
       this.schedulePresence();
-      if (role === "presenter" && this.meta !== null) {
-        await this.saveMeta({ ...this.meta, lastPresenter: left });
-        this.options.onMetaChange?.(this.meta);
+      if (role === "presenter" && this.data.meta !== null) {
+        await this.data.saveMeta({ ...this.data.meta, lastPresenter: left });
+        this.options.onMetaChange?.(this.data.meta);
       }
     }).catch(() => {});
   }
@@ -249,49 +192,13 @@ export class LiveRoom {
     });
   }
 
-  private load(): Promise<void> {
-    this.loading ??= this.read().catch((error: unknown) => {
-      this.loading = null;
-      throw error;
-    });
-    return this.loading;
-  }
-
-  private async read(): Promise<void> {
-    const { storage } = this.options;
-    const [meta, audience, singleInputs, reactions, kept, entries] = await Promise.all([
-      storage.get<RoomMeta>("meta"),
-      storage.get<AudienceState>("audience"),
-      storage.get<string[]>("single-inputs"),
-      storage.get<ReactionTotals>("reactions"),
-      storage.list<KeptMessage>("kept:"),
-      storage.list<LogEntry>("log:"),
-    ]);
-    if (meta !== undefined && meta.version > STORAGE_VERSION) {
-      throw new Error(`The room ${this.name} was stored by a newer version of Presenter.js.`);
-    }
-    this.meta = meta === undefined ? null : addOwner(meta);
-    this.audience = audience ?? null;
-    this.singleInputs = new Set(singleInputs);
-    this.reactions.addTotals(reactions);
-    for (const [key, message] of kept) {
-      this.kept.set(key.slice("kept:".length), message);
-    }
-    this.log = new ResponseLog(Array.from(entries.values()), meta?.lastSeq ?? 0);
-  }
-
-  /** The most entries this room's log can hold. */
-  private get maxEntries(): number {
-    return Math.min(this.meta?.maxEntries ?? DEFAULT_ROOM_ENTRIES, this.options.limits.logEntries);
-  }
-
   /** When the room's data will be deleted, or `null` if never or while the presenter is here. */
   private expiresAt(): number | null {
     const { expireAfter = null } = this.options;
-    if (this.meta === null || expireAfter === null || this.hasPresenter()) {
+    if (this.data.meta === null || expireAfter === null || this.hasPresenter()) {
       return null;
     }
-    return this.meta.lastPresenter + expireAfter;
+    return this.data.meta.lastPresenter + expireAfter;
   }
 
   private isExpired(): boolean {
@@ -304,42 +211,20 @@ export class LiveRoom {
     return this.hasPresenter() ? this.now() : meta.lastPresenter;
   }
 
-  private saveMeta(meta: RoomMeta): Promise<void> {
-    this.meta = meta;
-    return this.options.storage.put({ meta });
-  }
-
   /** Returns what the room holds, or `null` if it was never opened. */
   summary(): Promise<RoomSummary | null> {
     return this.enqueue(async () => {
-      if (this.meta === null) {
+      if (this.data.meta === null) {
         return null;
-      }
-      let bytes = JSON.stringify([this.meta, this.audience, this.reactions.totals()]).length;
-      let responses = 0;
-      const answered = new Set<string>();
-      for (const entry of this.log.entries) {
-        bytes += JSON.stringify(entry).length;
-        if (entry.kind === "response") {
-          const answer = `${entry.input} ${entry.participant}`;
-          if (!this.singleInputs.has(entry.input) || !answered.has(answer)) {
-            responses++;
-            answered.add(answer);
-          }
-        }
-      }
-      for (const message of this.kept.values()) {
-        bytes += JSON.stringify(message).length;
       }
       return {
         name: this.name,
-        created: this.meta.created,
-        lastPresenter: this.lastPresenter(this.meta),
+        created: this.data.meta.created,
+        lastPresenter: this.lastPresenter(this.data.meta),
         expires: this.expiresAt(),
-        responses,
-        entries: this.log.entries.length,
-        maxEntries: this.maxEntries,
-        bytes,
+        ...this.data.measure(),
+        entries: this.data.log.entries.length,
+        maxEntries: this.data.maxEntries,
         presence: this.getPresence(),
       };
     });
@@ -348,16 +233,16 @@ export class LiveRoom {
   /** Returns the room's responses and what the audience was shown, or `null` if never opened. */
   export(): Promise<RoomExport | null> {
     return this.enqueue(async () =>
-      this.meta === null
+      this.data.meta === null
         ? null
         : {
             room: this.name,
             exported: this.now(),
-            created: this.meta.created,
-            lastPresenter: this.lastPresenter(this.meta),
-            audience: this.audience,
-            entries: this.log.entries,
-            reactions: this.reactions.totals(),
+            created: this.data.meta.created,
+            lastPresenter: this.lastPresenter(this.data.meta),
+            audience: this.data.audience,
+            entries: this.data.log.entries,
+            reactions: this.data.reactions.totals(),
           },
     );
   }
@@ -375,7 +260,7 @@ export class LiveRoom {
   /** Disconnects the presenter and remotes if whose room it is may no longer open it. */
   checkOwner(): Promise<void> {
     return this.enqueue(async () => {
-      if (this.meta === null || (await this.options.auth.isAllowed(this.meta.owner))) {
+      if (this.data.meta === null || (await this.options.auth.isAllowed(this.data.meta.owner))) {
         return;
       }
       for (const connection of this.options.connections()) {
@@ -388,7 +273,7 @@ export class LiveRoom {
   }
 
   private async deleteNow(): Promise<boolean> {
-    const hadData = this.meta !== null;
+    const hadData = this.data.meta !== null;
     for (const connection of this.options.connections()) {
       const role = connection.info?.role;
       // Viewers can keep trying, in case it's opened again, but the others' key is gone
@@ -420,19 +305,13 @@ export class LiveRoom {
       clearTimeout(this.reactionsTimer);
       this.reactionsTimer = null;
     }
-    await this.options.storage.deleteAll();
-    this.meta = null;
-    this.audience = null;
-    this.kept.clear();
-    this.log = new ResponseLog();
-    this.reactions.clear(null);
-    this.singleInputs.clear();
+    await this.data.wipe();
     this.boards.forget();
   }
 
   /** Runs work after the room has loaded, in turn with its messages. */
   private enqueue<T>(work: () => Promise<T>): Promise<T> {
-    const result = this.queue.then(() => this.load()).then(work);
+    const result = this.queue.then(() => this.data.load()).then(work);
     this.queue = result.then(
       () => undefined,
       (error: unknown) => console.error("Live relay:", error),
@@ -454,7 +333,7 @@ export class LiveRoom {
       return;
     }
 
-    if (info?.role === "viewer" && !this.takeToken(connection)) {
+    if (info?.role === "viewer" && !this.viewerLimits.allowMessage(connection)) {
       this.refuse(connection, "too-many-messages", "Slow down a little.", subjectOf(text));
       return;
     }
@@ -513,9 +392,9 @@ export class LiveRoom {
     if (this.isExpired()) {
       await this.wipe();
     }
-    const access = await this.openAs(message);
+    const access = await this.access.open(this.data.meta, message);
     if (access === null) {
-      this.refuse(connection, "not-allowed", this.whyNotOpened(message));
+      this.refuse(connection, "not-allowed", this.access.whyNotOpened(this.data.meta, message));
       return;
     }
     if (this.options.isRelayFull?.()) {
@@ -524,19 +403,19 @@ export class LiveRoom {
     }
 
     const { maxEntries } = message;
-    await this.saveMeta({
+    await this.data.saveMeta({
       version: STORAGE_VERSION,
-      epoch: this.meta?.epoch ?? randomToken(8),
-      created: this.meta?.created ?? this.now(),
+      epoch: this.data.meta?.epoch ?? randomToken(8),
+      created: this.data.meta?.created ?? this.now(),
       ...access,
       lastPresenter: this.now(),
-      lastSeq: this.log.lastSeq,
+      lastSeq: this.data.log.lastSeq,
       ...(typeof maxEntries === "number" && Number.isInteger(maxEntries) && maxEntries > 0
         ? { maxEntries }
         : {}),
-      ...(this.meta?.restored ? { restored: true } : {}),
+      ...(this.data.meta?.restored ? { restored: true } : {}),
     });
-    this.options.onMetaChange?.(this.meta);
+    this.options.onMetaChange?.(this.data.meta);
 
     // Only one presenter at a time: a reloaded laptop replaces its old connection
     for (const other of this.options.connections()) {
@@ -551,52 +430,9 @@ export class LiveRoom {
     this.schedulePresence();
   }
 
-  private whyNotOpened({ credential }: JoinMessage): string {
-    const advice = "give the presentation's `live` option a different `room`.";
-    if (this.options.auth.open) {
-      return `Someone else has opened a room with this name, so ${advice}`;
-    }
-    if (credential === undefined) {
-      return "Opening this room needs the relay's secret, or an invite.";
-    }
-    const reason = "That relay secret or invite can't open this room.";
-    return this.meta === null ? reason : `${reason} If it's someone else's, ${advice}`;
-  }
-
-  /**
-   * Returns whose the room is and its key, for a presenter who may open it, or `null` for one who
-   * may not. An invite opens new rooms, and ones that the same invite opened before.
-   */
-  private async openAs(message: JoinMessage): Promise<Pick<RoomMeta, "owner" | "key"> | null> {
-    const { auth } = this.options;
-    const { meta } = this;
-    const identity = await auth.identify(this.name, message.credential);
-
-    if (meta === null) {
-      const owner: RoomOwner | null = identity ?? (auth.open ? { type: "open" } : null);
-      return owner === null
-        ? null
-        : { owner, key: isRoomKey(message.key) ? message.key : randomToken() };
-    }
-
-    const { owner, key } = meta;
-    if (await auth.isAllowed(owner)) {
-      const isOwner =
-        identity?.type === "secret" ||
-        (identity?.type === "invite" && owner.type === "invite" && identity.id === owner.id) ||
-        safeEqual(message.key, key);
-      return isOwner ? { owner, key } : null;
-    }
-    // Whoever had the room can't open it any more, and knows its key, so it gets a new one
-    return identity?.type === "secret" ? { owner: identity, key: randomToken() } : null;
-  }
-
   private async joinAsRemote(connection: RelayConnection, message: JoinMessage): Promise<void> {
-    if (
-      this.meta === null ||
-      !safeEqual(message.key, this.meta.key) ||
-      !(await this.options.auth.isAllowed(this.meta.owner))
-    ) {
+    const { meta } = this.data;
+    if (meta === null || !(await this.access.canControl(meta, message.key))) {
       this.refuse(connection, "not-allowed", "This remote's link is out of date. Scan it again.");
       return;
     }
@@ -609,7 +445,7 @@ export class LiveRoom {
   }
 
   private joinAsViewer(connection: RelayConnection, message: JoinMessage): void {
-    if (this.meta === null || this.now() - this.lastPresenter(this.meta) > JOIN_WINDOW) {
+    if (this.data.meta === null || this.now() - this.lastPresenter(this.data.meta) > JOIN_WINDOW) {
       this.refuse(connection, "room-not-found", "This presentation hasn't started, or has ended.");
       return;
     }
@@ -626,9 +462,9 @@ export class LiveRoom {
     connection.info = { role: "viewer", participant, name: cleanName(message.name) };
     send(connection, this.hello(connection, "viewer"));
     this.sendAudience(connection, "viewer");
-    send(connection, { type: "mine", responses: this.log.responsesBy(participant) });
+    send(connection, { type: "mine", responses: this.data.log.responsesBy(participant) });
     for (const input of this.publicQuestions()) {
-      send(connection, this.boards.forNewViewer(this.log, input));
+      send(connection, this.boards.forNewViewer(this.data.log, input));
       send(connection, this.ownQuestions(input, participant));
     }
     this.schedulePresence();
@@ -652,14 +488,9 @@ export class LiveRoom {
           this.refuse(connection, "bad-message", "That isn't someone to publish to.", about);
           return;
         }
-        if (keep === true) {
-          if (!this.kept.has(channel) && this.kept.size >= MAX_KEPT_CHANNELS) {
-            this.refuse(connection, "bad-message", "Too many channels are kept.", about);
-            return;
-          }
-          const kept: KeptMessage = { to, data };
-          this.kept.set(channel, kept);
-          await this.options.storage.put({ [`kept:${channel}`]: kept });
+        if (keep === true && !(await this.data.keep(channel, { to, data }))) {
+          this.refuse(connection, "bad-message", "Too many channels are kept.", about);
+          return;
         }
         this.broadcast(
           { type: "message", channel, data },
@@ -676,7 +507,7 @@ export class LiveRoom {
       }
       case "review": {
         const { entry, approved, answered, featured } = message;
-        if (typeof entry !== "number" || !this.log.hasResponse(entry)) {
+        if (typeof entry !== "number" || !this.data.log.hasResponse(entry)) {
           return;
         }
         await this.append({
@@ -686,10 +517,12 @@ export class LiveRoom {
           ...(typeof answered === "boolean" ? { answered } : {}),
           ...(typeof featured === "boolean" ? { featured } : {}),
         });
-        const input = this.publicQuestions().find((open) => open.id === this.log.inputOf(entry));
+        const input = this.publicQuestions().find(
+          (open) => open.id === this.data.log.inputOf(entry),
+        );
         if (input !== undefined) {
           this.scheduleBoard(input.id);
-          this.sendOwnQuestions(input, this.log.participantOf(entry));
+          this.sendOwnQuestions(input, this.data.log.participantOf(entry));
         }
         return;
       }
@@ -700,11 +533,11 @@ export class LiveRoom {
           return;
         }
         await this.append({ kind: "clear", input });
-        await this.compact();
-        this.reactions.clear(input);
+        await this.data.compact();
+        this.data.reactions.clear(input);
         await this.saveReactions();
         this.broadcast(
-          { type: "reaction-totals", totals: this.reactions.totals() },
+          { type: "reaction-totals", totals: this.data.reactions.totals() },
           (role) => role !== "viewer",
         );
         this.sendViewersTheirs();
@@ -732,9 +565,7 @@ export class LiveRoom {
     }
     const { audience, problems } = result;
     const before = new Map(this.publicQuestions().map((input) => [input.id, input.moderated]));
-    this.audience = audience;
-    await this.options.storage.put({ audience });
-    await this.noteSingleInputs(audience.inputs);
+    await this.data.saveAudience(audience);
     this.broadcast({ type: "audience", audience }, (role) => role !== "presenter");
 
     for (const input of this.publicQuestions()) {
@@ -752,25 +583,6 @@ export class LiveRoom {
     }
     if (problems.length > 0) {
       this.refuse(connection, "bad-message", problems.join(" "), about);
-    }
-  }
-
-  /** Remembers which inputs take one answer from each viewer, to know which answers were replaced. */
-  private async noteSingleInputs(inputs: readonly InputSpec[]): Promise<void> {
-    let isChanged = false;
-    for (const { id, kind, allowMultiple } of inputs) {
-      const isSingle = kind !== "reactions" && !allowMultiple;
-      if (isSingle !== this.singleInputs.has(id)) {
-        isChanged = true;
-        if (isSingle) {
-          this.singleInputs.add(id);
-        } else {
-          this.singleInputs.delete(id);
-        }
-      }
-    }
-    if (isChanged) {
-      await this.options.storage.put({ "single-inputs": Array.from(this.singleInputs) });
     }
   }
 
@@ -804,21 +616,7 @@ export class LiveRoom {
     }
     this.restores.delete(connection);
 
-    const { meta } = this;
-    // A room can only have lost its log once, and giving it back again would repeat it
-    if (meta !== null && meta.restored !== true) {
-      const before = this.log.entries;
-      this.log = restoreLog(parts.entries, this.log, this.options.limits.logEntries, (input) =>
-        this.singleInputs.has(input),
-      );
-      this.reactions.addTotals(parts.reactions);
-      const entries = new Map(this.log.entries.map((entry) => [logKey(entry.seq), entry]));
-      await this.options.storage.put(Object.fromEntries(entries));
-      await this.options.storage.delete(
-        before.map((entry) => logKey(entry.seq)).filter((key) => !entries.has(key)),
-      );
-      await this.saveMeta({ ...meta, lastSeq: this.log.lastSeq, restored: true });
-      await this.saveReactions();
+    if (await this.data.restore(parts.entries, parts.reactions)) {
       this.boards.forget();
       this.sendViewersTheirs();
     }
@@ -829,36 +627,9 @@ export class LiveRoom {
     }
   }
 
-  /** Deletes entries that no longer matter, returning whether there were any. */
-  private async compact(): Promise<boolean> {
-    const removed = this.log.compact((input) => this.singleInputs.has(input));
-    if (removed.length === 0 || this.meta === null) {
-      return false;
-    }
-    // Numbers aren't reused, even if the latest entries were removed
-    await this.saveMeta({ ...this.meta, lastSeq: this.log.lastSeq });
-    await this.options.storage.delete(removed.map((entry) => logKey(entry.seq)));
-    return true;
-  }
-
-  /** Whether the log can take another entry, after making room if it's full and that can help. */
-  private async hasRoom(): Promise<boolean> {
-    if (this.log.entries.length < this.maxEntries) {
-      return true;
-    }
-    // Looking reads the whole log, which would be slow to do for every message
-    const now = this.now();
-    if (now - this.lastCompact < COMPACT_INTERVAL) {
-      return false;
-    }
-    this.lastCompact = now;
-    await this.compact();
-    return this.log.entries.length < this.maxEntries;
-  }
-
   /** A viewer's name, for their responses. Presentations that don't ask for names don't keep them. */
   private nameOf(info: ConnectionInfo): string | null {
-    return this.audience?.names === "off" ? null : info.name;
+    return this.data.audience?.names === "off" ? null : info.name;
   }
 
   private async receiveFromViewer(
@@ -878,7 +649,7 @@ export class LiveRoom {
           refuse("input-closed", "That question has closed.");
           return;
         }
-        if (this.audience?.names === "required" && info.name === null) {
+        if (this.data.audience?.names === "required" && info.name === null) {
           refuse("name-required", "Add your name before answering.");
           return;
         }
@@ -888,7 +659,7 @@ export class LiveRoom {
           return;
         }
         if (input.kind === "questions") {
-          const { items } = this.log.ownQuestions(input.id, participant, input.moderated);
+          const { items } = this.data.log.ownQuestions(input.id, participant, input.moderated);
           if (items.filter((item) => !item.answered).length >= MAX_WAITING_QUESTIONS) {
             refuse(
               "too-many-messages",
@@ -897,7 +668,7 @@ export class LiveRoom {
             return;
           }
         }
-        if (!(await this.hasRoom())) {
+        if (!(await this.data.hasRoom())) {
           refuse("log-full", "This presentation can't take more answers.");
           return;
         }
@@ -918,14 +689,14 @@ export class LiveRoom {
       case "vote": {
         const { entry } = message;
         const up = message.up === true;
-        const inputId = typeof entry === "number" ? this.log.inputOf(entry) : null;
+        const inputId = typeof entry === "number" ? this.data.log.inputOf(entry) : null;
         const input = inputId === null ? null : this.openInput(inputId);
         if (input === null || !isPublicQuestions(input)) {
           refuse("input-closed", "That question isn't open for votes.");
           return;
         }
-        if (this.log.hasVoted(entry, participant) !== up) {
-          if (!(await this.hasRoom())) {
+        if (this.data.log.hasVoted(entry, participant) !== up) {
+          if (!(await this.data.hasRoom())) {
             refuse("log-full", "This presentation can't take more votes.");
             return;
           }
@@ -952,7 +723,7 @@ export class LiveRoom {
           name: this.nameOf(info),
           time: this.now(),
         };
-        this.reactions.add(input.id, message.emoji);
+        this.data.reactions.add(input.id, message.emoji);
         this.scheduleReactionsSave();
         this.broadcast({ type: "reaction", reaction }, (role) => role !== "viewer");
         if (input.public) {
@@ -974,11 +745,9 @@ export class LiveRoom {
   }
 
   /** Adds an entry to the log and sends it to the presenter and remotes. */
-  private async append(entry: DistributiveOmit<LogEntry, "seq" | "time">): Promise<void> {
-    const full = { ...entry, seq: this.log.lastSeq + 1, time: this.now() } as LogEntry;
-    this.log.add(full);
-    await this.options.storage.put({ [logKey(full.seq)]: full });
-    this.broadcast({ type: "log", entries: [full], reset: false }, (role) => role !== "viewer");
+  private async append(entry: Parameters<RoomData["append"]>[0]): Promise<void> {
+    const entries = [await this.data.append(entry)];
+    this.broadcast({ type: "log", entries, reset: false }, (role) => role !== "viewer");
   }
 
   private scheduleReactionsSave(): void {
@@ -992,10 +761,7 @@ export class LiveRoom {
       clearTimeout(this.reactionsTimer);
       this.reactionsTimer = null;
     }
-    // The room may have been deleted since
-    return this.meta === null
-      ? Promise.resolve()
-      : this.options.storage.put({ reactions: this.reactions.totals() });
+    return this.data.saveReactions();
   }
 
   /** Tells the presenter where phones can reach the relay, after that changes. */
@@ -1017,25 +783,25 @@ export class LiveRoom {
       protocol: LIVE_PROTOCOL_VERSION,
       role,
       room: this.name,
-      epoch: this.meta?.epoch ?? "",
+      epoch: this.data.meta?.epoch ?? "",
       ...(key === undefined ? {} : { key }),
       publicUrl: this.getPublicUrl(connection),
-      limits: { ...this.options.limits, logEntries: this.maxEntries },
+      limits: { ...this.options.limits, logEntries: this.data.maxEntries },
     };
   }
 
   /** Sends the presenter or a remote every response and how many reactions there were. */
   private sendResponses(connection: RelayConnection): void {
-    send(connection, { type: "log", entries: this.log.entries, reset: true });
-    send(connection, { type: "reaction-totals", totals: this.reactions.totals() });
+    send(connection, { type: "log", entries: this.data.log.entries, reset: true });
+    send(connection, { type: "reaction-totals", totals: this.data.reactions.totals() });
   }
 
   /** Sends a newcomer what the audience sees, and the latest message on their kept channels. */
   private sendAudience(connection: RelayConnection, role: LiveRole): void {
-    if (this.audience !== null) {
-      send(connection, { type: "audience", audience: this.audience });
+    if (this.data.audience !== null) {
+      send(connection, { type: "audience", audience: this.data.audience });
     }
-    for (const [channel, { to, data }] of this.kept) {
+    for (const [channel, { to, data }] of this.data.kept) {
       if (isAudience(role, to)) {
         send(connection, { type: "message", channel, data });
       }
@@ -1049,7 +815,7 @@ export class LiveRoom {
       this.sendBoard(input);
     }
     for (const [viewer, participant] of this.viewers()) {
-      send(viewer, { type: "mine", responses: this.log.responsesBy(participant) });
+      send(viewer, { type: "mine", responses: this.data.log.responsesBy(participant) });
       for (const input of questions) {
         send(viewer, this.ownQuestions(input, participant));
       }
@@ -1057,12 +823,12 @@ export class LiveRoom {
   }
 
   private openInput(id: unknown): InputSpec | null {
-    return this.audience?.inputs.find((input) => input.id === id) ?? null;
+    return this.data.audience?.inputs.find((input) => input.id === id) ?? null;
   }
 
   /** Open inputs whose questions viewers see. */
   private publicQuestions(): PublicQuestions[] {
-    return (this.audience?.inputs ?? []).filter(isPublicQuestions);
+    return (this.data.audience?.inputs ?? []).filter(isPublicQuestions);
   }
 
   /** Joined viewers, with their participant ids. */
@@ -1144,7 +910,7 @@ export class LiveRoom {
   private sendBoard(input: PublicQuestions): void {
     clearTimeout(this.boardTimers.get(input.id));
     this.boardTimers.delete(input.id);
-    const message = this.boards.update(this.log, input);
+    const message = this.boards.update(this.data.log, input);
     if (message !== null) {
       this.broadcast(message, (role) => role === "viewer");
     }
@@ -1163,22 +929,8 @@ export class LiveRoom {
     return {
       type: "own-questions",
       input: input.id,
-      ...this.log.ownQuestions(input.id, participant, input.moderated),
+      ...this.data.log.ownQuestions(input.id, participant, input.moderated),
     };
-  }
-
-  private takeToken(connection: RelayConnection): boolean {
-    const now = this.now();
-    const rate = this.options.limits.viewerMessagesPerSecond;
-    const bucket = this.rates.get(connection) ?? { tokens: VIEWER_BURST, time: now };
-    bucket.tokens = Math.min(VIEWER_BURST, bucket.tokens + ((now - bucket.time) / 1000) * rate);
-    bucket.time = now;
-    this.rates.set(connection, bucket);
-    if (bucket.tokens < 1) {
-      return false;
-    }
-    bucket.tokens -= 1;
-    return true;
   }
 
   /** Refuses a message, or the whole connection for errors that end it. */
@@ -1195,13 +947,9 @@ export class LiveRoom {
       return;
     }
     send(connection, { type: "error", code, message, ...(about ? { about } : {}) });
-    if (connection.info?.role === "viewer") {
-      const refusals = (this.refusals.get(connection) ?? 0) + 1;
-      this.refusals.set(connection, refusals);
-      if (refusals > MAX_REFUSED_MESSAGES) {
-        this.end(connection, CLOSE_CODES.refused, "Too many refused messages.");
-        this.schedulePresence();
-      }
+    if (connection.info?.role === "viewer" && !this.viewerLimits.allowRefusal(connection)) {
+      this.end(connection, CLOSE_CODES.refused, "Too many refused messages.");
+      this.schedulePresence();
     }
   }
 
@@ -1211,8 +959,6 @@ export class LiveRoom {
     connection.close(code, reason);
   }
 }
-
-type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
 
 /** Closes a connection that can't join, or can't stay, after saying why. */
 export function refuseConnection(
@@ -1278,11 +1024,6 @@ function cleanName(name: unknown): string | null {
   }
   const cleaned = name.trim().replace(/\s+/g, " ").slice(0, MAX_NAME_LENGTH);
   return cleaned.length > 0 ? cleaned : null;
-}
-
-/** Log keys sort in order of `seq`. */
-function logKey(seq: number): string {
-  return `log:${String(seq).padStart(10, "0")}`;
 }
 
 const encoder = new TextEncoder();

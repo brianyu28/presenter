@@ -1,4 +1,9 @@
-import type { SlideObject } from "presenter";
+import {
+  getAnimationTimings,
+  getPresentationTimeline,
+  getSlideTransitionDuration,
+  type SlideObject,
+} from "presenter";
 
 import type {
   ComponentCall,
@@ -24,13 +29,12 @@ import {
   getEasingMember,
   getPartText,
   getParts,
-  getSchedule,
   getContentInterpolator,
 } from "./animations";
 import { ARRAY_METHOD } from "./CurrentBuild";
 import { createEasingPicker } from "./easingPicker";
 import { Timeline, TimelineBuild, TimelinePart, TimelineVideo, Timing } from "./Timeline";
-import { getBuildStart, getSlideSpans, getTransitionDuration } from "./video";
+import { getBuildStart } from "./video";
 
 /** How long new pauses are, in milliseconds */
 const DEFAULT_PAUSE = 500;
@@ -114,18 +118,20 @@ export class AnimationControls {
         canMove: this.editor.build.getBuild(index + 1)?.found.count === 1,
       };
     });
-    const schedule = getSchedule(slide.animations[this.editor.position.buildIndex - 1]);
+    const schedule = getAnimationTimings(
+      slide.animations[this.editor.position.buildIndex - 1] ?? [],
+    );
     const parts = this.editor.build.partGroups.map(({ count, startIndex }): TimelinePart => {
       const scheduled = schedule.slice(startIndex, startIndex + count);
-      const { animation, base } = scheduled[0]!;
+      const { animation, startTime } = scheduled[0]!;
       const { type } = animation;
       const canTime = count === 1 && this.editor.build.getAnimationCall(animation) !== null;
       const creator = canTime ? null : this.getCreatorTiming(startIndex);
-      const start = Math.min(...scheduled.map((part) => part.start));
-      const end = Math.max(...scheduled.map((part) => part.end));
+      const start = Math.min(...scheduled.map((part) => part.changeTime));
+      const end = Math.max(...scheduled.map((part) => part.endTime));
       return {
         ...this.editor.build.describeAnimations(scheduled.map((part) => part.animation)),
-        base,
+        base: startTime,
         start,
         end,
         kind: start === end ? "change" : count === 1 && type === "Pause" ? "pause" : "animation",
@@ -148,7 +154,7 @@ export class AnimationControls {
     const { position, session } = this.editor;
     this.timeline.setVideo(this.getVideo());
     this.timeline.setTransition(
-      session !== null && getTransitionDuration(session.presentation, position.slideIndex) > 0,
+      session !== null && getSlideTransitionDuration(session.presentation, position.slideIndex) > 0,
     );
     const activeIndex = this.editor.build.partGroups.findIndex(
       ({ count, startIndex }) =>
@@ -205,18 +211,17 @@ export class AnimationControls {
   /** What the timeline shows about the slide's place in the video, if it's a video. */
   private getVideo(): TimelineVideo | null {
     const { audio, position, session, slide } = this.editor;
-    const { soundtrack, waveform } = audio;
-    if (soundtrack === null || session === null || slide === null) {
+    if (!audio.isVideo || session === null || slide === null) {
       return null;
     }
-    const spans = getSlideSpans(session.presentation);
-    const span = spans[position.slideIndex] ?? { start: 0, end: 0 };
+    const { slides } = getPresentationTimeline(session.presentation);
+    const { start, end } = slides[position.slideIndex] ?? { start: 0, end: 0 };
     return {
-      slideStart: span.start,
-      slideDuration: span.end - span.start,
+      slideStart: start,
+      slideDuration: end - start,
       buildOffset: getBuildStart(session.presentation, position.slideIndex, position.buildIndex),
-      waveform,
-      audioStart: soundtrack.start,
+      waveform: audio.waveform,
+      audioStart: audio.soundtrack?.start ?? null,
       markers: audio.markers,
       slideIndex: position.slideIndex,
     };

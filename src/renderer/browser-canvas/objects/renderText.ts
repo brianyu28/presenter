@@ -1,19 +1,19 @@
 import { Rectangle } from "../../../objects/Rectangle";
 import { Text } from "../../../objects/Text";
+import { getParagraphOpacity } from "../../../text/getParagraphOpacity";
+import { getTextBox, TextBox } from "../../../text/getTextBox";
+import { isTextBoxVisible } from "../../../text/getTextBoxStyle";
+import { getUnitsLength } from "../../../text/getTextContentLength";
+import { getTextScriptVariant } from "../../../text/getTextScriptVariant";
+import { getTextStyleFromText } from "../../../text/getTextStyleFromText";
+import { setContextWithTextStyle } from "../../../text/setContextWithTextStyle";
 import { Alignment } from "../../../types/Alignment";
 import { Anchor } from "../../../types/Anchor";
 import { TextUnit } from "../../../types/TextUnit";
 import { assertNever } from "../../../utils/core/assertNever";
-import { getParagraphOpacity } from "../../../utils/objects/text/getParagraphOpacity";
-import { isTextBoxVisible } from "../../../utils/objects/text/getTextBoxStyle";
-import { getUnitsLength } from "../../../utils/objects/text/getTextContentLength";
-import { getTextScriptVariant } from "../../../utils/objects/text/getTextScriptVariant";
-import { getTextStyleFromText } from "../../../utils/objects/text/getTextStyleFromText";
 import { BrowserCanvasObjectRenderer } from "../types/BrowserCanvasObjectRenderer";
 import { UnifiedCanvasContext } from "../types/UnifiedCanvasContext";
 import { drawWithOpacity } from "../utils/drawWithOpacity";
-import { getTextBox, TextBox } from "../utils/text/getTextBox";
-import { setContextWithTextStyle } from "../utils/text/setContextWithTextStyle";
 import { renderRectangle } from "./renderRectangle";
 
 export const renderText: BrowserCanvasObjectRenderer<Text> = (args) => {

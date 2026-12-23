@@ -2,7 +2,7 @@ import type { SlideObject } from "presenter";
 
 import type { Editor } from "../editor";
 import { createElement } from "../interface/dom";
-import { getHandles } from "./handles";
+import { getObjectKind } from "../session/objectKinds";
 import type { Bounds } from "./hitTesting";
 import { ThreeHandles } from "../three/ThreeHandles";
 import { measureScene, measureThree, ThreeMeasurement } from "../three/measuring";
@@ -134,7 +134,7 @@ export class Overlay {
     // Sides and corners of something in a turned group aren't the outline's, so only a line's ends
     // can be dragged then
     const isTurned = Math.abs(transform.b) > 1e-9 || Math.abs(transform.c) > 1e-9;
-    const handles = getHandles(object)
+    const handles = (getObjectKind(object).getHandles?.(object) ?? [])
       .filter((handle) => !isTurned || handle === "start" || handle === "end")
       // Handles would otherwise cover something small, so that it couldn't be moved
       .filter((handle) => isLine || size >= MINIMUM_SIZE_FOR_HANDLES || handle === "se")

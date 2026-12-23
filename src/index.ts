@@ -12,6 +12,7 @@ export {
   type Transition,
 } from "./computed/defineObject";
 export { progressBetween } from "./computed/progressBetween";
+export type { Weighted } from "./computed/weighted";
 export type { LiveOptions } from "./live/client/LiveOptions";
 export {
   isLiveValue,
@@ -73,6 +74,9 @@ export {
   type NodePath2D,
   type UnifiedPath2D,
 } from "./renderer/browser-canvas/types/UnifiedPath2D";
+export { formatNumber } from "./text/formatNumber";
+export { getTextContent } from "./text/getTextContent";
+export { getTextContentLength } from "./text/getTextContentLength";
 export { MatchTransition } from "./transitions/MatchTransition";
 export { Alignment } from "./types/Alignment";
 export { Anchor } from "./types/Anchor";
@@ -103,6 +107,8 @@ export { TextUnit } from "./types/TextUnit";
 export { Update, type UpdateParams } from "./types/Update";
 export { Variable, type VariableProps } from "./types/Variable";
 export { VerticalAlignment } from "./types/VerticalAlignment";
+export { type AnimationTiming, getAnimationTimings } from "./utils/animate/getAnimationSchedule";
+export { getSlideAnimationDuration } from "./utils/animate/getSlideAnimationDuration";
 export { Opaque } from "./utils/color/Opaque";
 export { Transparent } from "./utils/color/Transparent";
 export { getSmoothPathInterpolator } from "./utils/interpolate/getSmoothPathInterpolator";
@@ -113,8 +119,12 @@ export { getBoundingBox } from "./utils/layout/getBoundingBox";
 export { getSizingFunctions } from "./utils/layout/getSizingFunctions";
 export { histogram, type HistogramOptions } from "./utils/objects/chart/histogram";
 export type { QRErrorCorrection } from "./utils/objects/qr/qrEncoder";
-export { formatNumber } from "./utils/objects/text/formatNumber";
-export { getTextContent } from "./utils/objects/text/getTextContent";
-export { getTextContentLength } from "./utils/objects/text/getTextContentLength";
 export { extendSlide } from "./utils/slide/extendSlide";
 export { getKeySlideBuildIndices } from "./utils/slide/getKeySlideBuildIndices";
+export {
+  getPresentationTimeline,
+  getSlideStateAtTime,
+  isTimedPresentation,
+  type SlideTiming,
+} from "./utils/timeline/slideTiming";
+export { getSlideTransitionDuration } from "./utils/transition/getSlideTransition";

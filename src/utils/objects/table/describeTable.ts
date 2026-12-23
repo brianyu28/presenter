@@ -1,8 +1,8 @@
 import { Text } from "../../../objects/Text";
+import { getTextContent } from "../../../text/getTextContent";
 import { ObjectType } from "../../../types/ObjectType";
 import { SlideObject } from "../../../types/SlideObject";
 import { TextParagraph } from "../../../types/TextParagraph";
-import { getTextContent } from "../text/getTextContent";
 import { getColumnWriter, getTableColumns, getTableRows, isObjectCell } from "./tableLayout";
 import { TableCell, TableProps } from "./types";
 

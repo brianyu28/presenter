@@ -1,7 +1,7 @@
+import { announce } from "../../../ui/announce";
+import { Child, h, icon, plural, replace } from "../../../ui/dom";
+import { update } from "../../../ui/update";
 import { InputKind, InputSpec, MAX_TEXT_LENGTH, normalizeResponse } from "../../protocol/inputs";
-import { announce } from "../shared/announce";
-import { Child, h, icon, plural, replace } from "../shared/dom";
-import { update } from "../shared/update";
 import { formatForTyping, parseNumber } from "./parseNumber";
 import { QuestionBoard, ShownQuestion } from "./QuestionBoard";
 

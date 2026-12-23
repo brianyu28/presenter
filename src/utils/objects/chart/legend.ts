@@ -1,3 +1,4 @@
+import { blend, getPresence, matchParts, Weighted } from "../../../computed/weighted";
 import { Rectangle } from "../../../objects/Rectangle";
 import { Text } from "../../../objects/Text";
 import { Anchor } from "../../../types/Anchor";
@@ -5,7 +6,7 @@ import { Color } from "../../../types/Color";
 import { Size } from "../../../types/Size";
 import { SlideObject } from "../../../types/SlideObject";
 import { createLabel, getInks, getLabelOpacity, getMarkOpacity } from "./ChartStyle";
-import { clampUnit, lerp } from "./math";
+import { clampUnit } from "./math";
 import { ReadChart } from "./readChartData";
 import { ChartProps, isPolar } from "./types";
 
@@ -112,21 +113,14 @@ export interface LegendEntry {
   readonly focus: number;
 }
 
-/** Draws a legend, partway between two layouts. */
+/** Draws a legend, partway between some layouts. */
 export function drawLegend(
   chart: ChartProps,
   entries: readonly LegendEntry[],
-  from: LegendLayout,
-  to: LegendLayout,
-  progress: number,
+  legends: readonly Weighted<LegendLayout>[],
 ): SlideObject[] {
   const inks = getInks(chart);
   const { fontSize } = chart;
-  const drawEntries = (layout: LegendLayout, opacity: number): SlideObject[] =>
-    entries.flatMap((entry) => {
-      const place = layout.places.get(entry.name);
-      return place === undefined || opacity <= 0 ? [] : drawEntry(entry, place, opacity);
-    });
   const drawEntry = (
     { name, color, focus }: LegendEntry,
     { x, y }: { readonly x: number; readonly y: number },
@@ -153,25 +147,25 @@ export function drawLegend(
     ];
   };
 
-  if (from === to || progress >= 1) {
-    return drawEntries(to, 1);
-  }
-  if (from.position !== to.position) {
+  const positions = matchParts(
+    legends,
+    (legend) => [legend],
+    ({ position }) => position,
+  );
+  return positions.flatMap((sides) => {
+    const presence = getPresence(sides);
     // One fades out before the other fades in, since they might be in each other's way
-    return [
-      ...drawEntries(from, clampUnit(1 - 2 * progress)),
-      ...drawEntries(to, clampUnit(2 * progress - 1)),
-    ];
-  }
-  return entries.flatMap((entry) => {
-    const [a, b] = [from.places.get(entry.name), to.places.get(entry.name)];
-    if (a !== undefined && b !== undefined) {
-      const place = { x: lerp(a.x, b.x, progress), y: lerp(a.y, b.y, progress) };
-      return drawEntry(entry, place, 1);
-    }
-    const place = a ?? b;
-    return place === undefined
-      ? []
-      : drawEntry(entry, place, a === undefined ? progress : 1 - progress);
+    const opacity = positions.length === 1 ? 1 : clampUnit(2 * presence - 1);
+    return entries.flatMap((entry) => {
+      const places = sides.flatMap(({ value, weight }) => {
+        const place = value.places.get(entry.name);
+        return place === undefined ? [] : [{ value: place, weight }];
+      });
+      if (opacity <= 0 || places.length === 0) {
+        return [];
+      }
+      const place = { x: blend(places, ({ x }) => x), y: blend(places, ({ y }) => y) };
+      return drawEntry(entry, place, (opacity * getPresence(places)) / presence);
+    });
   });
 }

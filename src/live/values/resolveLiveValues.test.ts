@@ -1,9 +1,9 @@
 import { Rectangle } from "../../objects/Rectangle";
 import { Text } from "../../objects/Text";
+import { getTextContent } from "../../text/getTextContent";
 import { Slide } from "../../types/Slide";
 import { SlideObject } from "../../types/SlideObject";
 import { Update } from "../../types/Update";
-import { getTextContent } from "../../utils/objects/text/getTextContent";
 import { getObjectState } from "../../utils/presentation/getObjectState";
 import { liveStore } from "./liveStore";
 import { LiveValue } from "./LiveValue";

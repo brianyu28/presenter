@@ -1,4 +1,4 @@
-import { randomId } from "../live/pages/shared/randomId";
+import { randomId } from "../utils/core/randomId";
 
 /** Where a deck's page keeps its id while it reloads. */
 const DECK_ID_KEY = "presenter.navigator.deck";

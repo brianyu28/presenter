@@ -1,5 +1,5 @@
+import { formatNumber, getWrittenDecimals } from "../../../text/formatNumber";
 import { NumberFormat } from "../../../types/NumberFormat";
-import { formatNumber, getWrittenDecimals } from "../text/formatNumber";
 import { ReadChart } from "./readChartData";
 import { ChartProps, ChartValueInfo } from "./types";
 

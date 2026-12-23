@@ -1,6 +1,6 @@
 import type pptxgen from "pptxgenjs";
 
-import { TextLine } from "../../../utils/objects/text/getTextLines";
+import { TextLine } from "../../../text/getTextLines";
 import { getPptxFontSizeFromPixels } from "./getUnitsFromPixels";
 
 /** The deepest indent level that PowerPoint supports */

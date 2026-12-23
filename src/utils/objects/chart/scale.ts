@@ -1,5 +1,6 @@
+import { blend, getPresence, matchParts, Weighted } from "../../../computed/weighted";
+import { formatNumber } from "../../../text/formatNumber";
 import { NumberFormat } from "../../../types/NumberFormat";
-import { formatNumber } from "../text/formatNumber";
 import { clampUnit, lerp } from "./math";
 import { formatDate, getGivenTimeStep, getTimeStep, getTimeTicks } from "./timeSteps";
 
@@ -264,107 +265,53 @@ export function placeInRange(
 }
 
 /**
- * Returns the axis partway from one range to another. Between ranges of the same type, its start
- * and end move, so steps slide along. Between types, like linear and log, each value moves from
- * where one puts it to where the other does.
+ * Returns the axis partway between some ranges. Between ranges of the same type, its start and end
+ * move, so steps slide along. Between types, like linear and log, each value moves from where one
+ * puts it to where the other does.
  */
-export function getAxis(from: AxisRange, to: AxisRange, progress: number): Axis {
-  const getBaseline = (range: AxisRange) =>
-    range.type === "linear" || range.type === "percent" ? clampUnit(placeInRange(range, 0)) : 0;
+export function getAxis(ranges: readonly Weighted<AxisRange>[]): Axis {
+  const scales = matchParts(
+    ranges,
+    (range) => [range],
+    ({ type }) => type,
+  ).map((sides) => {
+    const { type } = sides[0]!.value;
+    const blendEnd = (end: "min" | "max") =>
+      type === "log"
+        ? 10 ** blend(sides, (range) => Math.log10(range[end]))
+        : blend(sides, (range) => range[end]);
+    const value = { type, min: blendEnd("min"), max: blendEnd("max") };
+    return { value, weight: getPresence(sides) };
+  });
+  const place = (value: number, total?: number) =>
+    blend(scales, (scale) => placeInRange(scale, value, total));
 
-  if (from === to || progress >= 1) {
-    return {
-      place: (value, total) => placeInRange(to, value, total),
-      baseline: getBaseline(to),
-      ticks: to.ticks.map(({ value, label }) => ({
-        at: placeInRange(to, value),
-        label,
-        opacity: 1,
-        isZero: isZeroTick(to, value),
-      })),
-    };
-  }
-
-  if (from.type === to.type) {
-    const blend = (a: number, b: number) =>
-      to.type === "log" && a > 0 && b > 0
-        ? 10 ** lerp(Math.log10(a), Math.log10(b), progress)
-        : lerp(a, b, progress);
-    const range = { ...to, min: blend(from.min, to.min), max: blend(from.max, to.max) };
-    const place = (value: number) => placeInRange(range, value);
-    return {
-      place: (value, total) => placeInRange(range, value, total),
-      baseline: getBaseline(range),
-      ticks: blendTicks(from, to, progress, place, place),
-    };
-  }
-
-  const isBlended = from.type !== "percent" && to.type !== "percent";
-  const place = (value: number) =>
-    lerp(placeInRange(from, value), placeInRange(to, value), progress);
-  return {
-    place: (value, total) =>
-      lerp(placeInRange(from, value, total), placeInRange(to, value, total), progress),
-    baseline: lerp(getBaseline(from), getBaseline(to), progress),
-    ticks: isBlended
-      ? blendTicks(from, to, progress, place, place)
-      : blendTicks(
-          from,
-          to,
-          progress,
-          (value) => placeInRange(from, value),
-          (value) => placeInRange(to, value),
-        ),
-  };
-}
-
-function isZeroTick(range: AxisRange, value: number): boolean {
-  return value === 0 && range.type !== "time" && range.type !== "log";
-}
-
-/** Steps that both ranges have stay, and the rest fade out and in as they slide along. */
-function blendTicks(
-  from: AxisRange,
-  to: AxisRange,
-  progress: number,
-  placeFrom: (value: number) => number,
-  placeTo: (value: number) => number,
-): PlacedTick[] {
-  const getKey = (range: AxisRange, tick: AxisTick) =>
-    `${range.type === "percent"} ${tick.value.toPrecision(12)} ${tick.label}`;
-  const fromKeys = new Set(from.ticks.map((tick) => getKey(from, tick)));
-  const toKeys = new Set(to.ticks.map((tick) => getKey(to, tick)));
-
-  const placeTicks = (
-    range: AxisRange,
-    place: (value: number) => number,
-    otherKeys: ReadonlySet<string>,
-    amount: number,
-  ): PlacedTick[] => {
-    const places = range.ticks.map((tick) => place(tick.value));
+  // Percentages aren't on the same scale as values, so their steps stay where they are
+  const isMixed = scales.length > 1 && scales.some(({ value }) => value.type === "percent");
+  const placeTicks = ({ type, ticks }: AxisRange) => {
+    const own = scales.find((scale) => scale.value.type === type)!.value;
+    const places = ticks.map(({ value }) => (isMixed ? placeInRange(own, value) : place(value)));
     const spacing = places.length > 1 ? Math.abs(places[1]! - places[0]!) : 1;
-    return range.ticks.flatMap((tick, i) => {
-      const at = places[i]!;
-      if (at < -1e-6 || at > 1 + 1e-6) {
-        return [];
-      }
-      const isShared = otherKeys.has(getKey(range, tick));
-      if (isShared && range === from) {
-        // Drawn once, with the new ones
-        return [];
-      }
-      // Steps come in from an end of the axis gradually, unless the axis is nearly at rest
-      const fromEnd = clampUnit((Math.min(at, 1 - at) + 1e-6) / (spacing * 0.35));
-      const opacity = isShared ? 1 : amount * lerp(fromEnd, 1, amount ** 4);
-      return [{ at, label: tick.label, opacity, isZero: isZeroTick(range, tick.value) }];
-    });
+    return ticks.map((tick, i) => ({ ...tick, type, at: places[i]!, spacing }));
   };
 
-  // Where labels would overlap, the old ones are mostly gone before the new ones appear
-  const before = clampUnit(1 - progress * 1.6);
-  const after = clampUnit(progress * 1.6 - 0.6);
-  return [
-    ...placeTicks(from, placeFrom, toKeys, before),
-    ...placeTicks(to, placeTo, fromKeys, after),
-  ].filter((tick) => tick.opacity > 0.01);
+  // Steps that every range has stay, and the rest fade out and in as they slide along
+  const ticks = matchParts(
+    ranges,
+    placeTicks,
+    ({ label, type, value }) => `${type === "percent"} ${value.toPrecision(12)} ${label}`,
+  ).flatMap((sides): PlacedTick[] => {
+    const { at, label, spacing, type, value } = sides.at(-1)!.value;
+    // Where labels would overlap, the old ones are mostly gone before the new ones appear
+    const amount = clampUnit(getPresence(sides) * 1.6 - 0.6);
+    // Steps come in from an end of the axis gradually, unless the axis is nearly at rest
+    const fromEnd = clampUnit((Math.min(at, 1 - at) + 1e-6) / (spacing * 0.35));
+    const opacity = amount * lerp(fromEnd, 1, amount ** 4);
+    const isZero = value === 0 && type !== "time" && type !== "log";
+    return at < -1e-6 || at > 1 + 1e-6 || opacity <= 0.01 ? [] : [{ at, label, opacity, isZero }];
+  });
+  const baseline = blend(scales, (scale) =>
+    scale.type === "linear" || scale.type === "percent" ? clampUnit(placeInRange(scale, 0)) : 0,
+  );
+  return { place, baseline, ticks };
 }

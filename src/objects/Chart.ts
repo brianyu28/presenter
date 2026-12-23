@@ -1,4 +1,5 @@
 import { ComputedObject, ComputedObjectContext, defineObject } from "../computed/defineObject";
+import { blend } from "../computed/weighted";
 import { DEFAULT_ANCHOR } from "../types/Anchor";
 import { DEFAULT_COLOR } from "../types/Color";
 import { Position } from "../types/Position";
@@ -132,8 +133,8 @@ type Context = ComputedObjectContext<ChartProps>;
 /** Properties that change a chart's data, which all blend together. */
 const DATA_KEYS = ["data", "series", "categories", "kind"] as const;
 
-/** Properties that change where a chart's axes start and end. */
-const RANGE_KEYS = [
+/** Properties that change where things go in a chart. */
+const LAYOUT_KEYS = [
   ...DATA_KEYS,
   "stacked",
   "annotations",
@@ -149,11 +150,6 @@ const RANGE_KEYS = [
   "xFormat",
   "yFormat",
   "horizontal",
-] as const;
-
-/** Properties that change where things go around a chart's plot. */
-const LAYOUT_KEYS = [
-  ...RANGE_KEYS,
   "showValues",
   "valueFormat",
   "legend",
@@ -178,81 +174,75 @@ function getPadding({ backgroundColor, fontSize, padding }: ChartProps): number 
 
 /** Draws everything in a chart inside its padding. */
 function drawPadded(chart: ChartProps, { width, height }: Size, ctx: Context): SlideObject[] {
-  const get: GetChange = (key) =>
-    ctx.transition(key) ?? { from: chart[key], to: chart[key], progress: 1 };
-  const padding = lerp(
-    getPadding(getSide(chart, get, "from")),
-    getPadding(getSide(chart, get, "to")),
-    getProgress(get, LAYOUT_KEYS) ?? 1,
-  );
+  const padding = blend(ctx.layouts(LAYOUT_KEYS, getPadding), (value) => value);
   const size = Size({ width: width - 2 * padding, height: height - 2 * padding });
   if (size.width < 1 || size.height < 1) {
     return [];
   }
-  const objects = drawChart(chart, size, ctx, get);
+  const objects = drawChart(chart, size, ctx);
   return padding === 0 ? objects : [Group(objects, { x: padding, y: padding })];
 }
 
-function drawChart(chart: ChartProps, size: Size, ctx: Context, get: GetChange): SlideObject[] {
-  const progress = getProgress(get, FADE_KEYS);
-  if (progress === null) {
-    return drawScene(chart, size, ctx, get);
+function drawChart(chart: ChartProps, size: Size, ctx: Context): SlideObject[] {
+  const sides = ctx.layouts(FADE_KEYS, (props) => props);
+  const kinds = sides.map(
+    ({ value }) => `${value.horizontal} ${isPolar(value.kind)} ${readData(value, ctx).xType}`,
+  );
+  if (new Set(kinds).size === 1) {
+    return drawScene(chart, size, ctx);
   }
-
-  const [from, to] = [getSide(chart, get, "from"), getSide(chart, get, "to")];
-  const isDifferent =
-    from.horizontal !== to.horizontal ||
-    isPolar(from.kind) !== isPolar(to.kind) ||
-    readData(from, ctx).xType !== readData(to, ctx).xType;
-  if (!isDifferent) {
-    return drawScene(chart, size, ctx, get);
-  }
-  const drawSide = (side: "from" | "to") => {
-    const settled: GetChange = (key) => {
-      const change = get(key);
-      const value = change[side];
-      return (FADE_KEYS as readonly string[]).includes(key)
-        ? { from: value, to: value, progress: 1 }
-        : change;
-    };
-    const { data, series, categories, kind, horizontal } = side === "from" ? from : to;
-    const props = { ...chart, data, series, categories, kind, horizontal };
-    return drawScene(props, size, ctx, settled);
-  };
-  return [
-    Group(drawSide("from"), { opacity: 1 - progress }),
-    Group(drawSide("to"), { opacity: progress }),
-  ];
+  return sides.map(({ value: { data, series, categories, kind, horizontal }, weight }) =>
+    Group(drawScene(chart, size, ctx, { data, series, categories, kind, horizontal }), {
+      opacity: weight,
+    }),
+  );
 }
 
-function drawScene(chart: ChartProps, size: Size, ctx: Context, get: GetChange): SlideObject[] {
-  const from = getSide(chart, get, "from");
-  const to = getSide(chart, get, "to");
-  const fromData = readData(from, ctx);
-  const toData = readData(to, ctx);
+/** Draws what's inside a chart's padding, with some properties `fixed` instead of changing. */
+function drawScene(
+  chart: ChartProps,
+  size: Size,
+  ctx: Context,
+  fixed: Partial<ChartProps> = {},
+): SlideObject[] {
+  const props = { ...chart, ...fixed };
+  const get: GetChange = (key) =>
+    (key in fixed ? null : ctx.transition(key)) ?? {
+      from: props[key],
+      to: props[key],
+      progress: 1,
+    };
   const getAmount: ChartScene["getAmount"] = (key, isOn = Boolean) => {
     const change = get(key);
     return lerp(isOn(change.from) ? 1 : 0, isOn(change.to) ? 1 : 0, change.progress);
   };
 
-  const layouts = { from: getLayout(from, fromData, ctx), to: getLayout(to, toData, ctx) };
+  const sides = ctx.layouts(
+    LAYOUT_KEYS.filter((key) => !(key in fixed)),
+    (side) => ({ ...side, ...fixed }),
+  );
+  const layouts = sides.map(({ value, weight }) => ({ value: getLayout(value, ctx), weight }));
+  const [from, to] = [sides[0]!.value, sides.at(-1)!.value];
+  const [fromData, toData] = [readData(from, ctx), readData(to, ctx)];
+  const dataChanges = DATA_KEYS.map(get).filter((change) => change.from !== change.to);
   const scene: ChartScene = {
-    chart,
+    chart: props,
     size,
     inks: getInks(chart),
     model: getChartModel({
-      data: { from: fromData, to: toData, progress: getProgress(get, DATA_KEYS) ?? 1 },
+      data: {
+        from: fromData,
+        to: toData,
+        progress:
+          dataChanges.length === 0 ? 1 : Math.max(...dataChanges.map(({ progress }) => progress)),
+      },
       kind: get("kind"),
       colors: get("colors"),
       highlight: get("highlight"),
       color: chart.color,
-      barDistances: { from: layouts.from.barDistance, to: layouts.to.barDistance },
+      barDistances: { from: layouts[0]!.value.barDistance, to: layouts.at(-1)!.value.barDistance },
     }),
-    layout: {
-      ...layouts,
-      progress: getProgress(get, LAYOUT_KEYS) ?? 1,
-    },
-    rangeProgress: getProgress(get, RANGE_KEYS) ?? 1,
+    layouts,
     get,
     getAmount,
     measure: ctx.measureText,
@@ -260,24 +250,6 @@ function drawScene(chart: ChartProps, size: Size, ctx: Context, get: GetChange):
     writeShare: getValueWriter(to, true, fromData, toData),
   };
   return isPolar(to.kind) ? drawPolar(scene) : drawCartesian(scene);
-}
-
-/** Returns how far along changes to some properties are, or `null` if none are changing. */
-function getProgress(get: GetChange, keys: readonly (keyof ChartProps)[]): number | null {
-  const progresses = keys
-    .map((key) => get(key))
-    .filter(({ from, to }) => from !== to)
-    .map(({ progress }) => progress);
-  return progresses.length === 0 ? null : Math.max(...progresses);
-}
-
-/** Returns the chart as it is before or after the changes to its layout. */
-function getSide(chart: ChartProps, get: GetChange, side: "from" | "to"): ChartProps {
-  const props: Record<string, unknown> = { ...chart };
-  for (const key of LAYOUT_KEYS) {
-    props[key] = get(key)[side];
-  }
-  return props as unknown as ChartProps;
 }
 
 function readData(chart: ChartProps, ctx: Context): ReadChart {
@@ -288,14 +260,14 @@ function readData(chart: ChartProps, ctx: Context): ReadChart {
   );
 }
 
-function getLayout(chart: ChartProps, data: ReadChart, ctx: Context) {
+function getLayout(chart: ChartProps, ctx: Context) {
   return ctx.memo(
     "layout",
     LAYOUT_KEYS.map((key) => chart[key]),
     () => {
       const padding = 2 * getPadding(chart);
       const size = { width: chart.width - padding, height: chart.height - padding };
-      return getChartLayout({ ...chart, ...size }, data, ctx.measureText);
+      return getChartLayout({ ...chart, ...size }, readData(chart, ctx), ctx.measureText);
     },
   );
 }

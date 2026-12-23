@@ -3,6 +3,7 @@ import type { SlideObject } from "presenter";
 import type { Editor } from "../editor";
 import type { PropertySource } from "../edits/planEdit";
 import { createElement } from "../interface/dom";
+import { getObjectKind } from "../session/objectKinds";
 import { getPathKey } from "../session/objects";
 import { getStyledText, getTextContent, replaceString, TextRange } from "../text/styledText";
 import { createBulletFields } from "./bulletFields";
@@ -264,9 +265,9 @@ function isSimpleValue(key: string, value: unknown, objectType: string): boolean
   return (
     (OPTIONAL_KEYS.has(key) && value === null) ||
     // Text and groups fit what's in them when they don't have a size, and an image's is its file's
-    (["Group", "Image", "Text"].includes(objectType) &&
-      (key === "width" || key === "height") &&
-      value === null) ||
+    ((key === "width" || key === "height") &&
+      value === null &&
+      getObjectKind({ objectType }).emptyLabels?.[key] !== undefined) ||
     key === "text" ||
     ["string", "number", "boolean"].includes(typeof value) ||
     (typeof value === "object" && value !== null && "red" in value)

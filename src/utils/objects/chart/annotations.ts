@@ -1,3 +1,4 @@
+import { Group } from "../../../objects/Group";
 import { Line } from "../../../objects/Line";
 import { Rectangle } from "../../../objects/Rectangle";
 import { Text } from "../../../objects/Text";
@@ -10,9 +11,10 @@ import { ChartScene } from "./ChartScene";
 import { createLabel, createPath } from "./ChartStyle";
 import { blendColors, fadeColor, getReadableColor, lerp } from "./math";
 import { getLinePath } from "./shapes";
-import { ChartAnnotation, ChartProps, ChartX } from "./types";
+import { ChartAnnotation, ChartPlot, ChartProps, ChartX } from "./types";
 
-interface Box {
+/** The edges of an area. */
+export interface Box {
   readonly left: number;
   readonly top: number;
   readonly right: number;
@@ -398,4 +400,26 @@ export function getNoteRoom(
   { fontSize: noteSize = fontSize }: ChartAnnotation,
 ): number {
   return fontSize * (0.75 + (showValues ? 1.15 : 0)) + noteSize * 1.65;
+}
+
+/** Draws a chart's overlay, fading between two if it's changing. */
+export function drawChangingOverlay(
+  {
+    from,
+    to,
+    progress,
+  }: {
+    readonly from: ((plot: ChartPlot) => SlideObject[]) | null;
+    readonly to: ((plot: ChartPlot) => SlideObject[]) | null;
+    readonly progress: number;
+  },
+  plot: ChartPlot,
+): SlideObject[] {
+  if (from === to) {
+    return to?.(plot) ?? [];
+  }
+  return [
+    Group(from?.(plot) ?? [], { opacity: 1 - progress }),
+    Group(to?.(plot) ?? [], { opacity: progress }),
+  ];
 }

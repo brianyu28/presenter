@@ -6,7 +6,7 @@ import { Size } from "../../../types/Size";
 import { getRgbStringForColor } from "../../../utils/color/getRgbStringForColor";
 import { getBoundingBox } from "../../../utils/layout/getBoundingBox";
 import { getEquationPlacement } from "../../../utils/objects/equation/equationGeometry";
-import { getEquationTransition } from "../../../utils/objects/equation/equationTransition";
+import { getPreviousLayout } from "../../../utils/objects/equation/equationTransition";
 import { BrowserCanvasObjectRenderer } from "../types/BrowserCanvasObjectRenderer";
 import { UnifiedCanvasContext } from "../types/UnifiedCanvasContext";
 import { drawEquationTransition } from "../utils/equation/drawEquationTransition";
@@ -56,17 +56,6 @@ export const renderEquation: BrowserCanvasObjectRenderer<Equation> = ({
       return;
   }
 };
-
-/** Returns the layout that an equation is partway through changing from, if there is one. */
-export function getPreviousLayout(equation: Equation): EquationLayout | null {
-  const transition = getEquationTransition(equation);
-  if (transition === null) {
-    return null;
-  }
-  const { display, latex } = transition.from;
-  const typesetting = equation.typesetter.typeset(latex, display);
-  return typesetting.status === "ready" ? typesetting.layout : null;
-}
 
 function drawLayout(painter: EquationPainter, equation: Equation, layout: EquationLayout): void {
   const placement = getEquationPlacement(equation, layout);

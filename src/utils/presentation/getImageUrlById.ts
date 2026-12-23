@@ -1,8 +1,6 @@
-import { SVG } from "../../objects/SVG";
-import { WebView } from "../../objects/WebView";
-import { ObjectType } from "../../types/ObjectType";
 import { Presentation } from "../../types/Presentation";
 import { SlideObject } from "../../types/SlideObject";
+import { getObjectKind } from "../objects/objectKinds";
 import { getPresentationObjects } from "./getPresentationObjects";
 
 interface ImagePathObject {
@@ -19,9 +17,8 @@ export function getImageUrlById(presentation: Presentation): Record<string, stri
 
   for (const object of getPresentationObjects(presentation)) {
     const { imagePath, fallbackImagePath } = object as SlideObject & ImagePathObject;
-    const svg = object.objectType === ObjectType.SVG ? (object as SVG).svg : null;
-    const poster = object.objectType === ObjectType.WEB_VIEW ? (object as WebView).poster : null;
-    for (const url of [imagePath, fallbackImagePath, svg, poster]) {
+    const image = getObjectKind(object)?.getImage?.(object);
+    for (const url of [imagePath, fallbackImagePath, image]) {
       if (url) {
         urlById[url] = url;
       }

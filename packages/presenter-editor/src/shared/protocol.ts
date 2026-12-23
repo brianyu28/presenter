@@ -190,13 +190,6 @@ export interface ListItem {
   readonly index: number;
 }
 
-/** A name that copied code uses, by where it is in the code. */
-export interface ClipName extends Range {
-  readonly name: string;
-  /** Whether it's both a property's name and its value, like `{ x }` */
-  readonly isShorthand: boolean;
-}
-
 /** Something that copied code imports. */
 export interface ClipImport {
   readonly local: string;
@@ -209,8 +202,6 @@ export interface ClipImport {
 /** Code for an object that's been copied, which can be pasted on any slide. */
 export interface Clip {
   readonly text: string;
-  /** Where the code uses what it imports, so that they can be renamed */
-  readonly names: ClipName[];
   readonly imports: ClipImport[];
   /** The file that it came from */
   readonly file: string;

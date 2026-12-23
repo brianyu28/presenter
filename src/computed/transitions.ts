@@ -2,11 +2,17 @@ import { Interpolator } from "../types/Interpolator";
 import { SlideObject } from "../types/SlideObject";
 import { interpolate } from "../utils/interpolate/interpolate";
 import { ComputedObject, getObjectDefinition, Transition } from "./defineObject";
+import { Weighted } from "./weighted";
 
 /** Where a computed object's state keeps the properties that are partway through changing. */
 const TRANSITIONS = Symbol("presenter.transitions");
 
-type Transitions = Readonly<Record<string, Transition<unknown>>>;
+type Transitions = Readonly<Record<string, Change>>;
+
+interface Change extends Transition<unknown> {
+  /** Tells apart the animations that are changing an object. */
+  readonly animation: object;
+}
 
 function getTransitions(object: object): Transitions | null {
   return (object as { [TRANSITIONS]?: Transitions })[TRANSITIONS] ?? null;
@@ -43,12 +49,12 @@ export function animateComputedObject(
 
   const definition = getObjectDefinition(object);
   const settledKeys = new Set<string>(definition.discrete ?? []);
-  const transitions: Record<string, Transition<unknown>> = { ...previous };
+  const transitions: Record<string, Change> = { ...previous };
   const settledProps: Record<string, unknown> = {};
   const blendedProps: Record<string, unknown> = {};
   for (const [key, to] of Object.entries(props)) {
     const from = (object as Record<string, unknown>)[key];
-    transitions[key] = { from, to, progress: proportion };
+    transitions[key] = { from, to, progress: proportion, animation: props };
     if (settledKeys.has(key)) {
       settledProps[key] = to;
     } else {
@@ -67,7 +73,7 @@ export function animateComputedObject(
 /** Splits a computed object's state into its properties and the changes that are under way. */
 export function separateTransitions<P extends object>(
   object: ComputedObject<P>,
-): { props: ComputedObject<P>; transitions: Map<string, Transition<unknown>> } {
+): { props: ComputedObject<P>; transitions: Map<string, Change> } {
   const transitions = getTransitions(object);
   if (transitions === null) {
     return { props: object, transitions: new Map() };
@@ -83,4 +89,35 @@ export function getSettledObject<T extends object>(object: T): T {
   const props = { ...object } as T & { [TRANSITIONS]?: Transitions };
   delete props[TRANSITIONS];
   return props;
+}
+
+/**
+ * Returns a computed object's properties before and after the changes to any of `keys`. What one
+ * animation changes goes together. If several overlap, each goes at its own pace, so there's a side
+ * for every combination of before and after, from before all of them to after all of them.
+ */
+export function getSides<P extends object>(
+  props: P,
+  transitions: ReadonlyMap<string, Change>,
+  keys: readonly (keyof P)[],
+): Weighted<P>[] {
+  const progressByAnimation = new Map<object, number>();
+  const [before, after] = [new Map<object, Partial<P>>(), new Map<object, Partial<P>>()];
+  for (const key of keys) {
+    const change = transitions.get(key as string);
+    if (change !== undefined) {
+      const { animation, from, progress, to } = change;
+      progressByAnimation.set(animation, progress);
+      before.set(animation, { ...before.get(animation), [key]: from } as Partial<P>);
+      after.set(animation, { ...after.get(animation), [key]: to } as Partial<P>);
+    }
+  }
+  let sides: Weighted<P>[] = [{ value: props, weight: 1 }];
+  for (const [animation, progress] of progressByAnimation) {
+    sides = sides.flatMap(({ value, weight }) => [
+      { value: { ...value, ...before.get(animation) }, weight: weight * (1 - progress) },
+      { value: { ...value, ...after.get(animation) }, weight: weight * progress },
+    ]);
+  }
+  return sides;
 }

@@ -3,8 +3,9 @@ import type { SlideObject } from "presenter";
 import { isVisible } from "../canvas/hitTesting";
 import type { Editor } from "../editor";
 import { createElement } from "../interface/dom";
-import { createIcon, IconName } from "../interface/icons";
+import { createIcon } from "../interface/icons";
 import { findItem } from "../session/lists";
+import { getObjectKind } from "../session/objectKinds";
 import {
   areSiblings,
   getChildren,
@@ -12,16 +13,6 @@ import {
   isSamePath,
   ObjectPath,
 } from "../session/objects";
-
-const ICONS: Partial<Record<string, IconName>> = {
-  Text: "text",
-  Rectangle: "rectangle",
-  Circle: "circle",
-  Line: "line",
-  Arrow: "arrow",
-  Equation: "equation",
-  Image: "image",
-};
 
 /** An object in the list, or a group of them. */
 interface Layer {
@@ -111,7 +102,7 @@ export class LayersList {
         onpointerenter: () => overlay.showHover(object),
         onpointerleave: () => overlay.showHover(null),
       },
-      [createIcon(ICONS[object.objectType] ?? "component"), name ?? label],
+      [createIcon(getObjectKind(object).icon ?? "component"), name ?? label],
     );
     if (name !== null) {
       row.title = label;

@@ -1,5 +1,4 @@
 import type { ComponentCall } from "../../shared/protocol";
-import { getSoundtrack } from "../animation/video";
 import { api } from "../api";
 import type { Editor } from "../editor";
 import { confirmAction } from "../interface/dialog";
@@ -23,7 +22,7 @@ export async function setAudioFile(editor: Editor, file: File): Promise<void> {
     messages.showNote(found);
     return;
   }
-  const current = editor.session && getSoundtrack(editor.session.presentation);
+  const current = editor.session?.presentation.soundtrack;
   if (current) {
     const name = current.src.split("/").at(-1) || current.src;
     const isConfirmed = await confirmAction({
@@ -48,7 +47,7 @@ export async function setAudioFile(editor: Editor, file: File): Promise<void> {
     }
     const didSucceed = await edits.send(
       () => api.setSoundtrack({ site: call.site, name: file.name, upload }),
-      { isCorrect: ({ presentation }) => getSoundtrack(presentation) !== null },
+      { isCorrect: ({ presentation }) => presentation.soundtrack !== null },
     );
     if (didSucceed) {
       messages.showNote(`${file.name} is now the presentation’s audio.`);

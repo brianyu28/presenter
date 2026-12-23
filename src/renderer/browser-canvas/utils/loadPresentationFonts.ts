@@ -1,11 +1,11 @@
 import { liveValueRegistry } from "../../../live/values/LiveValue";
 import { Text } from "../../../objects/Text";
+import { formatNumber } from "../../../text/formatNumber";
+import { getTextContent } from "../../../text/getTextContent";
+import { getTextLines } from "../../../text/getTextLines";
+import { getTextStyleFromText } from "../../../text/getTextStyleFromText";
 import { ObjectType } from "../../../types/ObjectType";
 import { Presentation } from "../../../types/Presentation";
-import { formatNumber } from "../../../utils/objects/text/formatNumber";
-import { getTextContent } from "../../../utils/objects/text/getTextContent";
-import { getTextLines } from "../../../utils/objects/text/getTextLines";
-import { getTextStyleFromText } from "../../../utils/objects/text/getTextStyleFromText";
 import { getPresentationObjects } from "../../../utils/presentation/getPresentationObjects";
 
 /** Letters, digits and punctuation from " " to "~", which live values could show any of. */

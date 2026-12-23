@@ -54,10 +54,9 @@ export type {
   LiveRoomOptions,
   RelayConnection,
   RoomExport,
-  RoomMeta,
   RoomSummary,
 } from "./LiveRoom";
-export { DEFAULT_ROOM_ENTRIES, LiveRoom, refuseConnection } from "./LiveRoom";
+export { LiveRoom, refuseConnection } from "./LiveRoom";
 export type { RelayPage } from "./pages";
 export { NOT_FOUND_PAGE, relayPage } from "./pages";
 export { parseDuration } from "./parseDuration";
@@ -65,6 +64,7 @@ export type { ConnectionHandlers, RelayOptions } from "./Relay";
 export { DEFAULT_EXPIRE_AFTER, DEFAULT_RELAY_LIMITS, Relay } from "./Relay";
 export type { RelayAuthOptions, RoomOwner } from "./RelayAuth";
 export { RelayAuth } from "./RelayAuth";
+export { DEFAULT_ROOM_ENTRIES, type RoomMeta } from "./RoomData";
 export type { AdminRoute, RelayRoute } from "./routes";
 export { ADMIN_API_PATH, matchAdminPath, matchRelayPath } from "./routes";
 export type { Invite, InviteStore, RelayStorage, RoomStorage } from "./storage";

@@ -1,0 +1,175 @@
+import { ThreeObjectType } from "../../3d/objects/ThreeObjectType";
+import type { ThreeScene } from "../../3d/objects/ThreeScene";
+import { ComputedObject, getObjectDefinition, isComputedObject } from "../../computed/defineObject";
+import { expandComputedObject, ExpandOptions } from "../../computed/expandComputedObject";
+import { animateComputedObject } from "../../computed/transitions";
+import type { Equation } from "../../equation/Equation";
+import type { Circle } from "../../objects/Circle";
+import type { Image } from "../../objects/Image";
+import type { Line } from "../../objects/Line";
+import type { Polygon } from "../../objects/Polygon";
+import type { Rectangle } from "../../objects/Rectangle";
+import type { SVG } from "../../objects/SVG";
+import type { Text } from "../../objects/Text";
+import type { WebView } from "../../objects/WebView";
+import { animateText } from "../../text/animateText";
+import { getTextBox } from "../../text/getTextBox";
+import { Animate } from "../../types/Animate";
+import { BoundingBox } from "../../types/BoundingBox";
+import { ObjectLoader } from "../../types/ObjectLoader";
+import { ObjectType } from "../../types/ObjectType";
+import { Position } from "../../types/Position";
+import { Size } from "../../types/Size";
+import { SlideObject } from "../../types/SlideObject";
+import { getBoundingBox } from "../layout/getBoundingBox";
+import { getLineBoundingBox } from "../layout/getLineBoundingBox";
+import { getObjectBounds } from "../layout/getObjectBounds";
+import { getUnion } from "../layout/getUnion";
+import { animateEquation, getEquationBounds } from "./equation/equationTransition";
+import { getGroupBounds } from "./group/groupLayout";
+import { animateImage, getImageSize } from "./image/imageSize";
+
+/** What sets a kind of object apart from the others, besides how it's drawn. */
+interface ObjectKind {
+  /** Returns the box that it's drawn in, or `null` if its size isn't known. */
+  readonly getBounds: (
+    object: any,
+    options: ExpandOptions,
+    originalObject: SlideObject,
+  ) => BoundingBox | null;
+
+  /** Returns how it is partway through an animation, if it does more than blend each property. */
+  readonly animate?: (
+    object: any,
+    props: any,
+    proportion: number,
+    interpolators: Animate<SlideObject>["interpolators"],
+  ) => SlideObject;
+
+  /** Returns the path or SVG of an image that it needs, other than its `imagePath`. */
+  readonly getImage?: (object: any) => string | null;
+
+  /** Returns what it needs to load before it can be drawn. */
+  readonly getLoad?: (object: any) => ObjectLoad | null;
+
+  /** Whether it holds others, so it can't be drawn twice to fade from one to the other. */
+  readonly isContainer?: boolean;
+
+  /** Properties that match transitions can change in place, though they can't always be blended. */
+  readonly contentKeys?: readonly string[];
+
+  /** For part of a 3D model, its properties when it leaves the model as it is. */
+  readonly restProps?: Readonly<Record<string, number>>;
+}
+
+export interface ObjectLoad {
+  readonly loader: ObjectLoader;
+  readonly load: () => Promise<unknown>;
+}
+
+const BOX: ObjectKind = {
+  getBounds: ({ x, y, anchor, width, height }: Rectangle) =>
+    getBoundingBox(Position({ x, y }), anchor, Size({ width, height })),
+};
+const LINE: ObjectKind = {
+  getBounds: ({ startX, startY, endX, endY }: Line) =>
+    getLineBoundingBox(startX, startY, endX, endY),
+};
+const UNDRAWN: ObjectKind = { getBounds: () => null };
+const THREE_OBJECT: ObjectKind = { ...UNDRAWN, isContainer: true };
+
+const COMPUTED_OBJECT: ObjectKind = {
+  getBounds: (object: ComputedObject<object>, options, originalObject) =>
+    getUnion(
+      expandComputedObject(originalObject, object, options).map((child) =>
+        getObjectBounds(options.getCurrentObject(child) ?? child, options),
+      ),
+    ),
+  animate: animateComputedObject,
+  getLoad: (object: ComputedObject<object>) => {
+    const { loader } = getObjectDefinition(object);
+    return loader === undefined ? null : { loader, load: () => loader.load() };
+  },
+  isContainer: true,
+};
+
+/** Every built-in kind of object. How each one is drawn is in `DEFAULT_OBJECT_RENDERERS`. */
+const OBJECT_KINDS: Readonly<Record<ObjectType | ThreeObjectType, ObjectKind>> = {
+  [ObjectType.ARROW]: LINE,
+  [ObjectType.CIRCLE]: {
+    getBounds: ({ x, y, anchor, radius }: Circle) =>
+      getBoundingBox(Position({ x, y }), anchor, Size({ width: radius * 2, height: radius * 2 })),
+  },
+  [ObjectType.EQUATION]: {
+    getBounds: getEquationBounds,
+    animate: animateEquation,
+    getLoad: ({ typesetter, latex, display }: Equation) => ({
+      loader: typesetter,
+      load: () => typesetter.load(latex, display),
+    }),
+    contentKeys: ["latex", "display", "typesetter"],
+  },
+  [ObjectType.GROUP]: { getBounds: getGroupBounds, isContainer: true },
+  [ObjectType.IMAGE]: {
+    getBounds: (image: Image, { imageById }) => {
+      const size = getImageSize(image, imageById);
+      return size && getBoundingBox(Position({ x: image.x, y: image.y }), image.anchor, size);
+    },
+    animate: animateImage,
+    // The size that an image leaves out comes from its file
+    contentKeys: ["width", "height"],
+  },
+  [ObjectType.LINE]: LINE,
+  [ObjectType.LIVE_INPUT]: UNDRAWN,
+  [ObjectType.MASK]: { ...BOX, isContainer: true },
+  [ObjectType.PATH]: BOX,
+  [ObjectType.POLYGON]: {
+    getBounds: ({ points }: Polygon) =>
+      getUnion(points.map((origin) => ({ origin, size: Size({ width: 0, height: 0 }) }))),
+  },
+  [ObjectType.RECTANGLE]: BOX,
+  [ObjectType.SLIDE_OBJECT]: UNDRAWN,
+  [ObjectType.SPOTLIGHT]: BOX,
+  [ObjectType.SVG]: { ...BOX, getImage: ({ svg }: SVG) => svg },
+  [ObjectType.TEXT]: {
+    getBounds: (text: Text, { ctx }) => getTextBox(text, ctx).bounds,
+    animate: animateText,
+    contentKeys: ["text", "value", "format", "length", "paragraphs"],
+  },
+  [ObjectType.WEB_VIEW]: {
+    ...BOX,
+    getImage: ({ poster }: WebView) => poster,
+    // A web view that's on both slides keeps running, so its HTML stays the same
+    contentKeys: [
+      ...["layer", "mount", "overflow", "pointerEvents", "poster", "releaseKeyboard", "url"],
+    ],
+  },
+  [ThreeObjectType.BOX]: THREE_OBJECT,
+  [ThreeObjectType.MODEL]: THREE_OBJECT,
+  [ThreeObjectType.MODEL_MATERIAL]: { ...THREE_OBJECT, restProps: {} },
+  [ThreeObjectType.MODEL_MORPH]: { ...THREE_OBJECT, restProps: { weight: 0 } },
+  [ThreeObjectType.MODEL_NODE]: {
+    ...THREE_OBJECT,
+    restProps: {
+      ...{ x: 0, y: 0, z: 0, rotationX: 0, rotationY: 0, rotationZ: 0 },
+      ...{ scale: 1, scaleX: 1, scaleY: 1, scaleZ: 1 },
+    },
+  },
+  [ThreeObjectType.PRESENTER_GROUP]: THREE_OBJECT,
+  [ThreeObjectType.SCENE]: {
+    ...BOX,
+    getLoad: (scene: ThreeScene) => ({
+      loader: scene.renderer,
+      load: () => scene.renderer.load(scene),
+    }),
+    isContainer: true,
+  },
+  [ThreeObjectType.SPHERE]: THREE_OBJECT,
+};
+
+/** Returns what's needed to know about an object, or `undefined` for one with a custom renderer. */
+export function getObjectKind(object: SlideObject): ObjectKind | undefined {
+  return isComputedObject(object)
+    ? COMPUTED_OBJECT
+    : OBJECT_KINDS[object.objectType as keyof typeof OBJECT_KINDS];
+}

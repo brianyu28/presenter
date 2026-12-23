@@ -1,4 +1,5 @@
 import { ComputedObject, ComputedObjectContext, defineObject } from "../computed/defineObject";
+import { blend, getPresence, matchParts } from "../computed/weighted";
 import { Alignment } from "../types/Alignment";
 import { Anchor, DEFAULT_ANCHOR } from "../types/Anchor";
 import { BoundingBox } from "../types/BoundingBox";
@@ -78,58 +79,31 @@ const GridObject = /* @__PURE__ */ defineObject<GridProps>({
   },
   discrete: [...LAYOUT_KEYS],
   draw: (grid, ctx) => {
-    const to = getGridLayout(grid, ctx);
-    const changes = LAYOUT_KEYS.map((key) => ctx.transition(key));
-    if (changes.every((change) => change === null)) {
-      return [placeItems(grid, to.size, to.placed)];
-    }
-
-    // Items in both layouts move between their cells, and the rest fade in or out where they are
-    const progress = Math.max(...changes.map((change) => change?.progress ?? 0));
-    const before: Record<string, unknown> = { ...grid };
-    LAYOUT_KEYS.forEach((key, i) => {
-      if (changes[i]) before[key] = changes[i].from;
-    });
-    const from = getGridLayout(before as unknown as GridProps, ctx);
-    const placed: PlacedItem[] = [];
-    // An object can be in more than one cell, so each time it's in the grid matches up once
-    const arriving = new Set(to.placed);
-    const endsByItem = new Map<SlideObject, PlacedItem[]>();
-    for (const end of to.placed) {
-      endsByItem.set(end.item, [...(endsByItem.get(end.item) ?? []), end]);
-    }
-    for (const start of from.placed) {
-      const end = endsByItem.get(start.item)?.shift();
-      if (end === undefined) {
-        placed.push({ ...start, opacity: 1 - progress });
-      } else {
-        arriving.delete(end);
-        placed.push({ item: start.item, at: mix(start.at, end.at, progress) });
-      }
-    }
-    for (const end of arriving) {
-      placed.push({ ...end, opacity: progress });
-    }
+    // Items in every layout move between their cells, and the rest fade in or out where they are
+    const layouts = ctx.layouts(LAYOUT_KEYS, (props) => getGridLayout(props, ctx));
     const size = Size({
-      width: from.size.width + (to.size.width - from.size.width) * progress,
-      height: from.size.height + (to.size.height - from.size.height) * progress,
+      width: blend(layouts, (layout) => layout.size.width),
+      height: blend(layouts, (layout) => layout.size.height),
     });
-    return [placeItems(grid, size, placed)];
+    const items = matchParts(
+      layouts,
+      ({ placed }) => placed,
+      ({ item }) => item,
+    ).map((places) =>
+      Group([places[0]!.value.item], {
+        x: blend(places, ({ at }) => at.x),
+        y: blend(places, ({ at }) => at.y),
+        opacity: getPresence(places),
+      }),
+    );
+    const { origin } = getBoundingBox(Position({ x: grid.x, y: grid.y }), grid.anchor, size);
+    return [Group(items, { x: origin.x, y: origin.y, ...size })];
   },
 });
 
 interface PlacedItem {
   readonly item: SlideObject;
   readonly at: Position;
-  readonly opacity?: number;
-}
-
-function placeItems(grid: GridProps, size: Size, items: readonly PlacedItem[]): Group {
-  const { origin } = getBoundingBox(Position({ x: grid.x, y: grid.y }), grid.anchor, size);
-  return Group(
-    items.map(({ item, at, opacity = 1 }) => Group([item], { x: at.x, y: at.y, opacity })),
-    { x: origin.x, y: origin.y, width: size.width, height: size.height },
-  );
 }
 
 function getGridLayout(grid: GridProps, ctx: ComputedObjectContext<GridProps>): GridLayout {
@@ -204,13 +178,6 @@ function getAlignedPosition(
 
 function getCellSize(size: GridCellSize, row: number, col: number): number | null {
   return typeof size === "function" ? size(row, col) : size;
-}
-
-function mix(from: Position, to: Position, progress: number): Position {
-  return Position({
-    x: from.x + (to.x - from.x) * progress,
-    y: from.y + (to.y - from.y) * progress,
-  });
 }
 
 /** The options of `Grid.cells`, which lays out cells like `Grid` did before Presenter.js 0.15. */

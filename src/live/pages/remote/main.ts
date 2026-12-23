@@ -1,12 +1,15 @@
-import "../shared/base.css";
-import "../../../navigator/shared/controls.css";
+import "../../../ui/base.css";
+import "../../../controller/controls.css";
 import "./style.css";
 
-import { createAudiencePanel } from "../../../navigator/shared/audiencePanel";
-import { createClock } from "../../../navigator/shared/clock";
-import { ControllerState, slideTitle } from "../../../navigator/shared/ControllerState";
-import { createNotes } from "../../../navigator/shared/notes";
-import { sampleDataBanner } from "../../../navigator/shared/widgets";
+import { createAudiencePanel } from "../../../controller/audiencePanel";
+import { createClock } from "../../../controller/clock";
+import { ControllerState, slideTitle } from "../../../controller/ControllerState";
+import { createNotes } from "../../../controller/notes";
+import { sampleDataBanner } from "../../../controller/widgets";
+import { Child, h, icon, replace } from "../../../ui/dom";
+import { openSheet } from "../../../ui/sheet";
+import { update } from "../../../ui/update";
 import { isInteractiveElement } from "../../../utils/dom/isInteractiveElement";
 import { LiveSocket } from "../../client/LiveSocket";
 import {
@@ -17,10 +20,7 @@ import {
   PreviewChannel,
 } from "../../protocol/channels";
 import { LIVE_PROTOCOL_VERSION } from "../../protocol/messages";
-import { Child, h, icon, replace } from "../shared/dom";
-import { createStatus, ENDED, getRelayLocation, notice } from "../shared/relay";
-import { openSheet } from "../shared/sheet";
-import { update } from "../shared/update";
+import { createStatus, ENDED, getRelayLocation, notice } from "../relay";
 
 const relay = getRelayLocation();
 const key = new URLSearchParams(location.hash.slice(1)).get("key") ?? "";

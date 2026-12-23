@@ -1,3 +1,4 @@
+import { Weighted } from "../../../computed/weighted";
 import { Text } from "../../../objects/Text";
 import { Size } from "../../../types/Size";
 import { ChartInks } from "./ChartStyle";
@@ -14,10 +15,8 @@ export interface ChartScene {
   readonly size: Size;
   readonly inks: ChartInks;
   readonly model: ChartModel;
-  /** Where things go before and after the changes, and how far between them they are. */
-  readonly layout: Change<ChartLayout>;
-  /** How far the axes are between their ranges in each layout. */
-  readonly rangeProgress: number;
+  /** Where things go, before and after any changes. */
+  readonly layouts: readonly Weighted<ChartLayout>[];
   readonly get: GetChange;
   /** Returns how much a setting that's on or off is on. */
   readonly getAmount: <K extends keyof ChartProps>(

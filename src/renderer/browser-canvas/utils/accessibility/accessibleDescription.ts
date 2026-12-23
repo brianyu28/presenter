@@ -1,13 +1,13 @@
 import { getObjectDefinition, isComputedObject } from "../../../../computed/defineObject";
 import { getSettledObject } from "../../../../computed/transitions";
 import type { Text } from "../../../../objects/Text";
+import { getParagraphOpacity } from "../../../../text/getParagraphOpacity";
+import { getTextContent } from "../../../../text/getTextContent";
+import { getUnitsLength } from "../../../../text/getTextContentLength";
+import { getTextLines } from "../../../../text/getTextLines";
 import { ObjectType } from "../../../../types/ObjectType";
 import { Slide } from "../../../../types/Slide";
 import { SlideObject } from "../../../../types/SlideObject";
-import { getParagraphOpacity } from "../../../../utils/objects/text/getParagraphOpacity";
-import { getTextContent } from "../../../../utils/objects/text/getTextContent";
-import { getUnitsLength } from "../../../../utils/objects/text/getTextContentLength";
-import { getTextLines } from "../../../../utils/objects/text/getTextLines";
 import { getObjectChildren } from "../../../../utils/presentation/getObjectChildren";
 
 export function createAccessibleDescriptionElement(presentationTitle: string): HTMLDivElement {

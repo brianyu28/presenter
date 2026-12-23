@@ -1,12 +1,12 @@
 import { Circle } from "../../objects/Circle";
 import { Rectangle } from "../../objects/Rectangle";
 import { Text } from "../../objects/Text";
+import { getTextContent } from "../../text/getTextContent";
 import { Animate } from "../../types/Animate";
 import { SlideObject } from "../../types/SlideObject";
 import { TextParagraph } from "../../types/TextParagraph";
 import { TextUnit } from "../../types/TextUnit";
 import { retypeText } from "../interpolate/textInterpolators";
-import { getTextContent } from "../objects/text/getTextContent";
 import { updateObjectStateWithAnimation } from "./updateObjectStateWithAnimation";
 
 describe("updateObjectStateWithAnimation", () => {

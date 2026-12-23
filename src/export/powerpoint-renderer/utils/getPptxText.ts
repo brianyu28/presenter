@@ -1,14 +1,14 @@
 import type pptxgen from "pptxgenjs";
 
-import { WrappedLine } from "../../../renderer/browser-canvas/utils/text/wrapTextUnits";
+import { getLetterSpacingInPixels } from "../../../text/getLetterSpacingInPixels";
+import { getParagraphOpacity } from "../../../text/getParagraphOpacity";
+import { TextLine } from "../../../text/getTextLines";
+import { getTextScriptVariant } from "../../../text/getTextScriptVariant";
+import { WrappedLine } from "../../../text/wrapTextUnits";
 import { Alignment } from "../../../types/Alignment";
 import { FontStyle } from "../../../types/FontStyle";
 import { FontWeight } from "../../../types/FontWeight";
 import { TextStyle } from "../../../types/TextStyle";
-import { getLetterSpacingInPixels } from "../../../utils/objects/text/getLetterSpacingInPixels";
-import { getParagraphOpacity } from "../../../utils/objects/text/getParagraphOpacity";
-import { TextLine } from "../../../utils/objects/text/getTextLines";
-import { getTextScriptVariant } from "../../../utils/objects/text/getTextScriptVariant";
 import { getListStartNumbers } from "./getListStartNumbers";
 import { getPptxFillColor } from "./getPptxFillColor";
 import { getPptxFontFace } from "./getPptxFontFace";

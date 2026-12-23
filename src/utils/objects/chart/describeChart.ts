@@ -1,4 +1,4 @@
-import { formatNumber } from "../text/formatNumber";
+import { formatNumber } from "../../../text/formatNumber";
 import { ReadChart, readChartData, ReadSeries } from "./readChartData";
 import { formatDate, isWholeUtcDay } from "./timeSteps";
 import { ChartKind, ChartProps, isPolar } from "./types";

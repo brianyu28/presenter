@@ -1,4 +1,4 @@
-import { h } from "../../live/pages/shared/dom";
+import { h } from "../../ui/dom";
 
 interface DividerHandlers {
   start?(): void;

@@ -1,4 +1,6 @@
 import { ComputedObject, ComputedObjectContext, defineObject } from "../computed/defineObject";
+import { blend, getPresence, matchParts, Weighted } from "../computed/weighted";
+import { getWrittenDecimals } from "../text/formatNumber";
 import { Alignment } from "../types/Alignment";
 import { Anchor, DEFAULT_ANCHOR } from "../types/Anchor";
 import { Color, DEFAULT_COLOR } from "../types/Color";
@@ -8,12 +10,11 @@ import { Size } from "../types/Size";
 import { SlideObject } from "../types/SlideObject";
 import { getBoundingBox } from "../utils/layout/getBoundingBox";
 import { createPath, getInks } from "../utils/objects/chart/ChartStyle";
-import { clampUnit, getReadableColor, lerp, mergeKeys } from "../utils/objects/chart/math";
+import { clampUnit, getReadableColor, lerp } from "../utils/objects/chart/math";
 import { getBoxPath } from "../utils/objects/chart/shapes";
 import { describeTable } from "../utils/objects/table/describeTable";
 import {
   createCellText,
-  getDecimalsBetween,
   getPadding,
   getTableLayout,
   isObjectCell,
@@ -96,27 +97,16 @@ const LAYOUT_KEYS = [
 function drawTable(table: TableProps, ctx: Context): SlideObject[] {
   const get = <K extends keyof TableProps>(key: K) =>
     ctx.transition(key) ?? { from: table[key], to: table[key], progress: 1 };
-  const getSide = (side: "from" | "to") => {
-    const props: Record<string, unknown> = { ...table };
-    for (const key of LAYOUT_KEYS) {
-      props[key] = get(key)[side];
-    }
-    return getLayout(props as unknown as TableProps, ctx);
-  };
-  const changes = LAYOUT_KEYS.map(get).filter(({ from, to }) => from !== to);
-  const progress = changes.length === 0 ? 1 : Math.max(...changes.map((change) => change.progress));
-  const to = getSide("to");
-  const from = changes.length === 0 ? to : getSide("from");
-
+  const layouts = ctx.layouts(LAYOUT_KEYS, (props) => getLayout(props, ctx));
   const size = Size({
-    width: lerp(from.width, to.width, progress),
-    height: lerp(from.height, to.height, progress),
+    width: blend(layouts, ({ width }) => width),
+    height: blend(layouts, ({ height }) => height),
   });
   if (size.width <= 0 || size.height <= 0) {
     return [];
   }
   const inks = getInks({ ...table, axisColor: null });
-  const headerHeight = lerp(from.headerHeight, to.headerHeight, progress);
+  const headerHeight = blend(layouts, (layout) => layout.headerHeight);
   const getLineWidth = (key: "lineWidth" | "headerLineWidth", automatic: number) => {
     const change = get(key);
     return lerp(change.from ?? automatic, change.to ?? automatic, change.progress);
@@ -125,16 +115,22 @@ function drawTable(table: TableProps, ctx: Context): SlideObject[] {
   const headerLineWidth = getLineWidth("headerLineWidth", lineWidth * 1.5);
   const { cornerRadius } = table;
 
-  const columns = matchSpans(from.columns, to.columns, progress);
-  const rows = matchSpans(from.rows, to.rows, progress);
+  const columns = matchSpans(layouts, (layout) => layout.columns);
+  const rows = matchSpans(layouts, (layout) => layout.rows);
   const getShown = (key: "rowsShown" | "columnsShown", count: number) => {
     const change = get(key);
     return change.from === null && change.to === null
       ? Infinity
       : lerp(change.from ?? count, change.to ?? count, change.progress);
   };
-  const rowsShown = getShown("rowsShown", Math.max(from.rows.length, to.rows.length));
-  const columnsShown = getShown("columnsShown", Math.max(from.columns.length, to.columns.length));
+  const rowsShown = getShown(
+    "rowsShown",
+    Math.max(...layouts.map(({ value }) => value.rows.length)),
+  );
+  const columnsShown = getShown(
+    "columnsShown",
+    Math.max(...layouts.map(({ value }) => value.columns.length)),
+  );
   // Those that are being added or removed are only seen while the others are mostly out of the way
   const getRowOpacity = ({ index, presence }: MatchedSpan<LaidOutRow>) =>
     clampUnit(2 * presence - 1) * clampUnit(rowsShown - index);
@@ -187,7 +183,7 @@ function drawTable(table: TableProps, ctx: Context): SlideObject[] {
   }
 
   // Stripes and lines stay where they are while rows move over them
-  const slots = blendSlots(from.rows, to.rows, progress, size.height);
+  const slots = getSlots(layouts, size.height);
   if (table.stripeColor !== null) {
     for (const [i, { start, size: height, presence }] of slots.entries()) {
       if (i % 2 === 1) {
@@ -196,7 +192,7 @@ function drawTable(table: TableProps, ctx: Context): SlideObject[] {
     }
   }
   for (const row of rows) {
-    const color = (row.to ?? row.from)!.backgroundColor;
+    const color = row.latest.backgroundColor;
     if (color !== null) {
       const bottom = row.start + row.size;
       objects.push(...fill(0, row.start, size.width, bottom, color, getRowOpacity(row)));
@@ -312,28 +308,19 @@ function drawTable(table: TableProps, ctx: Context): SlideObject[] {
     if (headerHeight <= 0) {
       return;
     }
-    const { title, alignment } = (column.to ?? column.from)!;
+    const { alignment, size: restingWidth, title } = column.latest;
     const color =
       table.headerColor ??
       (table.headerBackgroundColor === null
         ? inks.muted
         : getReadableColor(table.headerBackgroundColor));
     const opacity =
-      getColumnOpacity(column) *
-      lerp(from.headerHeight > 0 ? 1 : 0, to.headerHeight > 0 ? 1 : 0, progress);
-    drawText(
-      title,
-      column,
-      (column.to ?? column.from)!.size,
-      alignment,
-      headerHeight / 2,
-      opacity,
-      {
-        color,
-        fontSize: lerp(from.headerFontSize, to.headerFontSize, progress),
-        fontWeight: table.headerFontWeight,
-      },
-    );
+      getColumnOpacity(column) * blend(layouts, (layout) => (layout.headerHeight > 0 ? 1 : 0));
+    drawText(title, column, restingWidth, alignment, headerHeight / 2, opacity, {
+      color,
+      fontSize: blend(layouts, (layout) => layout.headerFontSize),
+      fontWeight: table.headerFontWeight,
+    });
   }
 
   function drawText(
@@ -372,44 +359,50 @@ function drawTable(table: TableProps, ctx: Context): SlideObject[] {
     if (opacity <= 0.001) {
       return;
     }
-    const before = row.from?.cells[column.fromIndex] ?? null;
-    const after = row.to?.cells[column.toIndex] ?? null;
     const place = (
       cell: TableCell,
       amount: number,
       restingWidth: number,
       decimals: number | null = null,
     ) => {
-      const { alignment, write } = (column.to ?? column.from)!;
+      const { alignment, write } = column.latest;
       const y = row.start + row.size / 2;
       if (isObjectCell(cell)) {
         placeObject(cell, column, alignment, y, amount * opacity);
       } else if (cell !== null) {
-        drawText(
-          typeof cell === "string" ? cell : write(cell, decimals),
-          column,
-          restingWidth,
-          alignment,
-          y,
-          amount * opacity,
-          { color: getRowColor((row.to ?? row.from)!) },
-        );
+        const text = typeof cell === "string" ? cell : write(cell, decimals);
+        const color = getRowColor(row.latest);
+        drawText(text, column, restingWidth, alignment, y, amount * opacity, { color });
       }
     };
 
-    const [fromWidth, toWidth] = [column.from ?? column.to!, column.to ?? column.from!].map(
-      ({ size: width }) => width,
-    ) as [number, number];
-    // Cells of rows and columns on only one side of a change come and go with them
-    const isBefore = row.from !== undefined && column.from !== undefined;
-    const isAfter = row.to !== undefined && column.to !== undefined;
-    if (!isBefore || !isAfter || before === after || progress >= 1) {
-      place(isAfter ? after : before, 1, isAfter ? toWidth : fromWidth);
-    } else if (typeof before === "number" && typeof after === "number") {
-      place(lerp(before, after, progress), 1, toWidth, getDecimalsBetween(before, after));
-    } else {
-      place(before, clampUnit(1 - 2 * progress), fromWidth);
-      place(after, clampUnit(2 * progress - 1), toWidth);
+    // Cells of rows and columns that some layouts don't have come and go with them
+    const sides = layouts.flatMap(({ value: layout, weight }) => {
+      const c = layout.columns.findIndex(({ key }) => key === column.key);
+      const cells = layout.rows.find(({ key }) => key === row.key)?.cells;
+      return c < 0 || cells === undefined || weight === 0
+        ? []
+        : [{ value: { cell: cells[c] ?? null, width: layout.columns[c]!.size }, weight }];
+    });
+    const contents = matchParts(
+      sides,
+      (side) => [side],
+      ({ cell }) => cell,
+    );
+    const numbers = contents
+      .map((content) => content[0]!.value.cell)
+      .filter((cell) => typeof cell === "number");
+    if (contents.length > 1 && numbers.length === contents.length) {
+      // Numbers count from one to the other
+      const decimals = Math.max(...numbers.map(getWrittenDecimals));
+      const number = blend(sides, ({ cell }) => cell as number);
+      place(number, 1, sides.at(-1)!.value.width, decimals);
+      return;
+    }
+    for (const content of contents) {
+      const amount = getPresence(content) / getPresence(sides);
+      const { cell, width } = content.at(-1)!.value;
+      place(cell, contents.length === 1 ? 1 : clampUnit(2 * amount - 1), width);
     }
   }
 
@@ -472,64 +465,50 @@ function getLayout(table: TableProps, ctx: Context): TableLayout {
 /** A row or column as it is now, partway through any change. */
 interface MatchedSpan<T> extends TableSpan {
   readonly key: string;
-  readonly from: T | undefined;
-  readonly to: T | undefined;
-  readonly fromIndex: number;
-  readonly toIndex: number;
+  readonly sides: readonly Weighted<T>[];
+  /** How it is in the last layout that has it. */
+  readonly latest: T;
   /** Its place in the table, for showing some of them. */
   readonly index: number;
   readonly presence: number;
 }
 
 function matchSpans<T extends TableSpan & { readonly key: string }>(
-  from: readonly T[],
-  to: readonly T[],
-  progress: number,
+  layouts: readonly Weighted<TableLayout>[],
+  getSpans: (layout: TableLayout) => readonly T[],
 ): MatchedSpan<T>[] {
-  const fromIndices = new Map(from.map(({ key }, i) => [key, i]));
-  const toIndices = new Map(to.map(({ key }, i) => [key, i]));
-  return mergeKeys([...fromIndices.keys()], [...toIndices.keys()]).flatMap((key) => {
-    const [fromIndex, toIndex] = [fromIndices.get(key) ?? -1, toIndices.get(key) ?? -1];
-    const [a, b] = [from[fromIndex], to[toIndex]];
-    const [start, end] = [(a ?? b)!, (b ?? a)!];
-    const presence = lerp(a === undefined ? 0 : 1, b === undefined ? 0 : 1, progress);
-    if (presence <= 0) {
-      return [];
-    }
-    return [
-      {
-        key,
-        from: a,
-        to: b,
-        fromIndex,
-        toIndex,
-        index: toIndex >= 0 ? toIndex : fromIndex,
-        presence,
-        start: lerp(start.start, end.start, progress),
-        size: lerp(start.size, end.size, progress),
-      },
-    ];
-  });
+  return matchParts(
+    layouts,
+    (layout) => getSpans(layout).map((span, index) => ({ ...span, index })),
+    ({ key }) => key,
+  )
+    .map((sides) => {
+      const latest = sides.at(-1)!.value;
+      return { key: latest.key, sides, latest, index: latest.index, ...blendSpan(sides) };
+    })
+    .sort((a, b) => a.index - b.index);
 }
 
 /** Returns each place that a row can be in, from the first to the last. */
-function blendSlots(
-  from: readonly TableSpan[],
-  to: readonly TableSpan[],
-  progress: number,
-  height: number,
-): (TableSpan & { readonly presence: number })[] {
-  return Array.from({ length: Math.max(from.length, to.length) }, (_, i) => {
-    const [a, b] = [from[i], to[i]];
-    const [start, end] = [(a ?? b)!, (b ?? a)!];
+function getSlots(layouts: readonly Weighted<TableLayout>[], height: number) {
+  const slots = matchParts(
+    layouts,
+    ({ rows }) => rows.map((row, index) => ({ ...row, index })),
+    ({ index }) => index,
+  );
+  return slots.map(blendSpan).map(({ presence, size, start }) => {
     // The table's edge passes over the places that are being added or removed
-    const top = Math.min(height, lerp(start.start, end.start, progress));
-    return {
-      start: top,
-      size: Math.min(height - top, lerp(start.size, end.size, progress)),
-      presence: lerp(a === undefined ? 0 : 1, b === undefined ? 0 : 1, progress),
-    };
-  }).filter(({ presence }) => presence > 0);
+    const top = Math.min(height, start);
+    return { start: top, size: Math.min(height - top, size), presence };
+  });
+}
+
+function blendSpan(sides: readonly Weighted<TableSpan>[]) {
+  return {
+    start: blend(sides, ({ start }) => start),
+    size: blend(sides, ({ size }) => size),
+    presence: getPresence(sides),
+  };
 }
 
 /** Whether a cell is highlighted, or a column's title if `row` is `null`. */
@@ -550,7 +529,7 @@ function getHighlightTest(
   const columnKeys = new Set<string>();
   for (const name of names) {
     for (const row of rows) {
-      const cells = [...(row.from?.cells ?? []), ...(row.to?.cells ?? [])];
+      const cells = row.sides.flatMap(({ value }) => value.cells);
       if (
         typeof name === "number" ? row.index === name : row.key === name || cells.includes(name)
       ) {
@@ -558,7 +537,7 @@ function getHighlightTest(
       }
     }
     for (const column of columns) {
-      if ((column.to ?? column.from)!.title === name && name !== "") {
+      if (column.latest.title === name && name !== "") {
         columnKeys.add(column.key);
       }
     }
