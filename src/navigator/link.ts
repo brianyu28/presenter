@@ -45,6 +45,8 @@ export type NavigatorMessage =
 /** Things only the presenter's own computer can do to a live talk. */
 export type SessionAction =
   | { readonly type: "live"; readonly on: boolean }
+  /** Goes live in the deck's window again, after another window replaced it. */
+  | { readonly type: "take-over" }
   | { readonly type: "tunnel"; readonly on: boolean }
   | { readonly type: "credential"; readonly text: string };
 

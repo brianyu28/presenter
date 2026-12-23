@@ -140,6 +140,13 @@ export class Relay implements RelayAdmin {
     return isDeleted;
   }
 
+  /** Tells every presenter where phones can reach the relay, after that changes. */
+  sendAddress(): void {
+    for (const { room } of this.rooms.values()) {
+      room.sendAddress();
+    }
+  }
+
   /** Deletes the data of rooms whose presenters left longer ago than `expireAfter`. */
   async expireRooms(): Promise<string[]> {
     const expired: string[] = [];

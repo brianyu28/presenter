@@ -998,6 +998,19 @@ export class LiveRoom {
       : this.options.storage.put({ reactions: this.reactions.totals() });
   }
 
+  /** Tells the presenter where phones can reach the relay, after that changes. */
+  sendAddress(): void {
+    for (const connection of this.options.connections()) {
+      if (connection.info?.role === "presenter") {
+        send(connection, { type: "address", publicUrl: this.getPublicUrl(connection) });
+      }
+    }
+  }
+
+  private getPublicUrl(connection: RelayConnection): string | null {
+    return this.options.publicUrl?.(connection) ?? null;
+  }
+
   private hello(connection: RelayConnection, role: LiveRole, key?: string): HelloMessage {
     return {
       type: "hello",
@@ -1006,7 +1019,7 @@ export class LiveRoom {
       room: this.name,
       epoch: this.meta?.epoch ?? "",
       ...(key === undefined ? {} : { key }),
-      publicUrl: this.options.publicUrl?.(connection) ?? null,
+      publicUrl: this.getPublicUrl(connection),
       limits: { ...this.options.limits, logEntries: this.maxEntries },
     };
   }

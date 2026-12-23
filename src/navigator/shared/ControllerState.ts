@@ -1,4 +1,4 @@
-import type { LiveSocketStatus } from "../../live/client/LiveSocket";
+import type { LiveSocketError, LiveSocketStatus } from "../../live/client/LiveSocket";
 import {
   BuildPosition,
   CHANNELS,
@@ -10,7 +10,6 @@ import {
 import { LogEntry, ResponseLog } from "../../live/protocol/log";
 import {
   ClientMessage,
-  LiveErrorCode,
   Presence,
   ReactionEvent,
   ReviewChange,
@@ -47,7 +46,7 @@ export class ControllerState {
   log = new ResponseLog();
   readonly reactions = new Map<string, ReactionRecord>();
   connection: LiveSocketStatus = "connecting";
-  refusal: { readonly code: LiveErrorCode; readonly message: string } | null = null;
+  refusal: LiveSocketError | null = null;
 
   private isRelayConnected = true;
   private readonly send: (message: ClientMessage) => boolean;

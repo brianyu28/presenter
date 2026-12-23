@@ -1,7 +1,7 @@
 import type { Identifier } from "@babel/types";
 import type MagicString from "magic-string";
 
-import { Located, Node, walk } from "./ast";
+import { getRenamedCode, Located, Node, walk } from "./ast";
 import { findDeclaration, getRootIdentifier } from "./declarations";
 import { EditorError } from "./EditorError";
 import { getUnusedName } from "./names";
@@ -80,14 +80,13 @@ export function renameVariable(
     }
     done.add(reference.start);
     const parent = getParent(module, reference);
-    const isShorthand = parent?.type === "ObjectProperty" && parent.shorthand;
     // Other files import it by the name that it's exported as
     const isExport =
       parent?.type === "ExportSpecifier" && (parent.exported as Located).start === reference.start;
     output.update(
       reference.start,
       reference.end,
-      isShorthand ? `${variable.name}: ${name}` : isExport ? `${name} as ${variable.name}` : name,
+      isExport ? `${name} as ${variable.name}` : getRenamedCode(parent, variable.name, name),
     );
   }
 }

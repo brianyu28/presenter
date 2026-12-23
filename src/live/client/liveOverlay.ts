@@ -8,7 +8,7 @@ export interface LiveOverlay {
   showReaction(emoji: string): void;
   showPointer(pointer: PointerChannel): void;
   readonly isJoinCodeShown: boolean;
-  /** Shows the audience page's QR code over the slides. */
+  /** Shows the audience page's QR code over the slides, in place of one for another address. */
   showJoinCode(url: string, options?: JoinScreenOptions): void;
   hideJoinCode(): void;
   destroy(): void;
@@ -60,6 +60,7 @@ export function createLiveOverlay(container: HTMLElement): LiveOverlay {
   let pointer: HTMLDivElement | null = null;
   let pointerTimer: ReturnType<typeof setTimeout> | null = null;
   let joinCode: HTMLDivElement | null = null;
+  let joinUrl: string | null = null;
 
   const hidePointer = () => {
     pointer?.remove();
@@ -69,6 +70,7 @@ export function createLiveOverlay(container: HTMLElement): LiveOverlay {
   const hideJoinCode = () => {
     joinCode?.remove();
     joinCode = null;
+    joinUrl = null;
   };
 
   return {
@@ -111,7 +113,11 @@ export function createLiveOverlay(container: HTMLElement): LiveOverlay {
     },
 
     showJoinCode(url, options = {}) {
+      if (url === joinUrl) {
+        return;
+      }
       hideJoinCode();
+      joinUrl = url;
       joinCode = doc.createElement("div");
       joinCode.className = "presenter-live-join";
       if (options.backgroundColor) {

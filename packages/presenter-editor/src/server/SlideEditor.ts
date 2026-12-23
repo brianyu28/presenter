@@ -3,7 +3,7 @@ import path from "path";
 import MagicString from "magic-string";
 
 import { Api, Clip, HistoryState, ListItem, SiteId } from "../shared/protocol";
-import { Located, walk } from "./ast";
+import { getRenamedCode, Located, walk } from "./ast";
 import { getExports } from "./bindings";
 import { copyItem, pasteItem } from "./clipboard";
 import { ComponentCatalog } from "./ComponentCatalog";
@@ -305,14 +305,8 @@ function renameExport(
     if (findScope(module, variable, exportName) !== program) {
       continue;
     }
-    // A property like `{ Intro }` keeps its key
-    const parent = getParent(module, variable);
-    const isShorthand = parent?.type === "ObjectProperty" && parent.shorthand;
-    output.update(
-      variable.start,
-      variable.end,
-      isShorthand ? `${exportName}: ${newName}` : newName,
-    );
+    const text = getRenamedCode(getParent(module, variable), exportName, newName);
+    output.update(variable.start, variable.end, text);
   }
 }
 

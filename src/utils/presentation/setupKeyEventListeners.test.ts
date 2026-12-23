@@ -21,4 +21,21 @@ describe("setupKeyEventListeners", () => {
     keys.forEach((key) => element.dispatchEvent(new KeyboardEvent("keyup", { key, code: key })));
     expect(onRenderSlide.mock.calls).toEqual(expected);
   });
+
+  test("clickers' Page Down and Page Up change slides", () => {
+    const element = document.createElement("div");
+    const onNext = jest.fn();
+    const onPrevious = jest.fn();
+    setupKeyEventListeners(
+      Presentation({ slides: [Slide()] }),
+      element,
+      { textCommand: null, previousPosition: null, shortcuts: {} },
+      { onNext, onPrevious, onRenderSlide: jest.fn(), onShowNavigator: jest.fn() },
+    );
+
+    element.dispatchEvent(new KeyboardEvent("keyup", { key: "PageDown", code: "PageDown" }));
+    expect([onNext.mock.calls.length, onPrevious.mock.calls.length]).toEqual([1, 0]);
+    element.dispatchEvent(new KeyboardEvent("keyup", { key: "PageUp", code: "PageUp" }));
+    expect([onNext.mock.calls.length, onPrevious.mock.calls.length]).toEqual([1, 1]);
+  });
 });

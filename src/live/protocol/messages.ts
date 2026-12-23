@@ -174,6 +174,8 @@ export type ErrorSubject =
 export type ServerMessage =
   | HelloMessage
   | { readonly type: "pong" }
+  /** For the presenter: where phones can reach this relay now, after that changed since `hello`. */
+  | { readonly type: "address"; readonly publicUrl: string | null }
   | {
       readonly type: "error";
       readonly code: LiveErrorCode;

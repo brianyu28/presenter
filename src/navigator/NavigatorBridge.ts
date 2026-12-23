@@ -164,6 +164,8 @@ export class NavigatorBridge {
       case "action":
         if (message.action.type === "live") {
           this.live?.setLive(message.action.on === true);
+        } else if (message.action.type === "take-over") {
+          this.live?.takeOver();
         } else if (message.action.type === "tunnel") {
           this.live?.setTunnel(message.action.on === true);
         } else if (message.action.type === "credential") {

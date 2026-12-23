@@ -3,7 +3,7 @@ import { createElement } from "../interface/dom";
 import { createIcon } from "../interface/icons";
 
 import { createTime } from "./relativeTime";
-import { Turn } from "./Turn";
+import { Turn, TurnProps } from "./Turn";
 
 export interface Conversation {
   readonly id: string;
@@ -24,6 +24,7 @@ interface ConversationsProps {
   /** Called when a conversation is opened, or with null when the list of them is */
   readonly onOpen: (conversation: Conversation | null) => void;
   readonly onUndo: (conversation: Conversation, turn: Turn) => void;
+  readonly onBringBack: (conversation: Conversation, turn: Turn) => void;
   readonly onDelete: (conversation: Conversation) => void;
   /** Called to start a conversation, which the box over the slide does */
   readonly onNew: () => void;
@@ -130,9 +131,7 @@ export class Conversations {
         ]),
       };
       conversation.turns.push(
-        ...turns.map((turn) =>
-          Turn.fromSaved(turn, { onUndo: (other) => this.props.onUndo(conversation, other) }),
-        ),
+        ...turns.map((turn) => Turn.fromSaved(turn, this.getTurnProps(conversation))),
       );
       this.all.push(conversation);
     }
@@ -141,7 +140,14 @@ export class Conversations {
   }
 
   createTurn(conversation: Conversation, prompt: string, place: string): Turn {
-    return new Turn(prompt, place, { onUndo: (turn) => this.props.onUndo(conversation, turn) });
+    return new Turn(prompt, place, this.getTurnProps(conversation));
+  }
+
+  private getTurnProps(conversation: Conversation): TurnProps {
+    return {
+      onUndo: (turn) => this.props.onUndo(conversation, turn),
+      onBringBack: (turn) => this.props.onBringBack(conversation, turn),
+    };
   }
 
   open(conversation: Conversation | null): void {
@@ -250,7 +256,8 @@ export function getTitle(prompt: string): string {
 export function forgetOldChanges(conversation: Conversation, keep: number | "all"): void {
   let kept = 0;
   for (const turn of [...conversation.turns].reverse()) {
-    if (turn.changes.length > 0 && (keep === "all" || kept < keep)) {
+    const isChanging = turn.changes.length > 0 || turn.putBack.length > 0;
+    if (isChanging && (keep === "all" || kept < keep)) {
       kept++;
     } else {
       turn.forgetChanges();

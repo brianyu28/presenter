@@ -238,8 +238,16 @@ export class Editor {
     }
   }
 
-  /** Explains why a presentation hasn't loaded, and returns whether to show its page as it is. */
-  onLoadTimeout(): boolean {
+  /** Says that the presentation is taking a while to load, which isn't a problem by itself. */
+  onSlowLoad(): void {
+    // Agents say what they're doing themselves
+    if (!this.agents.isRunning) {
+      this.messages.showLoading("The presentation is still loading…");
+    }
+  }
+
+  /** Explains why a presentation didn't load, and returns whether to show its page as it is. */
+  onLoadFailure(): boolean {
     const isUndoing = this.edits.undoEdit(
       "That edit stopped the presentation from loading, so it was undone.",
     );

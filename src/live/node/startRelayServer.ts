@@ -52,6 +52,8 @@ export interface RelayServer {
 const DEFAULT_MAX_CONNECTIONS = 10_000;
 /** How long connections have to close by themselves when the relay stops, in milliseconds. */
 const CLOSE_TIMEOUT = 1000;
+/** How often to check whether this computer changed networks, in milliseconds. */
+const NETWORK_CHECK_INTERVAL = 3000;
 
 /** Starts a relay as a Node HTTP server, serving its pages and sockets. */
 export async function startRelayServer(options: RelayServerOptions): Promise<RelayServer> {
@@ -159,6 +161,17 @@ export async function startRelayServer(options: RelayServerOptions): Promise<Rel
 
   port = await listen(server, port, host, options.strictPort ?? false);
 
+  // Presenters show this address to their audience, so they hear when it changes
+  let networkUrl = getNetworkUrl();
+  const networkTimer = setInterval(() => {
+    const url = getNetworkUrl();
+    if (url !== networkUrl) {
+      networkUrl = url;
+      relay.sendAddress();
+    }
+  }, NETWORK_CHECK_INTERVAL);
+  networkTimer.unref();
+
   return {
     get port() {
       return port;
@@ -171,8 +184,10 @@ export async function startRelayServer(options: RelayServerOptions): Promise<Rel
     },
     setPublicUrl(url) {
       publicUrl = url;
+      relay.sendAddress();
     },
     async close() {
+      clearInterval(networkTimer);
       const closed = new Promise<void>((resolve) => server.close(() => resolve()));
       await relay.close();
       flushFileStorage();
@@ -242,21 +257,18 @@ function listen(server: Server, port: number, host: string, strictPort: boolean)
 
 /** Returns this computer's address on the local network, like `http://192.168.1.20:8787`. */
 function getLocalNetworkUrl(port: number): string | null {
-  const candidates: string[] = [];
-  for (const [name, addresses] of Object.entries(networkInterfaces())) {
-    for (const address of addresses ?? []) {
-      if (address.family === "IPv4" && !address.internal) {
-        // Prefer Wi-Fi and Ethernet over virtual interfaces, like VPNs and containers
-        if (/^(en|eth|wlan|wl)/.test(name)) {
-          candidates.unshift(address.address);
-        } else {
-          candidates.push(address.address);
-        }
-      }
-    }
-  }
-  const address = candidates[0];
-  return address === undefined ? null : `http://${address}:${port}`;
+  const candidates = Object.entries(networkInterfaces()).flatMap(([name, addresses = []]) =>
+    addresses
+      // Addresses that start with 169.254 are for interfaces that aren't on a network
+      .filter(
+        ({ family, internal, address }) =>
+          family === "IPv4" && !internal && !address.startsWith("169.254."),
+      )
+      .map(({ address }) => ({ name, address })),
+  );
+  // Prefer Wi-Fi and Ethernet over virtual interfaces, like VPNs and containers
+  const best = candidates.find(({ name }) => /^(en|eth|wlan|wl)/.test(name)) ?? candidates[0];
+  return best === undefined ? null : `http://${best.address}:${port}`;
 }
 
 const MAX_BODY_BYTES = 16 * 1024;

@@ -2,7 +2,7 @@ import type { CallExpression } from "@babel/types";
 import MagicString from "magic-string";
 
 import { Change } from "../shared/protocol";
-import { getVariables, Located, Node } from "./ast";
+import { getRenamedCode, getVariables, Located, Node } from "./ast";
 import { findBinding, getName } from "./bindings";
 import { copyItem, pasteItem } from "./clipboard";
 import { applyChanges } from "./codeEdits";
@@ -11,6 +11,7 @@ import { findDeclaration, findGroupChildren, getRootIdentifier } from "./declara
 import { EditorError } from "./EditorError";
 import { getUnusedName, getVariableName } from "./names";
 import { isPresenterCall, PRESENTER, SLIDE_LISTS } from "./presenterApi";
+import { getParent } from "./scopes";
 import { Draft, getStatement, getStatementStart } from "./SlideCode";
 import { SourceModules } from "./SourceModules";
 
@@ -102,19 +103,24 @@ export class Duplicator {
     if (list?.type !== "ArrayExpression") {
       return [];
     }
-    const names = new Map<string, string>();
     for (const element of list.elements as Located[]) {
       const item = element.type === "SpreadElement" ? (element.argument as Located) : element;
       const root = getRootIdentifier(item);
-      if (root !== null && !names.has(root.name) && findDeclaration(draft.module, root) !== null) {
-        names.set(root.name, this.duplicateValue(draft, root, [], copiedNames));
+      if (root === null) {
+        this.copyChildren(draft, item, copiedNames);
+      } else if (findDeclaration(draft.module, root) !== null) {
+        this.duplicateValue(draft, root, [], copiedNames);
       }
     }
+    // Animations can be of objects inside groups too, which were copied along with them
     return getVariables(call).flatMap((variable): Change[] => {
-      const name = names.get(variable.name);
-      return name === undefined
-        ? []
-        : [{ type: "replace", module: key, start: variable.start, end: variable.end, text: name }];
+      const { end, name, start } = variable;
+      const newName = copiedNames.get(name);
+      if (newName === undefined || findDeclaration(draft.module, variable) === null) {
+        return [];
+      }
+      const text = getRenamedCode(getParent(draft.module, variable), name, newName);
+      return [{ type: "replace", module: key, start, end, text }];
     });
   }
 

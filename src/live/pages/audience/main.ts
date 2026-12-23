@@ -1,7 +1,7 @@
 import "../shared/base.css";
 import "./style.css";
 
-import { LiveSocket, LiveSocketStatus } from "../../client/LiveSocket";
+import { LiveSocket, LiveSocketError, LiveSocketStatus } from "../../client/LiveSocket";
 import { InputSpec } from "../../protocol/inputs";
 import {
   AudienceState,
@@ -67,7 +67,7 @@ const boards = new Map<string, QuestionBoard>();
 /** The name this connection last told the relay, or `undefined` before it knows. */
 let sentName: string | null | undefined;
 let connection: LiveSocketStatus = "connecting";
-let refusal: { code: LiveErrorCode; message: string } | null = null;
+let refusal: LiveSocketError | null = null;
 
 const context: CardContext = {
   respond(input, value) {
@@ -446,7 +446,7 @@ const waiting = h(
   h("p", { class: "muted" }, "Questions will appear here."),
 );
 
-const REFUSALS: Partial<Record<LiveErrorCode, [string, string]>> = {
+const REFUSALS: Partial<Record<LiveSocketError["code"], [string, string]>> = {
   "room-not-found": [
     "This presentation hasn't started yet",
     "This page joins by itself when it does.",

@@ -224,6 +224,18 @@ export class LiveSession {
     this.socket.retry();
   }
 
+  /** Whether another window went live in place of this one. */
+  get isReplaced(): boolean {
+    return this.status === "refused" && this.error?.code === "replaced";
+  }
+
+  /** Goes live in this window again, in place of the one that replaced it. */
+  takeOver(): void {
+    if (this.isReplaced) {
+      this.socket.retry();
+    }
+  }
+
   /** Asks the Vite plugin to start or stop a tunnel, so phones on any network can join. */
   setTunnel(on: boolean): void {
     void (on ? this.startTunnel() : this.stopTunnel());
@@ -243,8 +255,6 @@ export class LiveSession {
         throw new Error(result.error ?? "The tunnel didn't start.");
       }
       this.tunnelStatus = "on";
-      // The relay tells every client its new address; reconnect so this session hears it
-      this.socket.retry();
     } catch (error) {
       console.error("Live: couldn't start a tunnel:", error);
       this.tunnelStatus = "failed";
@@ -265,8 +275,6 @@ export class LiveSession {
       console.error("Live: couldn't close the tunnel:", error);
     }
     this.tunnelStatus = "off";
-    // Hear the relay's address on this network again
-    this.socket.retry();
     this.host.onChange();
   }
 
@@ -392,6 +400,12 @@ export class LiveSession {
     switch (message.type) {
       case "hello":
         this.handleHello(message);
+        return;
+      case "address":
+        this.publicUrl = message.publicUrl;
+        liveStore.setAudienceUrl(this.getAudienceUrl());
+        this.update();
+        this.host.onChange();
         return;
       case "log":
         if (this.restoring !== null && message.reset) {

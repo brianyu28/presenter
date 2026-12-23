@@ -48,6 +48,8 @@ const SKILL_NAME = "presenter";
 /** Runs the agents that people have on their computer, and makes what they do undoable. */
 export class AgentRunner {
   private isRunning = false;
+  /** How many changes to settings files the person has asked for that haven't finished */
+  private settingsChangeCount = 0;
   /** Stops the agent that's running, if one is */
   private stopAgent: (() => void) | null = null;
   private wasStopped = false;
@@ -73,6 +75,24 @@ export class AgentRunner {
   /** Whether a request to the MCP server is from the agent that's running. */
   canUsePictures(token: string | undefined): boolean {
     return this.pictureToken !== null && token === this.pictureToken;
+  }
+
+  /**
+   * Makes a change to settings files that the person asked for, which can't happen while an agent
+   * is running, since settings files are put back after it.
+   */
+  async changeSettingsFiles<T>(change: () => T | Promise<T>): Promise<T> {
+    if (this.isRunning) {
+      throw new EditorError(
+        "This changes the presentation’s settings files, so it has to wait until the agent is done.",
+      );
+    }
+    this.settingsChangeCount++;
+    try {
+      return await change();
+    } finally {
+      this.settingsChangeCount--;
+    }
   }
 
   /** Returns the agents that can be used, and what each says about itself. */
@@ -166,6 +186,9 @@ export class AgentRunner {
     if (this.isRunning) {
       throw new EditorError("An agent is already making changes.");
     }
+    if (this.settingsChangeCount > 0) {
+      throw new EditorError("Packages are being installed. Try again once that’s done.");
+    }
     // Before anything that waits, so that a second run can't start in the meantime
     this.isRunning = true;
     this.wasStopped = false;
@@ -247,12 +270,14 @@ export class AgentRunner {
         ? "Stopped."
         : await this.runProcess(agent, command, task, key, configDirectory, onOutput);
       const notes: string[] = [];
+      let putBack: TurnChange[] = [];
       try {
         const after = this.files.takeSnapshot(changedDirectories);
-        const putBack = restoreProtectedFiles(before.contents, after.contents, changedDirectories);
+        const restored = restoreProtectedFiles(before.contents, after.contents, changedDirectories);
+        putBack = restored.map((change) => getTurnChange(this.files.root, change));
         if (putBack.length > 0) {
           notes.push(
-            `Put back ${describeFiles(this.files.root, putBack)}, since agents can’t change settings files.`,
+            `${putBack.map(({ file }) => file).join(", ")} changed while ${agent.name} was working, and ${putBack.length === 1 ? "was" : "were"} put back, since agents can’t change settings files. If that was you, you can bring your changes back.`,
           );
         }
         const tooLarge = findLargeChanges(before, after);
@@ -274,6 +299,7 @@ export class AgentRunner {
           history,
           files: files.map((file) => path.relative(this.files.root, file)),
           changes: edits.map((edit) => getTurnChange(this.files.root, edit)),
+          putBack,
           error,
           notes,
         });
@@ -285,6 +311,7 @@ export class AgentRunner {
           history: this.editor.getHistory(),
           files: [],
           changes: [],
+          putBack,
           error: error === null ? problem : `${error} ${problem}`,
           notes,
         });
@@ -408,15 +435,16 @@ function talk<T>(
 }
 
 /**
- * Puts back settings files that an agent changed, before anything can load them, and returns
- * which. Agents are told that they can't, but a command could still get around that.
+ * Puts back settings files that changed while an agent was running, before anything can load them,
+ * and returns the changes that were taken away. Agents are told that they can't change them, but a
+ * command could still get around that. There's no telling whether the person changed them instead.
  */
 function restoreProtectedFiles(
   before: Map<string, Buffer>,
   after: Map<string, Buffer>,
   directories: string[],
-): string[] {
-  const restored: string[] = [];
+): FileChange[] {
+  const restored: FileChange[] = [];
   for (const file of new Set([...before.keys(), ...after.keys()])) {
     const root = directories.find((directory) => contains(directory, file));
     const contents = before.get(file);
@@ -427,6 +455,7 @@ function restoreProtectedFiles(
     ) {
       continue;
     }
+    restored.push({ file, before: contents ?? null, after: after.get(file) ?? null });
     if (contents === undefined) {
       rmSync(file, { force: true });
       after.delete(file);
@@ -434,7 +463,6 @@ function restoreProtectedFiles(
       writeFileSync(file, contents);
       after.set(file, contents);
     }
-    restored.push(file);
   }
   return restored;
 }

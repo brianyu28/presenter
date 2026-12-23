@@ -6,7 +6,8 @@ export interface Tunnel {
   stop(): void;
 }
 
-const TUNNEL_URL_PATTERN = /https:\/\/[a-z0-9-]+\.trycloudflare\.com/;
+/** A tunnel's address, but not the one that cloudflared asks for a tunnel, which errors mention. */
+const TUNNEL_URL_PATTERN = /https:\/\/(?!api\.)[a-z0-9-]+\.trycloudflare\.com/;
 const START_TIMEOUT = 30_000;
 
 /**

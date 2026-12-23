@@ -2,6 +2,8 @@ import { NumberFormat } from "../../../types/NumberFormat";
 import { warnOnce } from "../../core/warnOnce";
 
 const MAX_DECIMALS = 10;
+/** Digits to read numbers with, few enough to leave out what arithmetic adds, like in 0.1 + 0.2. */
+const SIGNIFICANT_DIGITS = 13;
 /** The most decimal places written for a number that has an end, like 3.14159. */
 const MAX_EXACT_DECIMALS = 6;
 /** How many are written for one that doesn't, like the 0.333 for a third. */
@@ -9,25 +11,25 @@ const ROUNDED_DECIMALS = 3;
 
 /** Returns the number of decimal places a number has, up to 10. */
 export function countDecimals(value: number): number {
-  if (!Number.isFinite(value)) {
+  // Numbers too small to have any of those places are as good as zero
+  if (!Number.isFinite(value) || Math.abs(value) < 0.5 * 10 ** -MAX_DECIMALS) {
     return 0;
   }
-  for (let decimals = 0; decimals < MAX_DECIMALS; decimals++) {
-    const scale = 10 ** decimals;
-    if (
-      Math.abs(Math.round(value * scale) / scale - value) <=
-      1e-9 * Math.max(1, Math.abs(value))
-    ) {
-      return decimals;
-    }
-  }
-  return MAX_DECIMALS;
+  // Like ["1.234", "-4"], for 0.0001234
+  const [digits, exponent] = value.toExponential(SIGNIFICANT_DIGITS - 1).split("e");
+  const fraction = digits!.split(".")[1]!.replace(/0+$/, "");
+  return Math.min(MAX_DECIMALS, Math.max(0, fraction.length - Number(exponent)));
 }
 
 /** Returns how many decimal places a number is written with, unless its format says. */
 export function getWrittenDecimals(value: number): number {
   const decimals = countDecimals(value);
-  return decimals > MAX_EXACT_DECIMALS ? ROUNDED_DECIMALS : decimals;
+  if (decimals <= MAX_EXACT_DECIMALS) {
+    return decimals;
+  }
+  // Below 1, zeros after the point don't count, so that small numbers aren't written as 0
+  const zeros = Math.max(0, -Math.floor(Math.log10(Math.abs(value))) - 1);
+  return Math.min(decimals, zeros + ROUNDED_DECIMALS);
 }
 
 const formatters = new Map<string, Intl.NumberFormat>();

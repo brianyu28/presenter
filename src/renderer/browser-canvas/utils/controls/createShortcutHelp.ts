@@ -84,8 +84,8 @@ export function createShortcutHelp(container: HTMLElement, options: Options): Sh
   const open = () => {
     const keys = (...names: string[]) => names.map((name) => `<kbd>${name}</kbd>`).join(" ");
     const rows: [string, string][] = [
-      [`${keys("→")} or ${keys("Space")}`, "Next"],
-      [keys("←"), "Previous"],
+      [`${keys("→")}, ${keys("Space")} or ${keys("Page Down")}`, "Next"],
+      [`${keys("←")} or ${keys("Page Up")}`, "Previous"],
       [`${keys("Shift")} ${keys("→")} / ${keys("←")}`, "Next or previous slide, skipping builds"],
       [`${keys("g")} 12 ${keys("Enter")}`, "Go to slide 12"],
       [`${keys("Alt")} ${keys("S")} / ${keys("E")}`, "First or last slide"],

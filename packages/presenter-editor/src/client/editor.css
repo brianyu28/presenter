@@ -921,7 +921,9 @@ main.zoomed + .zoom-controls {
 .turns .status button {
   border-color: var(--border);
   color: var(--text);
+  display: inline-flex;
   margin-left: 8px;
+  margin-top: 4px;
   padding-block: 1px;
   width: auto;
 }

@@ -17,6 +17,8 @@ export interface ControlStripState {
   readonly isFullscreen: boolean;
   /** Whether the deck can go full screen on another screen and open the navigator on this one. */
   readonly canPresent: boolean;
+  /** Whether another window went live in place of this one. */
+  readonly isReplaced: boolean;
 }
 
 interface Actions {
@@ -27,6 +29,8 @@ interface Actions {
   readonly onFullscreen: (() => void) | null;
   readonly onPresent: () => void;
   readonly onHelp: () => void;
+  /** Goes live in this window again, after another window replaced it. */
+  readonly onTakeOver: () => void;
 }
 
 /** Marks the strip, and the help it opens, so that taps on them don't change slides. */
@@ -118,6 +122,22 @@ const STYLES = `
   margin: 0 4px;
   background: rgba(255, 255, 255, 0.24);
 }
+.presenter-controls-replaced {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 4px 0 8px;
+  white-space: nowrap;
+}
+.presenter-controls .presenter-controls-text {
+  width: auto;
+  padding: 0 10px;
+  background: rgba(255, 255, 255, 0.16);
+  font: inherit;
+}
+.presenter-controls .presenter-controls-text:hover {
+  background: rgba(255, 255, 255, 0.28);
+}
 .presenter-controls [hidden] {
   display: none;
 }
@@ -146,12 +166,12 @@ export function createControlStrip(container: HTMLElement, actions: Actions): Co
   element.setAttribute("aria-label", "Presentation controls");
   element.setAttribute(CONTROLS_ATTRIBUTE, "");
 
-  const button = (label: string, path: string, onClick: () => void) => {
+  const button = (label: string, content: Node, onClick: () => void) => {
     const result = doc.createElement("button");
     result.type = "button";
     result.title = label;
     result.setAttribute("aria-label", label);
-    result.appendChild(createIcon(doc, path));
+    result.appendChild(content);
     result.addEventListener("click", (event) => {
       onClick();
       // Keys that change slides skip focused buttons, so don't keep focus after a click
@@ -163,26 +183,49 @@ export function createControlStrip(container: HTMLElement, actions: Actions): Co
     return result;
   };
 
-  const previous = button("Previous", ICONS.previous, actions.onPrevious);
+  const iconButton = (label: string, path: string, onClick: () => void) =>
+    button(label, createIcon(doc, path), onClick);
+
+  const previous = iconButton("Previous", ICONS.previous, actions.onPrevious);
   const count = doc.createElement("span");
   count.className = "presenter-controls-count";
-  const next = button("Next", ICONS.next, actions.onNext);
+  const next = iconButton("Next", ICONS.next, actions.onNext);
   const gap = doc.createElement("span");
   gap.className = "presenter-controls-gap";
   const navigatorButton = actions.onNavigator
-    ? button("Navigator (`)", ICONS.navigator, actions.onNavigator)
+    ? iconButton("Navigator (`)", ICONS.navigator, actions.onNavigator)
     : null;
-  const present = button(
+  const present = iconButton(
     "Present on the other screen, with the navigator on this one",
     ICONS.present,
     actions.onPresent,
   );
   const fullscreen = actions.onFullscreen
-    ? button("Full screen (F)", ICONS.enterFullscreen, actions.onFullscreen)
+    ? iconButton("Full screen (F)", ICONS.enterFullscreen, actions.onFullscreen)
     : null;
-  const help = button("Keyboard shortcuts (?)", ICONS.help, actions.onHelp);
+  const help = iconButton("Keyboard shortcuts (?)", ICONS.help, actions.onHelp);
+  const replaced = doc.createElement("div");
+  replaced.className = "presenter-controls-replaced";
+  replaced.hidden = true;
+  const takeOver = button(
+    "Go live in this window instead of the other one",
+    doc.createTextNode("Use this window"),
+    actions.onTakeOver,
+  );
+  takeOver.className = "presenter-controls-text";
+  replaced.append("Live in another window", takeOver);
 
-  for (const child of [previous, count, next, gap, navigatorButton, present, fullscreen, help]) {
+  for (const child of [
+    previous,
+    count,
+    next,
+    gap,
+    navigatorButton,
+    present,
+    fullscreen,
+    help,
+    replaced,
+  ]) {
     if (child !== null) {
       element.appendChild(child);
     }
@@ -235,6 +278,7 @@ export function createControlStrip(container: HTMLElement, actions: Actions): Co
       previous.disabled = !state.hasPrevious;
       next.disabled = !state.hasNext;
       present.hidden = !state.canPresent || state.isFullscreen;
+      replaced.hidden = !state.isReplaced;
       if (fullscreen !== null && drawnFullscreen !== state.isFullscreen) {
         drawnFullscreen = state.isFullscreen;
         const label = state.isFullscreen ? "Exit full screen (F)" : "Full screen (F)";

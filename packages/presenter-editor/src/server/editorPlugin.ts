@@ -83,6 +83,8 @@ export function editorPlugin(root: string): Plugin {
   const deckTools = new DeckTools(files, editor);
   /** Whether Vite has to start again once a response is sent, to use packages it didn't have */
   let shouldRestart = false;
+  /** Finishes once every agent that was asked for changes is done */
+  let agentRequests: Promise<unknown> = Promise.resolve();
   const api: Api = {
     inspect: ({ sites }) => sites.map((site) => inspectSite(modules, files, site)),
     trace: ({ requests }) => requests.map((request) => traceProperties(modules, files, request)),
@@ -136,7 +138,10 @@ export function editorPlugin(root: string): Plugin {
 
     getSettings: () => settings.getFiles(),
     getVersions: () => ({ editor: EDITOR_VERSION, presenter: readPresenterVersion(files.root) }),
-    changeSettings: ({ changes, scope }) => settings.change(scope, changes),
+    changeSettings: ({ changes, scope }) =>
+      scope === "project"
+        ? agentRunner.changeSettingsFiles(() => settings.change(scope, changes))
+        : settings.change(scope, changes),
 
     readCode: ({ file }) => {
       const realFile = path.resolve(files.root, file);
@@ -173,7 +178,7 @@ export function editorPlugin(root: string): Plugin {
     setThemeValue: ({ file, text, value }) => deckTools.setThemeValue(file, value, text),
     exportDeck: ({ kind }) => deckTools.export(kind),
     installPackages: async ({ packages }) => {
-      await deckTools.installPackages(packages);
+      await agentRunner.changeSettingsFiles(() => deckTools.installPackages(packages));
       // Vite prepared Presenter.js's equations and 3D without their packages, and only prepares them
       // again when it starts
       shouldRestart ||= Object.values(FEATURE_PACKAGES).some((names) =>
@@ -287,6 +292,13 @@ export function editorPlugin(root: string): Plugin {
     },
 
     configureServer(server) {
+      // Vite restarts when its settings change, which closes every connection. While an agent is
+      // running, that would stop it, and load settings that are about to be put back.
+      const { restart } = server;
+      server.restart = async (forceOptimize) => {
+        await agentRequests;
+        await restart(forceOptimize);
+      };
       // The components that can be added change as files are added and removed
       for (const change of ["add", "unlink", "change"] as const) {
         server.watcher.on(change, (file: string) => {
@@ -330,22 +342,23 @@ export function editorPlugin(root: string): Plugin {
             return;
           }
           if (name === AGENT_PATH) {
-            void handleAgentRequest(agentRunner, request, response);
+            agentRequests = Promise.all([
+              agentRequests,
+              handleAgentRequest(agentRunner, request, response),
+            ]);
           } else if (name === UPLOAD_PATH) {
             void handleUpload(publicFiles, request, response);
           } else {
-            void handleApiRequest(api, name.slice("api/".length), request, response).then(() => {
-              if (shouldRestart) {
-                shouldRestart = false;
-                // Restarting closes every connection, so it waits for the response to be sent
-                const restart = () => void server.restart(true);
-                if (response.writableFinished) {
-                  restart();
-                } else {
-                  response.once("finish", restart);
+            void handleApiRequest(api, name.slice("api/".length), request, response).then(
+              async () => {
+                if (shouldRestart) {
+                  shouldRestart = false;
+                  // Restarting closes every connection
+                  await waitUntilSent(response);
+                  await server.restart(true);
                 }
-              }
-            });
+              },
+            );
           }
         } else {
           send(response, 404, "text/plain", "Not found");
@@ -473,6 +486,19 @@ async function handleAgentRequest(
       send(response, 400, "application/json", JSON.stringify({ error: message }));
     }
   }
+  await waitUntilSent(response);
+}
+
+/** Waits for a response that has ended to be sent, or for its connection to close. */
+function waitUntilSent(response: ServerResponse): Promise<void> {
+  return new Promise((resolve) => {
+    if (response.writableFinished || response.destroyed) {
+      resolve();
+    } else {
+      response.once("finish", resolve);
+      response.once("close", resolve);
+    }
+  });
 }
 
 async function readBody(request: IncomingMessage): Promise<string> {

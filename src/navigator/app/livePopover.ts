@@ -79,9 +79,11 @@ export function createLivePopover(
         ? "Not live"
         : status === "connected"
           ? `${current.presence.viewers} joined`
-          : status === "refused" || status === "closed"
-            ? "Can't connect"
-            : "Connecting…",
+          : current.error?.code === "replaced"
+            ? "In another window"
+            : status === "refused" || status === "closed"
+              ? "Can't connect"
+              : "Connecting…",
     );
   }
 
@@ -140,6 +142,21 @@ export function createLivePopover(
       ),
       current.error !== null
         ? h("p", { class: "popover-error", key: "error", role: "status" }, current.error.message)
+        : null,
+      current.error?.code === "replaced"
+        ? h(
+            "div",
+            { class: "popover-row", key: "take-over" },
+            h(
+              "button",
+              {
+                class: "button small",
+                type: "button",
+                onclick: () => sessionAction({ type: "take-over" }),
+              },
+              "Use this window",
+            ),
+          )
         : null,
       current.needsCredential
         ? h(

@@ -35,6 +35,13 @@ export class Messages {
     this.message.hidden = false;
   }
 
+  /** Says that something is loading, unless there's a message that matters more. */
+  showLoading(text: string): void {
+    if (this.message.hidden) {
+      this.showMessage(text);
+    }
+  }
+
   showError(error: unknown): void {
     this.showMessage(error instanceof Error ? error.message : String(error), true);
   }

@@ -150,8 +150,10 @@ function getNavigationDirection(keyEvent: KeyboardEvent): "next" | "previous" | 
   switch (keyEvent.code) {
     case "ArrowRight":
     case "Space":
+    case "PageDown": // Presentation clickers send Page Down and Page Up
       return "next";
     case "ArrowLeft":
+    case "PageUp":
       return "previous";
     default:
       return null;

@@ -19,11 +19,16 @@ export type LiveSocketStatus =
   | "refused"
   | "closed";
 
-/** Why the relay refused a socket. */
+/** Why the relay refused a socket, or ended it because another one replaced it. */
 export interface LiveSocketError {
-  readonly code: LiveErrorCode;
+  readonly code: LiveErrorCode | "replaced";
   readonly message: string;
 }
+
+const REPLACED: LiveSocketError = {
+  code: "replaced",
+  message: "This presentation is live in another window, and only one can be live at a time.",
+};
 
 export interface LiveSocketOptions {
   /** The socket's address, like `wss://live.example.com/socket/spring-talk`. */
@@ -213,8 +218,11 @@ export class LiveSocket {
         return;
       }
       if (event.code === CLOSE_CODES.refused || event.code === CLOSE_CODES.replaced) {
+        if (event.code === CLOSE_CODES.replaced) {
+          this.lastError = REPLACED;
+        }
         const code = this.lastError?.code;
-        if (code !== undefined && TEMPORARY_ERRORS.has(code)) {
+        if (code !== undefined && code !== "replaced" && TEMPORARY_ERRORS.has(code)) {
           this.waitToRetry();
         } else {
           this.setStatus("refused");

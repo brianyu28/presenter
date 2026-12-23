@@ -13,10 +13,12 @@ export interface Session {
   readonly hitTester: HitTester;
 }
 
-/** The longest that a reload can take, in milliseconds */
-export const RELOAD_TIMEOUT = 10_000;
-/** Longest time to show a picture of the slide before showing the page as it is, e.g. an error. */
-const SNAPSHOT_TIMEOUT = 3000;
+/** The longest that a reload can take, in milliseconds, which slow fonts and models add to */
+const LOAD_TIMEOUT = 30_000;
+/** How long a reload takes before it's worth saying that it's slow, or why it failed */
+const SLOW_LOAD_TIME = 3000;
+/** How often to check on a slow reload after that, in milliseconds */
+const SLOW_LOAD_POLL_DELAY = 500;
 /** Longest time to keep showing a picture of the slide after the page is ready. */
 const SNAPSHOT_DELAY = 100;
 /** How often to check whether the presentation has reloaded, in milliseconds */
@@ -38,7 +40,9 @@ export class PresentationFrame implements RuntimeHost {
   loadError: string | null = null;
   /** When the page in the frame started loading, which has the code from then */
   loadStartedAt = 0;
-  private snapshotTimeout = 0;
+  private slowLoadTimeout = 0;
+  /** Something that went wrong while loading, which only matters if the presentation never shows */
+  private possibleError: string | null = null;
   /** A reload that should happen because of a change, which the session is from before */
   private expectedReload: Promise<boolean> | null = null;
 
@@ -80,6 +84,7 @@ export class PresentationFrame implements RuntimeHost {
     this.loadStartedAt = Date.now();
     this.session = null;
     this.loadError = null;
+    this.possibleError = null;
     // Only errors that stop the presentation from starting need explaining
     window.addEventListener("error", ({ message }) => {
       if (this.session === null) {
@@ -87,6 +92,24 @@ export class PresentationFrame implements RuntimeHost {
         this.editor.onLoadError(message);
       }
     });
+    // Presenting is asynchronous, so errors in drawing the first slide are rejections
+    window.addEventListener("unhandledrejection", ({ reason }) => {
+      // Exceptions from the browser itself are for things like fonts and sounds that didn't load
+      if (reason instanceof (window as Window & typeof globalThis).DOMException) {
+        return;
+      }
+      this.possibleError ??= String((reason as Partial<Error> | null)?.message ?? reason);
+    });
+    // Events from scripts that don't load aren't sent on to the window, only through it
+    window.addEventListener(
+      "error",
+      ({ target }) => {
+        if ((target as Partial<HTMLScriptElement> | null)?.type === "module") {
+          this.possibleError ??= "Some of its code couldn’t be loaded.";
+        }
+      },
+      true,
+    );
   }
 
   onUnload(runtime: Runtime): void {
@@ -106,12 +129,32 @@ export class PresentationFrame implements RuntimeHost {
     }
     this.session = null;
 
-    window.clearTimeout(this.snapshotTimeout);
-    this.snapshotTimeout = window.setTimeout(() => {
-      if (this.editor.onLoadTimeout()) {
-        this.snapshot.hidden = true;
-      }
-    }, SNAPSHOT_TIMEOUT);
+    this.checkSlowLoad(performance.now());
+  }
+
+  /**
+   * Says that the presentation is still loading if it is after a while, and keeps checking for a
+   * reason that it won't finish, since it's only broken if there is one or if it takes far too long.
+   */
+  private checkSlowLoad(startTime: number, isFirstCheck = true): void {
+    window.clearTimeout(this.slowLoadTimeout);
+    this.slowLoadTimeout = window.setTimeout(
+      () => {
+        const error = this.loadError ?? this.getBuildError() ?? this.possibleError;
+        if (error === null && performance.now() - startTime < LOAD_TIMEOUT) {
+          if (isFirstCheck) {
+            this.editor.onSlowLoad();
+          }
+          this.checkSlowLoad(startTime, false);
+          return;
+        }
+        this.loadError ??= error;
+        if (this.editor.onLoadFailure()) {
+          this.snapshot.hidden = true;
+        }
+      },
+      isFirstCheck ? SLOW_LOAD_TIME : SLOW_LOAD_POLL_DELAY,
+    );
   }
 
   onRender(runtime: Runtime): void {
@@ -127,7 +170,7 @@ export class PresentationFrame implements RuntimeHost {
       this.session = session;
       queueMicrotask(() => {
         if (this.session === session) {
-          window.clearTimeout(this.snapshotTimeout);
+          window.clearTimeout(this.slowLoadTimeout);
           try {
             this.editor.onReady(session);
           } finally {
@@ -166,7 +209,7 @@ export class PresentationFrame implements RuntimeHost {
     const startBuildError = this.getBuildError();
     const startLoadError = this.loadError;
     const startTime = performance.now();
-    while (performance.now() - startTime < RELOAD_TIMEOUT) {
+    while (performance.now() - startTime < LOAD_TIMEOUT) {
       await new Promise((resolve) => window.setTimeout(resolve, RELOAD_POLL_DELAY));
       const { loadError, session } = this;
       // An error from before the change only counts once the change has had time to fix it

@@ -5,8 +5,10 @@ import { Child, createElement } from "../interface/dom";
 import { renderMarkdown } from "./markdown";
 import { createTime } from "./relativeTime";
 
-interface TurnProps {
+export interface TurnProps {
   readonly onUndo: (turn: Turn) => void;
+  /** Makes the changes to settings files again that were taken away after the turn */
+  readonly onBringBack: (turn: Turn) => void;
 }
 
 /** Something that an agent did, like reading a file or running a command, and how long it took. */
@@ -30,6 +32,8 @@ export class Turn {
   private statusActions: Child[] = [];
   /** What the turn changed, until it's forgotten */
   changes: TurnChange[] = [];
+  /** Changes to settings files that were taken away after it, until they're brought back */
+  putBack: TurnChange[] = [];
   /** Which files it changed, which is kept after that */
   files: ChangedFile[] = [];
   isUndone = false;
@@ -74,6 +78,7 @@ export class Turn {
     const turn = new Turn(saved.prompt, saved.place, props, saved.time);
     turn.addText(saved.reply);
     turn.changes = saved.changes;
+    turn.putBack = saved.putBack ?? [];
     turn.files = saved.files ?? saved.changes.map(getChangedFile);
     turn.isUndone = saved.isUndone;
     turn.beforeImage = saved.before;
@@ -91,6 +96,7 @@ export class Turn {
       // A turn that's saved while it's still working only stays that way if the page closes
       status: this.isWorking ? INTERRUPTED_STATUS : this.statusText,
       changes: this.changes,
+      putBack: this.putBack,
       files: this.files,
       isUndone: this.isUndone,
       before: this.beforeImage,
@@ -189,6 +195,15 @@ export class Turn {
       ...(detail === null ? [] : [createElement("code", { title: detail }, [detail])]),
       ...createElement("span", {}, [
         ...actions,
+        this.putBack.length > 0 &&
+          createElement(
+            "button",
+            {
+              title: `Change ${this.putBack.map(({ file }) => file).join(", ")} again`,
+              onclick: () => this.props.onBringBack(this),
+            },
+            ["Bring back settings"],
+          ),
         canUndo &&
           createElement(
             "button",
@@ -223,11 +238,15 @@ export class Turn {
   forgetChanges(): void {
     if (
       this.isWorking ||
-      (this.changes.length === 0 && this.beforeImage === null && this.afterImage === null)
+      (this.changes.length === 0 &&
+        this.putBack.length === 0 &&
+        this.beforeImage === null &&
+        this.afterImage === null)
     ) {
       return;
     }
     this.changes = [];
+    this.putBack = [];
     this.beforeImage = null;
     this.afterImage = null;
     this.showChanges();

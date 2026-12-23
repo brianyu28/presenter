@@ -2,7 +2,7 @@ import type { HistoryState } from "../../shared/protocol";
 import { api, StaleCodeError } from "../api";
 import type { Editor } from "../editor";
 import type { ObjectPath } from "./objects";
-import { RELOAD_TIMEOUT, Session } from "./PresentationFrame";
+import type { Session } from "./PresentationFrame";
 
 /** What an edit should do to the presentation, once it reloads. */
 interface ExpectedResult {
@@ -41,6 +41,8 @@ interface QueuedAction extends ActionOptions {
 
 /** How long to wait for another reload if an edit doesn't look right, since some are for older code. */
 const RECHECK_DELAY = 500;
+/** How long to wait for an edit to make the presentation start reloading, in milliseconds */
+const RELOAD_START_TIMEOUT = 10_000;
 
 /**
  * Makes sure that only one thing changes the presentation at a time.
@@ -189,9 +191,13 @@ export class EditQueue {
         },
       };
       const timeout = window.setTimeout(() => {
+        // Once it has started, the edit is finished when it loads, or undone if it doesn't
+        if (this.editor.session === null) {
+          return;
+        }
         pendingEdit.finish(false);
         messages.showMessage("The code was changed, but the presentation hasn’t reloaded.");
-      }, RELOAD_TIMEOUT);
+      }, RELOAD_START_TIMEOUT);
       this.setPendingEdit(pendingEdit);
     });
 

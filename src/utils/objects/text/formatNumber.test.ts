@@ -5,6 +5,8 @@ test("numbers are written with the decimal places they have, unless they don't e
   expect(formatNumber(0.1 + 0.2, null)).toBe("0.3");
   expect(formatNumber(1 / 3, null)).toBe("0.333");
   expect(formatNumber(1 / 3, { style: "percent" })).toBe("33.3%");
+  expect(formatNumber(0.0001234, null)).toBe("0.000123");
+  expect(formatNumber(12345678.99, null)).toBe("12,345,678.99");
 });
 
 test("a format that isn't valid still shows the number", () => {

@@ -131,6 +131,9 @@ export function simulateTyping(
       lines.splice(at.line, 0, { id: newRow().id, chars: [], row: null });
       key(o.msPerChar, start);
       type(hunk.insert.slice(0, lastNewline), start, hunk.newStart, true, o.shiftDuration);
+      // Then what goes in front of this line's own text
+      const rest = lastNewline + 1;
+      type(hunk.insert.slice(rest), start + rest, hunk.newStart + rest, true);
     } else {
       type(hunk.insert, start, hunk.newStart, false);
     }

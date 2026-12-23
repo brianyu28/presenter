@@ -610,6 +610,8 @@ export interface SavedTurn {
   readonly status: string;
   /** What changed, which is only kept for the last turns that changed anything */
   readonly changes: TurnChange[];
+  /** Changes to settings files that were taken away, which are kept as long as the others */
+  readonly putBack?: TurnChange[];
   readonly files: ChangedFile[];
   readonly isUndone: boolean;
   /** Small pictures of the slide before and after, as data URLs, kept along with the changes */
@@ -659,6 +661,8 @@ export type AgentEvent =
       /** The files that changed, relative to the project */
       readonly files: string[];
       readonly changes: TurnChange[];
+      /** Changes to settings files that were taken away, which could have been the person's */
+      readonly putBack: TurnChange[];
       readonly error: string | null;
       /** What else the person should know, like files that were put back */
       readonly notes: string[];
@@ -829,7 +833,10 @@ export interface Api {
   getSettings(request: Record<string, never>): SettingsFiles;
   /** The editor's version, and the version of Presenter.js the presentation has installed */
   getVersions(request: Record<string, never>): { editor: string; presenter: string | null };
-  changeSettings(request: { scope: SettingsScope; changes: SettingsChanges }): SettingsFiles;
+  changeSettings(request: {
+    scope: SettingsScope;
+    changes: SettingsChanges;
+  }): Result<SettingsFiles>;
 
   /** Returns a file's code, to show and edit next to the slide */
   readCode(request: { file: string }): Result<CodeFile>;

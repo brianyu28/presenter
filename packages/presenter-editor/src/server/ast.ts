@@ -128,6 +128,12 @@ export function getVariables(root: Node): Variable[] {
   return variables;
 }
 
+/** Returns what to write where a variable is used, for it to have a new name. */
+export function getRenamedCode(parent: Node | null, name: string, newName: string): string {
+  // A property like `{ color }` keeps its key
+  return parent?.type === "ObjectProperty" && parent.shorthand ? `${name}: ${newName}` : newName;
+}
+
 /** Returns code for an expression with different names for some of the variables in it. */
 export function renameInExpression(code: string, names: ReadonlyMap<string, string>): string {
   if (![...names].some(([name, newName]) => name !== newName && code.includes(name))) {
@@ -139,9 +145,7 @@ export function renameInExpression(code: string, names: ReadonlyMap<string, stri
     const newName = isReference(node, parent) && names.get((node as Variable).name);
     if (newName && newName !== (node as Variable).name) {
       const { end, name, start } = node as Variable;
-      // A property like `{ color }` keeps its key
-      const isShorthand = parent?.type === "ObjectProperty" && parent.shorthand;
-      output.update(start, end, isShorthand ? `${name}: ${newName}` : newName);
+      output.update(start, end, getRenamedCode(parent, name, newName));
     }
   });
   return output.toString();

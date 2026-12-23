@@ -46,6 +46,7 @@ export class AgentController {
   readonly conversations = new Conversations({
     onOpen: () => this.updateComposer(),
     onUndo: (conversation, turn) => void this.undoTurn(conversation, turn),
+    onBringBack: (conversation, turn) => void this.bringBack(conversation, turn),
     onDelete: ({ id }) => void api.deleteConversation({ id }).catch(console.warn),
     onNew: () => this.toggleComposer(true),
   });
@@ -386,6 +387,7 @@ export class AgentController {
       this.undoableTurn = turn;
     }
     turn.setChanges(result?.changes ?? []);
+    turn.putBack = result?.putBack ?? [];
 
     const error =
       result === null ? (failure ?? `${conversation.agent.name} stopped.`) : result.error;
@@ -469,6 +471,30 @@ export class AgentController {
       conversation.news.add(
         `The person undid what you changed after they said: “${shorten(turn.prompt, MAX_TITLE_LENGTH)}”`,
       );
+      this.saveConversation(conversation);
+    });
+  }
+
+  /** Makes changes to settings files again that were put back after a turn. */
+  private bringBack(conversation: Conversation, turn: Turn): Promise<void> {
+    return this.editor.edits.run(async () => {
+      if (turn.putBack.length === 0 || this.isLocked()) {
+        return;
+      }
+      const names = turn.putBack.map(({ file }) => file).join(", ");
+      const changes = turn.putBack.map((change) => ({
+        ...change,
+        before: change.after,
+        after: change.before,
+      }));
+      const result = await this.editor.edits.save(async () => ({
+        history: await api.revertChanges({ changes }),
+      }));
+      if (result === null) {
+        return;
+      }
+      turn.putBack = [];
+      this.conversations.change(conversation, () => turn.setStatus(`Brought back ${names}.`));
       this.saveConversation(conversation);
     });
   }

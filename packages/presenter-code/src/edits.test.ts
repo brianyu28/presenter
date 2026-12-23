@@ -40,6 +40,12 @@ describe("Code", () => {
     expect(textAfter(code.to(V1, { transition }), code.group)).toBe(dedented(V1));
   });
 
+  test("types all of an edit that adds lines in front of a line's own text", () => {
+    const code = Code("render(app)");
+    const next = "const app = create()\nawait render(app)";
+    expect(textAfter(code.to(next), code.group)).toBe(next);
+  });
+
   test("finds and edits code as it is after the edits before", () => {
     const code = Code("a = 1\nb = 2");
     code.insert("🎉 = 0", { beforeLine: 1 });

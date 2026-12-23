@@ -264,6 +264,7 @@ export class BrowserCanvasRenderer {
         onFullscreen: canFullscreen ? () => void toggleFullscreen(fullscreenElement) : null,
         onPresent: () => void this.presentOnTwoScreens(fullscreenElement),
         onHelp: () => this.help?.toggle(),
+        onTakeOver: () => this.live?.takeOver(),
       });
       const updateControls = () => this.updateControls();
       for (const type of ["fullscreenchange", "webkitfullscreenchange"]) {
@@ -358,15 +359,26 @@ export class BrowserCanvasRenderer {
         this.beforeJoinSlide = { slide, build };
       }
     } else if (shown) {
-      const { audienceUrl } = this.live.getStatus();
-      if (audienceUrl !== null) {
-        this.liveOverlay.showJoinCode(audienceUrl, options);
-      }
+      this.showJoinCode();
     } else {
       this.liveOverlay.hideJoinCode();
     }
     this.live.update();
     this.bridge?.update();
+  }
+
+  /** Shows the audience page's QR code over the slides, or hides it while there isn't a page. */
+  private showJoinCode(): void {
+    const { live } = this.props;
+    const audienceUrl = this.live?.getStatus().audienceUrl ?? null;
+    if (audienceUrl === null) {
+      this.liveOverlay?.hideJoinCode();
+    } else {
+      this.liveOverlay?.showJoinCode(
+        audienceUrl,
+        typeof live === "object" ? live.joinScreen : undefined,
+      );
+    }
   }
 
   /** Makes the layers for web views, which can change slides like the keyboard does. */
@@ -446,6 +458,7 @@ export class BrowserCanvasRenderer {
       hasNext: this.hasNext(),
       isFullscreen: getFullscreenElement() !== null,
       canPresent: hasExtendedScreen(),
+      isReplaced: this.live?.isReplaced ?? false,
     });
   }
 
@@ -851,9 +864,10 @@ export class BrowserCanvasRenderer {
         }
       },
       onChange: () => {
-        if (this.live?.getStatus().audienceUrl === null) {
-          this.liveOverlay?.hideJoinCode();
+        if (this.liveOverlay?.isJoinCodeShown) {
+          this.showJoinCode();
         }
+        this.updateControls();
         this.bridge?.update();
       },
       showReaction: (emoji) => overlay.showReaction(emoji),
