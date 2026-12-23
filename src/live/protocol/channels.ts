@@ -3,13 +3,13 @@ import { InputSpec } from "./inputs";
 /**
  * What the presenter and remotes send each other on channels (see `PublishMessage`). Relays pass
  * these on without reading them, but a relay also serves the remote's page, which can be older
- * than the deck. Add optional fields and actions rather than changing these, and raise
+ * than the presentation. Add optional fields and actions rather than changing these, and raise
  * `CHANNELS_VERSION` for changes that an older remote would get wrong.
  */
 export const CHANNELS_VERSION = 1;
 
 export const CHANNELS = {
-  /** Presenter → remotes, kept: the deck's outline. */
+  /** Presenter → remotes, kept: the presentation's outline. */
   deck: "deck",
   /** Presenter → everyone, kept: which build is showing. */
   state: "state",
@@ -24,7 +24,10 @@ export const CHANNELS = {
 } as const;
 
 export interface DeckChannel {
-  /** The deck's `CHANNELS_VERSION`, so that an older remote can say that its relay needs updating. */
+  /**
+   * The presentation's `CHANNELS_VERSION`, so that an older remote can say that its relay needs
+   * updating.
+   */
   readonly version: number;
   readonly title: string | null;
   readonly slides: readonly { readonly title: string | null; readonly builds: number }[];
@@ -36,24 +39,24 @@ export interface BuildPosition {
   readonly build: number;
 }
 
-/** An input the remote can open or close, on the current slide or for the whole talk. */
+/** An input the remote can open or close, on the current slide or for the whole presentation. */
 export interface RemoteInput {
   readonly spec: InputSpec;
   readonly open: boolean;
-  /** "talk" for inputs that are open for the whole talk; "slide" for ones on the current slide. */
+  /** "talk" for inputs open for the whole presentation; "slide" for ones on the current slide. */
   readonly scope: "slide" | "talk";
 }
 
 export interface RemoteChannel extends BuildPosition {
-  /** The next build, or `null` at the end of the deck. */
+  /** The next build, or `null` at the end of the presentation. */
   readonly next: BuildPosition | null;
   readonly notes: string | null;
   readonly inputs: readonly RemoteInput[];
-  /** Whether the deck is showing sample data rather than real responses. */
+  /** Whether the presentation is showing sample data rather than real responses. */
   readonly sampleData: boolean;
   /** The audience page's address, if known. */
   readonly audienceUrl: string | null;
-  /** Whether the deck is showing the join screen, with the audience page's QR code. */
+  /** Whether the presentation is showing the join screen, with the audience page's QR code. */
   readonly joinScreen: boolean;
 }
 

@@ -132,7 +132,7 @@ export function createAudiencePanel(state: ControllerState, options: Options = {
             h(
               "p",
               { class: "muted" },
-              "Inputs on the current slide, and ones open for the whole talk, appear here.",
+              "Inputs on the current slide, and ones open for the whole presentation, appear here.",
             ),
           )
         : cards,
@@ -166,7 +166,7 @@ export function createAudiencePanel(state: ControllerState, options: Options = {
           h(
             "p",
             { class: "eyebrow" },
-            `${kind} · ${input.scope === "talk" ? "Whole talk" : "This slide"}`,
+            `${kind} · ${input.scope === "talk" ? "All slides" : "This slide"}`,
           ),
           h("h2", { class: "input-prompt" }, prompt),
           count === null ? null : h("p", { class: "muted small" }, plural(count, noun, `${noun}s`)),

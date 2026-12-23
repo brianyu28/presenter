@@ -12,14 +12,14 @@ export interface BrowserCanvasRendererProps {
   readonly scale: number;
 
   /**
-   * Makes the deck live, for a phone remote and audience responses: `true`, or options such as a
-   * relay's `url`. Decks aren't live unless this is set.
+   * Makes the presentation live, for a phone remote and audience responses: `true`, or options such
+   * as a relay's `url`. Presentations aren't live unless this is set.
    */
   readonly live?: LiveOptions | boolean;
 
   /**
-   * Whether buttons for changing slides, the navigator and full screen appear over the deck when
-   * the pointer moves. Defaults to `true`.
+   * Whether buttons for changing slides, the navigator and full screen appear over the
+   * presentation when the pointer moves. Defaults to `true`.
    */
   readonly controls?: boolean;
 }

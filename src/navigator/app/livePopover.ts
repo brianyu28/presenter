@@ -44,7 +44,7 @@ export function createLivePopover(
   const element = h("div", {
     class: "nav-popover",
     role: "dialog",
-    "aria-label": "Live talk",
+    "aria-label": "Live presentation",
     tabindex: "-1",
     hidden: true,
   });
@@ -198,7 +198,7 @@ export function createLivePopover(
               "div",
               { class: "popover-row" },
               confirmClear(
-                "Clear every response in this talk?",
+                "Clear every response in this presentation?",
                 () => setClearing(false),
                 () => {
                   state.clear(null);

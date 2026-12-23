@@ -117,9 +117,9 @@ export function createShortcutHelp(container: HTMLElement, options: Options): Sh
       <dl>${rows.map(([key, action]) => `<dt>${key}</dt><dd>${action}</dd>`).join("")}</dl>
       ${
         deckKeys.length > 0
-          ? `<h3>This deck</h3><p style="margin:0">${keys("Alt")} and ${deckKeys
+          ? `<h3>This presentation</h3><p style="margin:0">${keys("Alt")} and ${deckKeys
               .map((key) => keys(escapeHtml(key)))
-              .join(" ")} jump to the deck's own places.</p>`
+              .join(" ")} jump to the presentation's own places.</p>`
           : ""
       }`;
     element.append(style, panel);

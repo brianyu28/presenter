@@ -15,7 +15,8 @@ export interface LiveInput extends SlideObject {
   readonly id: string;
   /**
    * Whether the audience can answer it now, which `Open` and `Close` animations change. If `null`,
-   * it's open if it's one of the `live` option's inputs for the whole talk, and closed otherwise.
+   * it's open if it's one of the `live` option's inputs, which are for the whole presentation, and
+   * closed otherwise.
    */
   readonly open: boolean | null;
   /** What the audience is asked, as sent to the relay. */

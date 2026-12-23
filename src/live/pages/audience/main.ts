@@ -300,7 +300,7 @@ function render(): void {
     showOnly(
       notice(
         "people",
-        "This isn't a talk's link",
+        "This isn't a presentation's link",
         "Scan the QR code on the presenter's slides to join.",
         null,
       ),
@@ -308,7 +308,10 @@ function render(): void {
     return;
   }
   if (refusal !== null) {
-    const [heading, text] = REFUSALS[refusal.code] ?? ["Can't join this talk", refusal.message];
+    const [heading, text] = REFUSALS[refusal.code] ?? [
+      "Can't join this presentation",
+      refusal.message,
+    ];
     const label = connection === "waiting" ? "Try now" : "Try again";
     showOnly(notice("people", heading, text, { label, onclick: () => socket?.retry() }));
     return;
@@ -319,7 +322,7 @@ function render(): void {
         "div",
         { class: "waiting", "aria-busy": "true" },
         dots(),
-        h("p", { class: "muted" }, "Joining the talk…"),
+        h("p", { class: "muted" }, "Joining the presentation…"),
       ),
     );
     return;
@@ -444,11 +447,14 @@ const waiting = h(
 );
 
 const REFUSALS: Partial<Record<LiveErrorCode, [string, string]>> = {
-  "room-not-found": ["This talk hasn't started yet", "This page joins by itself when it does."],
-  "room-full": ["This talk is full", "This page joins by itself when there's room."],
+  "room-not-found": [
+    "This presentation hasn't started yet",
+    "This page joins by itself when it does.",
+  ],
+  "room-full": ["This presentation is full", "This page joins by itself when there's room."],
   "relay-full": [
     "The server is busy",
-    "Too many talks are running right now. This page joins by itself when there's room.",
+    "Too many presentations are running right now. This page joins by itself when there's room.",
   ],
   "unsupported-protocol": [
     "This page is out of date",

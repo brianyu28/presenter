@@ -17,7 +17,7 @@ export interface ResponseEntry extends BaseEntry {
   readonly input: string;
   /** A random id for the viewer, kept by their browser. */
   readonly participant: string;
-  /** The viewer's name, if the talk asks for names and they gave one. */
+  /** The viewer's name, if the presentation asks for names and they gave one. */
   readonly name: string | null;
   readonly value: unknown;
 }

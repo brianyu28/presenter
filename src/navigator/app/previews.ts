@@ -89,7 +89,7 @@ export function createPreviews(
       remote === null
         ? null
         : upNext === null
-          ? "End of the deck"
+          ? "End of presentation"
           : upNext.slide === position?.slide
             ? `Build ${upNext.build + 1} of ${builds(upNext.slide)}`
             : `${upNext.slide + 1} · ${slideTitle(deck, upNext.slide)}`,

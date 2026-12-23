@@ -5,7 +5,7 @@ import { ReactionEvent } from "../protocol/messages";
  * Where a live value keeps the function that reads it. Shared between copies of Presenter.js.
  *
  * It's a symbol, typed as a string: TypeScript gives each copy's symbol a type of its own, so a
- * library with its own copy of Presenter.js would have slides that don't fit in a deck.
+ * library with its own copy of Presenter.js would have slides that don't fit in a presentation.
  */
 export const LIVE_VALUE = Symbol.for("presenter.liveValue") as unknown as "~presenter.liveValue";
 
@@ -33,7 +33,7 @@ export type LiveProps<T> = {
 export interface LiveDataSource {
   readonly id: string;
   readonly allowMultiple: boolean;
-  /** Responses to show in sample data mode, and wherever the deck isn't live, like exports. */
+  /** Responses to show in sample data mode, and when the presentation isn't live, as in exports. */
   readonly sampleResponses: () => readonly LiveResponse[];
 }
 
@@ -49,13 +49,16 @@ export interface LiveData {
   reactions(input: string, since: number): readonly ReactionEvent[];
   /** Returns how many of each reaction an input has received in all. */
   reactionTotals(input: string): Readonly<Record<string, number>>;
-  /** The audience page's address, if the deck is live. */
+  /** The audience page's address, if the presentation is live. */
   readonly audienceUrl: string | null;
   /** How many audience members are connected. */
   readonly viewers: number;
 }
 
-/** Whether any live values exist, so that decks without them skip looking. Shared like `LIVE_VALUE`. */
+/**
+ * Whether any live values exist, so that presentations without them skip looking. Shared like
+ * `LIVE_VALUE`.
+ */
 export const liveValueRegistry = ((globalThis as Record<symbol, unknown>)[
   Symbol.for("presenter.liveValueRegistry")
 ] ??= { exists: false }) as { exists: boolean };

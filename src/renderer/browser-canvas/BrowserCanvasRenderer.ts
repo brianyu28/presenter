@@ -964,8 +964,8 @@ function warnAboutInputs(presentation: Presentation): void {
   const hasInputs = presentation.slides.some((slide) => slide.objects.some(isLiveInput));
   if (hasInputs) {
     warnOnce(
-      "This deck has inputs for the audience, but isn't live, so nobody can answer them. Set " +
-        "`live: true` on the renderer to go live.",
+      "This presentation has inputs for the audience, but isn't live, so nobody can answer them. " +
+        "Set `live: true` on the renderer to go live.",
     );
   }
 }

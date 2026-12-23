@@ -20,7 +20,7 @@ import {
 } from "./markdownSlides";
 
 export interface PresenterPluginOptions {
-  /** Where live presentations connect while developing, for decks that set `live` on their renderer. */
+  /** Where presentations that set `live` on their renderer connect while developing. */
   readonly live?: PresenterLiveOptions;
   /** How Markdown files that are imported become slides, or `false` to leave them alone. */
   readonly markdown?: PresenterMarkdownOptions | false;
@@ -28,8 +28,9 @@ export interface PresenterPluginOptions {
 
 export interface PresenterLiveOptions {
   /**
-   * A hosted relay's address, like `"https://live.example.com"`, for decks with `live: true`
-   * instead of a relay on this computer. Built decks use it too. Defaults to `PRESENTER_LIVE_URL`.
+   * A hosted relay's address, like `"https://live.example.com"`, for presentations with
+   * `live: true` instead of a relay on this computer. Built presentations use it too. Defaults to
+   * `PRESENTER_LIVE_URL`.
    */
   readonly url?: string;
   /** The port for the relay on this computer. The next free port is used if it's taken. */
@@ -56,8 +57,8 @@ const DEFAULT_DENIED_FILES = [".env", ".env.*", "*.{crt,pem}", "**/.git/**"];
 
 /**
  * Presenter.js's Vite plugin. It turns Markdown files that are imported into lists of slides. While
- * developing, it runs a relay on this computer for live presentations, but only once a deck with
- * `live` set asks for one, so decks that aren't live start nothing.
+ * developing, it runs a relay on this computer for live presentations, but only once one with
+ * `live` set asks for it, so presentations that aren't live start nothing.
  */
 export function presenter(options: PresenterPluginOptions = {}): Plugin {
   const { live: liveOptions = {}, markdown: markdownOptions = {} } = options;
@@ -66,7 +67,7 @@ export function presenter(options: PresenterPluginOptions = {}): Plugin {
   let relay: Promise<RelayServer> | null = null;
   let tunnel: Promise<Tunnel> | null = null;
 
-  // Exports and the editor draw decks without going live
+  // Exports and the editor draw presentations without going live
   const isLiveOff = () => process.env.PRESENTER_LIVE === "off";
   const hostedUrl = () => liveOptions.url ?? (env.PRESENTER_LIVE_URL || null);
   // Styled like Vite's own lines, with a blank line to set them apart
@@ -122,7 +123,7 @@ export function presenter(options: PresenterPluginOptions = {}): Plugin {
     server?.setPublicUrl(null);
   };
 
-  /** Finds the relay for a deck: the one it names, a hosted one, or one started on this computer. */
+  /** Finds a presentation's relay: the one it names, a hosted one, or one on this computer. */
   const connect = async (requestedUrl: string | null): Promise<LiveConnection> => {
     const hosted = hostedUrl();
     if (requestedUrl !== null || hosted !== null) {
@@ -241,7 +242,7 @@ export function presenter(options: PresenterPluginOptions = {}): Plugin {
       }
       let injected: InjectedLiveConfig;
       if (config.command === "build") {
-        // Built decks only know a hosted relay's address; secrets never go into them
+        // Built presentations only know a hosted relay's address; secrets never go into them
         const url = hostedUrl();
         if (url === null) {
           return;

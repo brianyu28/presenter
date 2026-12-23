@@ -19,8 +19,8 @@ export const RELAY_HELP = `Usage: presenter relay [options]
        presenter relay revoke <invite>... [--url <url>]
 
 Runs a relay for live presentations: phone remotes and audience responses.
-Decks connect to it with \`live: { url }\`, or PRESENTER_LIVE_URL with the Vite
-plugin.
+Presentations connect to it with \`live: { url }\`, or PRESENTER_LIVE_URL with
+the Vite plugin.
 
 Commands:
   (none)       Run the relay

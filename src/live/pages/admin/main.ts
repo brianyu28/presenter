@@ -577,7 +577,7 @@ function roomRow(room: RoomSummary, now: number): HTMLElement {
       "td",
       { class: "actions" },
       confirming === room.name
-        ? confirmButtons(presenter ? "End the live talk and delete?" : "Delete?", () =>
+        ? confirmButtons(presenter ? "End live room and delete?" : "Delete?", () =>
             deleteRooms([room.name]),
           )
         : h(

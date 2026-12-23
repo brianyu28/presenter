@@ -2,7 +2,8 @@ import { countDecimals } from "../../utils/objects/text/formatNumber";
 
 /**
  * What an open input asks of the audience, as the relay and the audience page see it. Inputs are
- * plain data so that a relay can check answers without knowing anything else about a deck.
+ * plain data so that a relay can check answers without knowing anything else about a
+ * presentation.
  */
 
 /** Pick one option, or several with `multiple`. */
@@ -98,7 +99,7 @@ export function isValidInputId(id: unknown): id is string {
 
 /**
  * Returns what's wrong with an input, like "it has 33 options, and the most is 32", or `null` if a
- * relay will take it. Decks check inputs as they're created, and relays check them again.
+ * relay will take it. Presentations check inputs as they're created, and relays check them again.
  */
 export function findInputProblem(input: InputSpec): string | null {
   if (!isValidInputId(input.id)) {

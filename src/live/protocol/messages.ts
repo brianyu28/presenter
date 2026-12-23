@@ -3,7 +3,8 @@ import { BoardItem, LogEntry, OwnQuestion } from "./log";
 
 /**
  * The live protocol: JSON messages over one WebSocket per device. Every relay speaks it, whether
- * it runs on the presenter's laptop, in a container, or on Cloudflare, so decks only need a URL.
+ * it runs on the presenter's laptop, in a container, or on Cloudflare, so presentations only
+ * need a URL.
  *
  * Relays and clients ignore message types and fields they don't know, so newer clients can add
  * features through channels (see `PublishMessage`) without a newer relay.
@@ -12,7 +13,8 @@ export const LIVE_PROTOCOL_VERSION = 1;
 
 /**
  * The oldest version that relays and clients still understand. Each side tells the other its
- * version and refuses only ones older than this, so that a relay keeps working with newer decks.
+ * version and refuses only ones older than this, so that a relay keeps working with newer
+ * presentations.
  */
 export const OLDEST_PROTOCOL_VERSION = 1;
 
@@ -21,7 +23,7 @@ export function isSupportedProtocol(version: unknown): boolean {
   return Number.isInteger(version) && (version as number) >= OLDEST_PROTOCOL_VERSION;
 }
 
-/** Who's connecting: the deck on the presenter's laptop, a phone remote, or an audience member. */
+/** Who's connecting: the presenter's laptop, a phone remote, or an audience member. */
 export type LiveRole = "presenter" | "remote" | "viewer";
 
 /**
@@ -77,7 +79,7 @@ export interface JoinMessage {
   readonly key?: string;
   /** For a viewer: a random id their browser keeps, so their answers survive reloads. */
   readonly participant?: string;
-  /** For a viewer, if the talk asks for names. */
+  /** For a viewer, if the presentation asks for names. */
   readonly name?: string;
 }
 

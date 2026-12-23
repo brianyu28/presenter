@@ -268,7 +268,7 @@ function drawSlides(): void {
         "p",
         { class: "next-title" },
         next === null
-          ? "End of the deck"
+          ? "End of presentation"
           : next.slide === at?.slide
             ? "Next build on this slide"
             : nextTitle,
@@ -591,7 +591,7 @@ function getProblem(): { heading: string; text: string; label: string } | null {
   }
   if (connection === "waiting" && refusal?.code === "room-not-found") {
     return {
-      heading: "This talk hasn't started yet",
+      heading: "This presentation hasn't started yet",
       text: "This page connects by itself when it does.",
       label: "Try now",
     };
