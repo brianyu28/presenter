@@ -1,5 +1,6 @@
 import { Rectangle } from "../../../objects/Rectangle";
 import { Text } from "../../../objects/Text";
+import { getLineX } from "../../../text/getLineX";
 import { getParagraphOpacity } from "../../../text/getParagraphOpacity";
 import { getTextBox, TextBox } from "../../../text/getTextBox";
 import { isTextBoxVisible } from "../../../text/getTextBoxStyle";
@@ -7,10 +8,8 @@ import { getUnitsLength } from "../../../text/getTextContentLength";
 import { getTextScriptVariant } from "../../../text/getTextScriptVariant";
 import { getTextStyleFromText } from "../../../text/getTextStyleFromText";
 import { setContextWithTextStyle } from "../../../text/setContextWithTextStyle";
-import { Alignment } from "../../../types/Alignment";
 import { Anchor } from "../../../types/Anchor";
 import { TextUnit } from "../../../types/TextUnit";
-import { assertNever } from "../../../utils/core/assertNever";
 import { BrowserCanvasObjectRenderer } from "../types/BrowserCanvasObjectRenderer";
 import { UnifiedCanvasContext } from "../types/UnifiedCanvasContext";
 import { drawWithOpacity } from "../utils/drawWithOpacity";
@@ -55,7 +54,7 @@ export const renderText: BrowserCanvasObjectRenderer<Text> = (args) => {
 function drawText(
   ctx: UnifiedCanvasContext,
   text: Text,
-  { block: { lines, size }, textOrigin: origin }: TextBox,
+  { block, textOrigin: origin }: TextBox,
   targetOpacity: number,
 ) {
   const style = getTextStyleFromText(text);
@@ -78,7 +77,7 @@ function drawText(
   // Text is laid out in full even if only part of it is shown, so that it doesn't move as it appears
   let remainingLength = text.length ?? Infinity;
 
-  for (const line of lines) {
+  for (const line of block.lines) {
     if (remainingLength <= 0) {
       break;
     }
@@ -91,10 +90,7 @@ function drawText(
     }
 
     const baselineY = origin.y + line.baseline;
-    const lineX =
-      origin.x +
-      line.indent +
-      getAlignmentOffset(text.alignment, size.width - line.indent - line.width);
+    const lineX = origin.x + getLineX(text.alignment, block, line);
 
     if (line.marker !== null) {
       drawUnit(line.marker, lineX - line.indent + line.markerIndent, baselineY, lineOpacity);
@@ -127,18 +123,4 @@ function sliceText(text: string, length: number): string {
     sliced += character;
   }
   return sliced;
-}
-
-/** Returns how far to move a line to the right, given the space left over beside it. */
-function getAlignmentOffset(alignment: Alignment, extraWidth: number): number {
-  switch (alignment) {
-    case Alignment.LEFT:
-      return 0;
-    case Alignment.CENTER:
-      return extraWidth / 2;
-    case Alignment.RIGHT:
-      return extraWidth;
-    default:
-      return assertNever(alignment);
-  }
 }

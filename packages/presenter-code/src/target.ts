@@ -1,8 +1,6 @@
-/** A span of code, as offsets into its text, which counts each newline as one character. */
-export interface TextRange {
-  readonly start: number;
-  readonly end: number;
-}
+import { findText, findTextMatches, type TextRange } from "presenter";
+
+export type { TextRange };
 
 /**
  * Some code to focus on or edit, found by what it says rather than where it is.
@@ -40,41 +38,6 @@ export function findLinesInCode(code: string, first: number, last: number): Text
   return { start: offsetOf(first), end: offsetOf(last) + lines[last - 1]!.length };
 }
 
-function lineOf(code: string, offset: number): number {
-  return code.slice(0, offset).split("\n").length;
-}
-
-function matchesIn(code: string, pattern: string | RegExp, within: TextRange): TextRange[] {
-  const region = code.slice(within.start, within.end);
-  const matches: TextRange[] = [];
-  if (typeof pattern === "string") {
-    // Whole-word search: "if" doesn't match inside "elif", or "step" in "steps"
-    const isWord = (char: string | undefined) => char !== undefined && /\w/.test(char);
-    for (let i = region.indexOf(pattern); i >= 0; i = region.indexOf(pattern, i + 1)) {
-      const start = within.start + i;
-      const end = start + pattern.length;
-      if (isWord(pattern[0]) && isWord(code[start - 1])) continue;
-      if (isWord(pattern.at(-1)) && isWord(code[end])) continue;
-      matches.push({ start, end });
-    }
-  } else {
-    const flags = pattern.flags.includes("g") ? pattern.flags : pattern.flags + "g";
-    for (const match of region.matchAll(new RegExp(pattern.source, flags))) {
-      if (match[0].length > 0) {
-        matches.push({
-          start: within.start + match.index,
-          end: within.start + match.index + match[0].length,
-        });
-      }
-    }
-  }
-  return matches;
-}
-
-function describe(pattern: string | RegExp): string {
-  return typeof pattern === "string" ? JSON.stringify(pattern) : String(pattern);
-}
-
 /** The one span of code that `target` finds, or an error saying why there isn't one. */
 export function findInCode(
   code: string,
@@ -103,36 +66,18 @@ export function findInCode(
       const to = findInCode(code, target.to, within);
       return { start: from.start, end: Math.max(from.end, to.end) };
     }
-    const after = matchesIn(code, pattern, { start: from.end, end: within.end });
-    const to = after[0] ?? matchesIn(code, pattern, { start: from.start, end: within.end })[0];
+    const after = findTextMatches(code, pattern, { start: from.end, end: within.end });
+    const to =
+      after[0] ?? findTextMatches(code, pattern, { start: from.start, end: within.end })[0];
     if (to === undefined) {
       throw new Error(
-        `Couldn't find ${describe(pattern)} after ${describe(code.slice(from.start, from.end))}.`,
+        `Couldn't find ${JSON.stringify(String(pattern))} after ${JSON.stringify(code.slice(from.start, from.end))}.`,
       );
     }
     return { start: from.start, end: to.end };
   }
 
   const scope = target.in === undefined ? within : findInCode(code, target.in, within);
-  const matches = matchesIn(code, target.text, scope);
-  if (matches.length === 0) {
-    throw new Error(`Couldn't find ${describe(target.text)} in the code:\n${code}`);
-  }
-  if (target.nth !== undefined) {
-    const match = matches[target.nth - 1];
-    if (match === undefined) {
-      throw new Error(
-        `${describe(target.text)} appears ${matches.length} times, so there's no number ${target.nth}.`,
-      );
-    }
-    return match;
-  }
-  if (matches.length > 1) {
-    const lines = matches.map((m) => lineOf(code, m.start)).join(", ");
-    throw new Error(
-      `${describe(target.text)} appears ${matches.length} times, on lines ${lines}. ` +
-        `Use { text: ${describe(target.text)}, nth: 2 }, { text: ${describe(target.text)}, in: { line: ${lineOf(code, matches[1]!.start)} } }, or longer text.`,
-    );
-  }
-  return matches[0]!;
+  const { text, nth } = target;
+  return findText(code, nth === undefined ? { text } : { text, nth }, scope);
 }

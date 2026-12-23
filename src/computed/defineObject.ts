@@ -1,6 +1,7 @@
 import { ThreeObjectType } from "../3d/objects/ThreeObjectType";
 import { LiveProps } from "../live/values/LiveValue";
 import { Text } from "../objects/Text";
+import type { TextTarget } from "../text/findText";
 import { BoundingBox } from "../types/BoundingBox";
 import { Interpolator } from "../types/Interpolator";
 import { ObjectLoader } from "../types/ObjectLoader";
@@ -56,6 +57,13 @@ export interface ComputedObjectContext<P> {
    */
   boundsOf(object: SlideObject): BoundingBox | null;
 
+  /**
+   * Returns the boxes around a phrase in a text object, with one for each line that it's on. They're
+   * in the coordinates of the object being drawn, even if the text is in a group somewhere else.
+   * Without a `target`, returns boxes around all of the text.
+   */
+  boundsOfPhrase(text: Text, target?: TextTarget | null): BoundingBox[];
+
   /** Returns how an object on the slide is now, partway through any animations. */
   stateOf<T extends SlideObject>(object: T): T;
 
@@ -108,6 +116,12 @@ export interface ObjectDefinition<P extends object> {
    * blended.
    */
   readonly discrete?: readonly (keyof P & string)[];
+
+  /**
+   * Properties that refer to objects elsewhere on the slide, like the text that a highlight is
+   * behind. Any other objects in its properties count as being inside it.
+   */
+  readonly references?: readonly (keyof P & string)[];
 
   /** Ways to blend this kind of object's properties, which are tried before the built-in ones. */
   readonly interpolators?: Interpolator<any>[];

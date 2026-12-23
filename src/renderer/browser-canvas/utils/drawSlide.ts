@@ -1,7 +1,6 @@
 import { Presentation } from "../../../types/Presentation";
-import { SlideObject } from "../../../types/SlideObject";
 import { getRgbStringForColor } from "../../../utils/color/getRgbStringForColor";
-import { getObjectState } from "../../../utils/presentation/getObjectState";
+import { SlideReader } from "../../../utils/presentation/SlideReader";
 import { getSlideTransition } from "../../../utils/transition/getSlideTransition";
 import { getTransitionSlide } from "../../../utils/transition/getTransitionSlide";
 import { UnifiedCanvasContext } from "../types/UnifiedCanvasContext";
@@ -63,7 +62,10 @@ export function drawSlide({
           slideSize: size,
         })
       : slide;
-  const objectState = getObjectState({
+  const { getCurrentObject, getTransform } = new SlideReader({
+    ctx,
+    imageById: options.imageById,
+    slideSize: size,
     slide: drawnSlide,
     buildIndex: drawnSlide === slide ? buildIndex : 1,
     buildTime,
@@ -71,8 +73,8 @@ export function drawSlide({
   const renderObject = createObjectRenderer({
     ...options,
     buildIndex,
-    getCurrentObject: <T extends SlideObject>(object: T) =>
-      objectState.get(object) as T | undefined,
+    getCurrentObject,
+    getTransform,
     renderScale: resolution * scale,
     slide,
     slideSize: size,

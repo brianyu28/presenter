@@ -1,0 +1,278 @@
+import { ThreeObjectType } from "../../3d/objects/ThreeObjectType";
+import type { Line } from "../../objects/Line";
+import type { Text } from "../../objects/Text";
+import type { WebView } from "../../objects/WebView";
+import type {
+  BrowserCanvasObjectRenderer,
+  BrowserCanvasObjectRendererArgs,
+} from "../../renderer/browser-canvas/types/BrowserCanvasObjectRenderer";
+import type { UnifiedCanvasContext } from "../../renderer/browser-canvas/types/UnifiedCanvasContext";
+import { DEFAULT_OBJECT_RENDERERS } from "../../renderer/browser-canvas/utils/defaultObjectRenderers";
+import { drawSlide } from "../../renderer/browser-canvas/utils/drawSlide";
+import { RenderObjectError } from "../../renderer/browser-canvas/utils/RenderObjectError";
+import { getPlainText } from "../../text/getPlainText";
+import { getStyledUnits } from "../../text/getStyledUnits";
+import { getTextBox } from "../../text/getTextBox";
+import { getTextContent } from "../../text/getTextContent";
+import { AnimationType } from "../../types/AnimationType";
+import type { BoundingBox } from "../../types/BoundingBox";
+import { ObjectType } from "../../types/ObjectType";
+import type { Presentation } from "../../types/Presentation";
+import type { Size } from "../../types/Size";
+import type { Slide } from "../../types/Slide";
+import type { SlideObject } from "../../types/SlideObject";
+import { getAnimationParts } from "../../utils/animate/getAnimationParts";
+import { getAnimationTimings } from "../../utils/animate/getAnimationSchedule";
+import { transformBox } from "../../utils/layout/affine";
+import { getObjectBounds } from "../../utils/layout/getObjectBounds";
+import {
+  describeObject,
+  type PresentationProblem,
+} from "../../utils/presentation/findPresentationProblems";
+import { getPresentationObjects } from "../../utils/presentation/getPresentationObjects";
+import { prepareObjects } from "../../utils/presentation/prepareObjects";
+import { createCanvasElement } from "../utils/createCanvasElement";
+import { createPath2D } from "../utils/createPath2D";
+import { getSkiaCanvas, loadSkiaCanvas } from "../utils/exportPackages";
+import { getUnifiedContext } from "../utils/getUnifiedContext";
+import { loadPresentationImages } from "../utils/loadPresentationImages";
+import { getCountText } from "./format";
+import type { Project } from "./types";
+
+type Report = (problem: PresentationProblem) => void;
+
+/** Smallest distance that counts as going past an edge, in pixels. */
+const TOLERANCE = 2;
+
+/** Names for fonts that stand for whichever one a computer has. */
+const GENERIC_FONT = /^(serif|sans-serif|monospace|cursive|fantasy|system-ui|ui-[\w-]+)$/;
+
+/** Draws every build without showing it, to report what's wrong with how the slides look. */
+export async function findDrawingProblems(
+  { config, presentation, publicDirectory }: Project,
+  report: Report,
+): Promise<void> {
+  await loadSkiaCanvas();
+  await prepareObjects(presentation);
+  const imageById = await loadPresentationImages(presentation, publicDirectory, ({ message }) =>
+    report({ slideIndex: null, message: `${message}.` }),
+  );
+  findMissingFonts(presentation, report);
+
+  // Scenes are drawn in a browser, and what's in them isn't checked
+  const objectRenderers = {
+    ...DEFAULT_OBJECT_RENDERERS,
+    [ThreeObjectType.SCENE]: () => {},
+    ...config.objectRenderers,
+  };
+  presentation.slides.forEach((slide, slideIndex) => {
+    const check = new SlideCheck(slide, (problem) => report({ slideIndex, ...problem }));
+    const skippedObjects = new Set<SlideObject>();
+    const draw = (buildIndex: number, buildTime: number | null): void => {
+      try {
+        drawSlide({
+          ctx: getUnifiedContext(createCanvasElement(presentation.size).getContext("2d")),
+          presentation,
+          slideIndex,
+          buildIndex,
+          buildTime,
+          createPath2D,
+          imageById,
+          objectRenderers: check.watch(objectRenderers, buildTime === null),
+          skippedObjects,
+        });
+      } catch (error) {
+        if (!(error instanceof RenderObjectError)) {
+          throw error;
+        }
+        const cause = error.cause instanceof Error ? error.cause.message : String(error.cause);
+        report({
+          slideIndex,
+          buildIndex,
+          message: `${describeObject(error.object)} couldn't be drawn: ${cause}`,
+        });
+        skippedObjects.add(error.object);
+        check.shown.add(error.object);
+        draw(buildIndex, buildTime);
+      }
+    };
+
+    for (let buildIndex = 0; buildIndex <= slide.animations.length; buildIndex++) {
+      draw(buildIndex, null);
+    }
+    // An object could also come and go within a build
+    slide.animations.forEach((animations, index) => {
+      const times = new Set(getAnimationTimings(animations).map(({ endTime }) => endTime));
+      for (const time of times) {
+        if (check.findHidden().length > 0) {
+          draw(index + 1, time);
+        }
+      }
+    });
+    for (const message of getHiddenMessages(check.findHidden())) {
+      report({ slideIndex, message });
+    }
+  });
+}
+
+/** Says which objects are never visible, with a single message for all of the same kind. */
+function getHiddenMessages(objects: readonly SlideObject[]): string[] {
+  return [...new Set(objects.map(({ objectType }) => objectType))].map((type) => {
+    const [first, ...others] = objects.filter(({ objectType }) => objectType === type);
+    const name = describeObject(first!);
+    return others.length === 0
+      ? `${name} is never visible.`
+      : `${name} and ${getCountText(others.length, "other")} like it are never visible.`;
+  });
+}
+
+/** Exports use the computer's own fonts, as well as any that `presenter.config.ts` loads. */
+function findMissingFonts(presentation: Presentation, report: Report): void {
+  const { FontLibrary } = getSkiaCanvas();
+  const families = new Set(
+    getPresentationObjects(presentation)
+      .filter((object) => object.objectType === ObjectType.TEXT)
+      .flatMap((text) => getStyledUnits(text as Text).map(({ fontFamily }) => fontFamily)),
+  );
+  for (const family of families) {
+    const names = family.split(",").map((name) => name.trim().replace(/^["']|["']$/g, ""));
+    if (!names.some((name) => GENERIC_FONT.test(name) || FontLibrary.has(name))) {
+      const message = `The font "${names[0]}" isn't installed, so exports use another one.`;
+      report({ slideIndex: null, message });
+    }
+  }
+}
+
+/** Looks at each object on a slide as it's drawn. */
+class SlideCheck {
+  /** Objects that have been visible at some point */
+  readonly shown = new Set<SlideObject>();
+  /** Whether the current object is in a mask, or a group that moves, so it can go past the edges */
+  private isScrolled = false;
+  private readonly movingObjects: ReadonlySet<SlideObject>;
+
+  constructor(
+    private readonly slide: Slide,
+    private readonly report: (problem: Omit<PresentationProblem, "slideIndex">) => void,
+  ) {
+    this.movingObjects = new Set(
+      slide.animations
+        .flatMap(getAnimationParts)
+        .flatMap((part) =>
+          part.type !== AnimationType.PAUSE && ["x", "y", "scale"].some((key) => key in part.props)
+            ? [part.object]
+            : [],
+        ),
+    );
+  }
+
+  /** Returns renderers that check each object before drawing it. */
+  watch(
+    renderers: Record<string, BrowserCanvasObjectRenderer<any>>,
+    isBuildDone: boolean,
+  ): Record<string, BrowserCanvasObjectRenderer<any>> {
+    // An object that couldn't be drawn could have left this set
+    this.isScrolled = false;
+    const watch =
+      (render: BrowserCanvasObjectRenderer<any>): BrowserCanvasObjectRenderer<any> =>
+      (args) => {
+        this.checkObject(args, isBuildDone);
+        const wasScrolled = this.isScrolled;
+        this.isScrolled ||=
+          args.object.objectType === ObjectType.MASK || this.movingObjects.has(args.originalObject);
+        render(args);
+        this.isScrolled = wasScrolled;
+      };
+    // Renderers for computed objects are found by a symbol
+    return Object.fromEntries(
+      Reflect.ownKeys(renderers).map((key) => [key, watch(renderers[key as string]!)]),
+    );
+  }
+
+  /** Returns the objects that haven't been visible yet. Unused parts of groups are left out. */
+  findHidden(): SlideObject[] {
+    return this.slide.objects.filter(
+      (object) => !this.shown.has(object) && !UNDRAWN_TYPES.has(object.objectType),
+    );
+  }
+
+  private checkObject(
+    args: BrowserCanvasObjectRendererArgs<SlideObject>,
+    isBuildDone: boolean,
+  ): void {
+    const { buildIndex, ctx, object, opacity, originalObject, slideSize } = args;
+    const { a, b, c, d, e, f } = ctx.context.getTransform();
+    const bounds = getObjectBounds(object, args, originalObject);
+    const box = bounds && transformBox([a, b, c, d, e, f], bounds);
+    if (
+      opacity * object.opacity === 0 ||
+      isUndrawn(object) ||
+      a * d - b * c === 0 ||
+      (box !== null && !isOnSlide(box, slideSize))
+    ) {
+      return;
+    }
+    this.shown.add(originalObject);
+    if (!isBuildDone) {
+      return;
+    }
+
+    const name = describeObject(object);
+    if (object.objectType === ObjectType.WEB_VIEW && (object as WebView).poster === null) {
+      this.report({ message: `${name} has no poster, so exports leave it blank.` });
+    }
+    const isText = object.objectType === ObjectType.TEXT;
+    if (isText && box !== null && getPlainText(getTextContent(object as Text)).trim() !== "") {
+      const problems = [
+        [getDistancePastBox(object as Text, ctx), "past the bottom of its box"] as const,
+        ...(this.isScrolled ? [] : getDistancesPastSlide(box, slideSize)),
+      ];
+      for (const [distance, where] of problems) {
+        if (distance > TOLERANCE) {
+          this.report({ buildIndex, message: `${name} goes ${Math.round(distance)} px ${where}.` });
+        }
+      }
+    }
+  }
+}
+
+/** Objects that are never drawn themselves. */
+const UNDRAWN_TYPES: ReadonlySet<string> = new Set([
+  ObjectType.LIVE_INPUT,
+  ObjectType.SLIDE_OBJECT,
+]);
+
+/** Whether nothing of an object is drawn yet, like text that hasn't been typed. */
+function isUndrawn(object: SlideObject): boolean {
+  const { drawn, length, paragraphs } = object as Partial<Text> & Partial<Pick<Line, "drawn">>;
+  return drawn === 0 || length === 0 || paragraphs === 0;
+}
+
+function isOnSlide({ origin, size }: BoundingBox, slideSize: Size): boolean {
+  return (
+    origin.x <= slideSize.width &&
+    origin.y <= slideSize.height &&
+    origin.x + size.width >= 0 &&
+    origin.y + size.height >= 0
+  );
+}
+
+function getDistancesPastSlide(
+  { origin, size }: BoundingBox,
+  slideSize: Size,
+): [distance: number, where: string][] {
+  return [
+    [-origin.x, "past the left of the slide"],
+    [-origin.y, "past the top of the slide"],
+    [origin.x + size.width - slideSize.width, "past the right of the slide"],
+    [origin.y + size.height - slideSize.height, "past the bottom of the slide"],
+  ];
+}
+
+/** Returns how much too tall text is for its box, if the box has a size, rather than fitting it. */
+function getDistancePastBox(text: Text, ctx: UnifiedCanvasContext): number {
+  const { block, bounds, style } = getTextBox(text, ctx);
+  const distance = block.size.height + style.paddingY * 2 - bounds.size.height;
+  // The space above and below a line's letters can go past without anything looking wrong
+  return distance > text.fontSize / 2 ? distance : 0;
+}

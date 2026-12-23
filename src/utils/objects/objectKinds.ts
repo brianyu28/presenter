@@ -28,6 +28,7 @@ import { getUnion } from "../layout/getUnion";
 import { animateEquation, getEquationBounds } from "./equation/equationTransition";
 import { getGroupBounds } from "./group/groupLayout";
 import { animateImage, getImageSize } from "./image/imageSize";
+import { animateLine, isConnectedLine } from "./line/connectedLines";
 
 /** What sets a kind of object apart from the others, besides how it's drawn. */
 interface ObjectKind {
@@ -72,8 +73,13 @@ const BOX: ObjectKind = {
     getBoundingBox(Position({ x, y }), anchor, Size({ width, height })),
 };
 const LINE: ObjectKind = {
-  getBounds: ({ startX, startY, endX, endY }: Line) =>
-    getLineBoundingBox(startX, startY, endX, endY),
+  getBounds: (line: Line) =>
+    // What a line is connected to is still being measured, if its ends aren't known
+    isConnectedLine(line)
+      ? null
+      : getLineBoundingBox(line.startX, line.startY, line.endX, line.endY),
+  animate: animateLine,
+  contentKeys: ["from", "to", "fromAnchor", "toAnchor"],
 };
 const UNDRAWN: ObjectKind = { getBounds: () => null };
 const THREE_OBJECT: ObjectKind = { ...UNDRAWN, isContainer: true };

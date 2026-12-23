@@ -1,4 +1,6 @@
+import { getObjectDefinition, isComputedObject } from "../../computed/defineObject";
 import { SlideObject } from "../../types/SlideObject";
+import { isLine } from "../objects/line/connectedLines";
 
 /**
  * Returns the children of a SlideObject, or of the properties an animation gives it, if they exist.
@@ -6,13 +8,24 @@ import { SlideObject } from "../../types/SlideObject";
  * arrays of plain objects that hold them, like a table's rows.
  */
 export function getObjectChildren(object: Partial<SlideObject>): SlideObject[] {
+  const references = getReferenceKeys(object);
   return Object.entries(object).flatMap(([key, value]) =>
-    REFERENCE_KEYS.has(key) ? [] : getSlideObjects(value),
+    key === "parent" || references.includes(key) ? [] : getSlideObjects(value),
   );
 }
 
-/** Properties that refer to other objects on the slide, rather than holding objects of their own */
-const REFERENCE_KEYS = new Set(["parent"]);
+/** Returns the objects elsewhere on the slide that an object depends on, like a line's ends. */
+export function getReferencedObjects(object: SlideObject): SlideObject[] {
+  const properties = object as unknown as Record<string, unknown>;
+  return getReferenceKeys(object).flatMap((key) => getSlideObjects(properties[key]));
+}
+
+function getReferenceKeys(object: Partial<SlideObject>): readonly string[] {
+  if (isComputedObject(object)) {
+    return getObjectDefinition(object).references ?? [];
+  }
+  return isLine(object) ? ["from", "to"] : [];
+}
 
 function getSlideObjects(value: unknown): SlideObject[] {
   if (Array.isArray(value)) {

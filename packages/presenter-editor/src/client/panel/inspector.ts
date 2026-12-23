@@ -61,6 +61,9 @@ const GROUPS: readonly PropertyGroup[] = [
       "radius",
       "cornerRadius",
       "anchor",
+      "fromAnchor",
+      "toAnchor",
+      "gap",
     ],
     minorKeys: ["maxWidth"],
   },
@@ -147,6 +150,8 @@ const LABELS: Record<string, string> = {
   startY: "Y1",
   endX: "X2",
   endY: "Y2",
+  fromAnchor: "Start side",
+  toAnchor: "End side",
   width: "Width",
   height: "Height",
   maxWidth: "Max width",
@@ -274,7 +279,7 @@ export function groupProperties(
   ].filter(({ main, minor }) => main.length + minor.length > 0);
 }
 
-function getPropertyLabel(key: string): string {
+export function getPropertyLabel(key: string): string {
   return (
     LABELS[key] ??
     key

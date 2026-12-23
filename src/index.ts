@@ -63,6 +63,7 @@ export {
   type TableRow,
 } from "./objects/Table";
 export { Text } from "./objects/Text";
+export { TextHighlight, type TextHighlightProps } from "./objects/TextHighlight";
 export { WebView, type WebViewContext, type WebViewMount } from "./objects/WebView";
 export { BrowserCanvasRenderer } from "./renderer/browser-canvas/BrowserCanvasRenderer";
 export type { BrowserCanvasRendererProps } from "./renderer/browser-canvas/types/BrowserCanvasRendererProps";
@@ -76,6 +77,7 @@ export {
   type NodePath2D,
   type UnifiedPath2D,
 } from "./renderer/browser-canvas/types/UnifiedPath2D";
+export { findText, findTextMatches, type TextRange, type TextTarget } from "./text/findText";
 export { formatNumber } from "./text/formatNumber";
 export { getTextContent } from "./text/getTextContent";
 export { getTextContentLength } from "./text/getTextContentLength";
@@ -123,6 +125,7 @@ export { getBoundingBox } from "./utils/layout/getBoundingBox";
 export { getSizingFunctions } from "./utils/layout/getSizingFunctions";
 export { histogram, type HistogramOptions } from "./utils/objects/chart/histogram";
 export type { QRErrorCorrection } from "./utils/objects/qr/qrEncoder";
+export { getObjectChildren } from "./utils/presentation/getObjectChildren";
 export { extendSlide } from "./utils/slide/extendSlide";
 export { getKeySlideBuildIndices } from "./utils/slide/getKeySlideBuildIndices";
 export {

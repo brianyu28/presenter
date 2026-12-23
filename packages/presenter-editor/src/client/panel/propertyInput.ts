@@ -22,7 +22,7 @@ const TEXT_CHOICES: Record<string, readonly string[]> = {
 };
 
 /** What the panel shows for properties that any kind of object can leave empty */
-const EMPTY_LABELS: Record<string, string> = { dashGap: "Same", shadowFloorY: "None" };
+const EMPTY_LABELS: Record<string, string> = { dashGap: "Same", key: "None", shadowFloorY: "None" };
 
 /** The ID of a list of fonts that the presentation uses, for suggestions */
 export const FONT_LIST_ID = "font-families";
@@ -69,6 +69,39 @@ export function createPropertyInput(
   }
 
   const emptyLabel = EMPTY_LABELS[key] ?? getObjectKind({ objectType }).emptyLabels?.[key];
+  const options = ENUMS[key]?.values;
+  if (options !== undefined && (typeof value === "string" || emptyLabel !== undefined)) {
+    const select = createElement(
+      "select",
+      { onchange: () => submit(select.value || null) },
+      [...(emptyLabel === undefined ? [] : [""]), ...options].map((option) =>
+        createElement("option", { value: option, selected: option === (value ?? "") }, [
+          option === "" ? emptyLabel! : getChoiceLabel(option),
+        ]),
+      ),
+    );
+    return select;
+  }
+
+  // Text that can be left out, like an object's key
+  if (
+    emptyLabel !== undefined &&
+    (key === "key" || key === "match") &&
+    (value === null || typeof value === "string")
+  ) {
+    const input = createElement("input", {
+      value: value ?? "",
+      placeholder: emptyLabel,
+      ...(key === "key" && {
+        title: "Objects with the same key on two slides match when the second one has a transition",
+      }),
+      spellcheck: false,
+      autocomplete: "off",
+      onchange: () => submit(input.value.trim() || null),
+    });
+    return input;
+  }
+
   if (emptyLabel !== undefined && (value === null || typeof value === "number")) {
     const input = createElement("input", {
       type: "number",
@@ -92,32 +125,6 @@ export function createPropertyInput(
       },
     });
     return input;
-  }
-
-  if (key === "key" && (value === null || typeof value === "string")) {
-    const input = createElement("input", {
-      value: value ?? "",
-      placeholder: "None",
-      title: "Objects with the same key on two slides match when the second one has a transition",
-      spellcheck: false,
-      autocomplete: "off",
-      onchange: () => submit(input.value.trim() || null),
-    });
-    return input;
-  }
-
-  const options = ENUMS[key]?.values;
-  if (options !== undefined && typeof value === "string") {
-    const select = createElement(
-      "select",
-      { onchange: () => submit(select.value) },
-      options.map((option) =>
-        createElement("option", { value: option, selected: option === value }, [
-          getChoiceLabel(option),
-        ]),
-      ),
-    );
-    return select;
   }
 
   if (isColor(value)) {

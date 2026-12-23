@@ -1,17 +1,10 @@
-import type { SlideObject } from "presenter";
+import { getObjectChildren, type SlideObject } from "presenter";
 
 import type { Point } from "../canvas/hitTesting";
 import { pickThreeChild } from "../three/picking";
 import type { Editor } from "../editor";
 import { findItem, FoundItem } from "./lists";
-import {
-  findAncestry,
-  getChildren,
-  getObjectAtPath,
-  getPathToObject,
-  isSamePath,
-  ObjectPath,
-} from "./objects";
+import { findAncestry, getObjectAtPath, getPathToObject, isSamePath, ObjectPath } from "./objects";
 
 export interface SelectedObject {
   readonly path: ObjectPath;
@@ -166,7 +159,7 @@ export class Selection {
 
   getSiblings(parents: SlideObject[]): SlideObject[] {
     const parent = parents.at(-1);
-    return parent === undefined ? (this.editor.slide?.objects ?? []) : getChildren(parent);
+    return parent === undefined ? (this.editor.slide?.objects ?? []) : getObjectChildren(parent);
   }
 
   /** Returns the other objects that are selected along with the main one. */
@@ -242,7 +235,7 @@ export class Selection {
       const siblings =
         parent === undefined
           ? slide.objects.filter((object) => !this.isBackground(object))
-          : getChildren(parent);
+          : getObjectChildren(parent);
       // Objects in 3D scenes aren't drawn on their own, so they're found in the scene instead
       const threeChild = pickThreeChild(this.editor, parents.slice(0, depth), point);
       const object = threeChild === undefined ? hitTester.pick(siblings, point) : threeChild;

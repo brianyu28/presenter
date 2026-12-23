@@ -5,16 +5,8 @@ import { BrowserCanvasObjectRenderer } from "../types/BrowserCanvasObjectRendere
 import { drawObjectsWithOpacity } from "../utils/drawObjectsWithOpacity";
 import { startWebViews } from "../utils/webViews/startWebViews";
 
-export const renderGroup: BrowserCanvasObjectRenderer<Group> = ({
-  ctx,
-  getCurrentObject,
-  imageById,
-  object: group,
-  opacity,
-  renderObject,
-  slideSize,
-  webViews,
-}) => {
+export const renderGroup: BrowserCanvasObjectRenderer<Group> = (args) => {
+  const { ctx, getCurrentObject, object: group, opacity, renderObject, webViews } = args;
   const scaleX = group.scale * group.scaleX;
   const scaleY = group.scale * group.scaleY;
   const { rotation, rotateOriginX, rotateOriginY, skewOriginX, skewOriginY, skewX, skewY } = group;
@@ -27,10 +19,10 @@ export const renderGroup: BrowserCanvasObjectRenderer<Group> = ({
     return;
   }
 
-  const { origin, box } = getGroupLayout(group, { ctx, getCurrentObject, imageById, slideSize });
+  const { origin, box } = getGroupLayout(group, args);
   ctx.context.save();
 
-  // Apply translation and scale transformations
+  // `getGroupTransform` follows the same steps. Apply translation and scale transformations.
   ctx.context.translate(origin.x, origin.y);
   ctx.context.scale(scaleX, scaleY);
 

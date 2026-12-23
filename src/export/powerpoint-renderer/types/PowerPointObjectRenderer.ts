@@ -1,5 +1,6 @@
 import type pptxgenjs from "pptxgenjs";
 
+import type { ExpandOptions } from "../../../computed/expandComputedObject";
 import { UnifiedCanvasContext } from "../../../renderer/browser-canvas/types/UnifiedCanvasContext";
 import { UnifiedImage } from "../../../renderer/browser-canvas/types/UnifiedImage";
 import { Size } from "../../../types/Size";
@@ -23,6 +24,9 @@ export interface PowerPointObjectRendererArgs<T extends SlideObject> {
 
   /** Returns how an object on the slide is now, or `undefined` for objects that aren't on it. */
   readonly getCurrentObject: <T extends SlideObject>(object: T) => T | undefined;
+
+  /** Returns how to go from the coordinates that one object is in to those that another is in. */
+  readonly getTransform?: ExpandOptions["getTransform"];
 
   readonly renderObject: (
     object: SlideObject,

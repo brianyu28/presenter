@@ -6,6 +6,7 @@ import { Image } from "../objects/Image";
 import { Stack } from "../objects/Stack";
 import { Table, TableCell } from "../objects/Table";
 import { Text } from "../objects/Text";
+import { getPlainText } from "../text/getPlainText";
 import { Alignment } from "../types/Alignment";
 import { Animate } from "../types/Animate";
 import { Color } from "../types/Color";
@@ -26,7 +27,6 @@ import {
   MarkdownTextBlock,
 } from "./types/MarkdownSlide";
 import { MarkdownRegionProps, MarkdownStyledLines, SlideTheme } from "./types/SlideTheme";
-import { getPlainText } from "./utils/getPlainText";
 
 export interface RegionContext extends MarkdownSlidesProps {
   /** The animations of each of the slide's builds, which this adds to. */

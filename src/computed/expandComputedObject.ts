@@ -1,8 +1,10 @@
 import { UnifiedCanvasContext } from "../renderer/browser-canvas/types/UnifiedCanvasContext";
 import type { UnifiedImage } from "../renderer/browser-canvas/types/UnifiedImage";
+import { getPhraseBounds } from "../text/getPhraseBounds";
 import { getTextBox } from "../text/getTextBox";
 import { Size } from "../types/Size";
 import { SlideObject } from "../types/SlideObject";
+import { Affine, IDENTITY, transformBox } from "../utils/layout/affine";
 import { getObjectBounds } from "../utils/layout/getObjectBounds";
 import { ComputedObject, ComputedObjectContext, getObjectDefinition } from "./defineObject";
 import { getDrawingVersion } from "./drawingVersion";
@@ -16,6 +18,12 @@ export interface ExpandOptions {
   readonly slideSize: Size;
   /** Returns how an object on the slide is now, or `undefined` for objects that aren't on it. */
   readonly getCurrentObject: <T extends SlideObject>(object: T) => T | undefined;
+  /**
+   * Returns how to go from the coordinates that an object is in to those that another one is in.
+   * Without this, they're taken to be the same.
+   */
+  readonly getTransform?:
+    ((object: SlideObject, relativeTo: SlideObject) => Affine | null) | undefined;
 }
 
 interface Expansion {
@@ -58,6 +66,8 @@ export function expandComputedObject(
   const dependencies = new Map<SlideObject, SlideObject>();
   const { props, transitions } = separateTransitions(object);
   const memo = getMemo(originalObject);
+  // Where text is depends on every group that it's in, so what's drawn there is always made anew
+  let isReusable = true;
 
   // How an object on the slide is now, including any transitions, noting that `draw` depends on it
   const getState = <T extends SlideObject>(other: T): T => {
@@ -80,6 +90,13 @@ export function expandComputedObject(
     measureText: (text) => getTextBox(text, options.ctx).bounds.size,
     boundsOf: (other) =>
       getObjectBounds(getState(other), { ...options, getCurrentObject: getState }, other),
+    boundsOfPhrase: (text, target = null) => {
+      isReusable = false;
+      const bounds = getPhraseBounds(getState(text), target, options.ctx);
+      const transform =
+        options.getTransform === undefined ? IDENTITY : options.getTransform(text, originalObject);
+      return transform === null ? [] : bounds.map((box) => transformBox(transform, box));
+    },
     stateOf: (other) => getSettledObject(getState(other)),
     memo: <T>(key: string, deps: readonly unknown[], calculate: () => T): T => {
       const entries = memo.get(key) ?? [];
@@ -94,12 +111,14 @@ export function expandComputedObject(
   };
 
   const objects = getObjectDefinition(object).draw(props, ctx);
-  expansions.set(originalObject, {
-    state: object,
-    dependencies,
-    objects,
-    version: getDrawingVersion(),
-  });
+  if (isReusable) {
+    expansions.set(originalObject, {
+      state: object,
+      dependencies,
+      objects,
+      version: getDrawingVersion(),
+    });
+  }
   return objects;
 }
 

@@ -4,26 +4,13 @@ import { BrowserCanvasObjectRenderer } from "../types/BrowserCanvasObjectRendere
 import { drawObjectsWithOpacity } from "../utils/drawObjectsWithOpacity";
 
 /** Draws an object made with `defineObject`, by drawing what its definition's `draw` returns. */
-export const renderComputed: BrowserCanvasObjectRenderer<ComputedObject<object>> = ({
-  ctx,
-  getCurrentObject,
-  imageById,
-  object,
-  opacity,
-  originalObject,
-  renderObject,
-  slideSize,
-}) => {
+export const renderComputed: BrowserCanvasObjectRenderer<ComputedObject<object>> = (args) => {
+  const { ctx, object, opacity, originalObject, renderObject } = args;
   const targetOpacity = opacity * object.opacity;
   if (targetOpacity === 0) {
     return;
   }
 
-  const objects = expandComputedObject(originalObject, object, {
-    ctx,
-    getCurrentObject,
-    imageById,
-    slideSize,
-  });
+  const objects = expandComputedObject(originalObject, object, args);
   drawObjectsWithOpacity(objects, targetOpacity, ctx, renderObject);
 };

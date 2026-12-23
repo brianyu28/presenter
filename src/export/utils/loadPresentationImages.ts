@@ -6,18 +6,29 @@ import { getImageUrlById } from "../../utils/presentation/getImageUrlById";
 import { getSkiaCanvas } from "./exportPackages";
 import { getImagePath } from "./getImagePath";
 
-/** Loads all of a presentation's images, from raw SVGs, files, or URLs. */
+/**
+ * Loads all of a presentation's images, from raw SVGs, files, or URLs. `onError` is called with any
+ * that can't be loaded, which otherwise throw an error.
+ */
 export async function loadPresentationImages(
   presentation: Presentation,
   resourcePathPrefix: string,
+  onError: (error: Error) => void = (error) => {
+    throw error;
+  },
 ): Promise<Record<string, UnifiedImage>> {
   const entries = await Promise.all(
     Object.entries(getImageUrlById(presentation)).map(async ([id, source]) => {
-      const image = await loadImageFromSource(source, resourcePathPrefix);
-      return [id, { type: ImageType.Node, image }] as const;
+      try {
+        const image = await loadImageFromSource(source, resourcePathPrefix);
+        return [[id, { type: ImageType.Node, image }] as const];
+      } catch (error) {
+        onError(error as Error);
+        return [];
+      }
     }),
   );
-  return Object.fromEntries(entries);
+  return Object.fromEntries(entries.flat());
 }
 
 async function loadImageFromSource(

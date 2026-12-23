@@ -1,9 +1,10 @@
 import { LiveProps } from "../live/values/LiveValue";
 import { Color, DEFAULT_COLOR } from "../types/Color";
+import { getDefaultLineEnds, LineEnds } from "../types/LineEnds";
 import { ObjectType } from "../types/ObjectType";
 import { SlideObject } from "../types/SlideObject";
 
-export interface Line extends SlideObject {
+export interface Line extends SlideObject, LineEnds {
   readonly objectType: typeof ObjectType.LINE;
   readonly color: Color;
 
@@ -14,15 +15,15 @@ export interface Line extends SlideObject {
   readonly dashLength: number;
 
   readonly drawn: number;
-  readonly endX: number;
-  readonly endY: number;
   readonly isDrawnFromCenter: boolean;
   readonly isRounded: boolean;
-  readonly startX: number;
-  readonly startY: number;
   readonly width: number;
 }
 
+/**
+ * A line between two points, or between two objects, like `Line({ from: box, to: circle })`, which
+ * it stays connected to.
+ */
 export function Line(props: LiveProps<Line> | null = null): Line {
   return SlideObject({
     objectType: ObjectType.LINE,
@@ -30,13 +31,10 @@ export function Line(props: LiveProps<Line> | null = null): Line {
     dashGap: null,
     dashLength: 0,
     drawn: 1,
-    endX: 100,
-    endY: 100,
     isDrawnFromCenter: false,
     isRounded: false,
-    startX: 0,
-    startY: 0,
     width: 10,
+    ...getDefaultLineEnds(props),
     ...(props as Partial<Line> | null),
   });
 }

@@ -1,10 +1,9 @@
-import type { Color, Presentation, SlideObject } from "presenter";
+import { type Color, getObjectChildren, type Presentation, type SlideObject } from "presenter";
 
 import type { ThemeGroup, ThemeValue } from "../../shared/protocol";
 import { api } from "../api";
 import type { Editor } from "../editor";
 import { createElement } from "../interface/dom";
-import { getChildren } from "../session/objects";
 import { isColor } from "../values";
 import { getPalette, PaletteColor } from "./colorInput";
 import { FONT_LIST_ID } from "./propertyInput";
@@ -68,7 +67,7 @@ function visitObjects({ slides }: Presentation, visit: (object: SlideObject) => 
   const visitAll = (objects: SlideObject[]) => {
     for (const object of objects) {
       visit(object);
-      visitAll(getChildren(object));
+      visitAll(getObjectChildren(object));
     }
   };
   slides.forEach(({ objects }) => visitAll(objects));

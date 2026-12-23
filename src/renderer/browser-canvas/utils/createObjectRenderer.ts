@@ -14,6 +14,7 @@ type SharedRendererArgs = Pick<
   | "buildIndex"
   | "createPath2D"
   | "getCurrentObject"
+  | "getTransform"
   | "imageById"
   | "loadMissingImage"
   | "renderScale"

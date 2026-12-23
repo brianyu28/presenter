@@ -1,9 +1,10 @@
 import { isLiveValue, LiveProps } from "../live/values/LiveValue";
 import { Color, DEFAULT_COLOR } from "../types/Color";
+import { getDefaultLineEnds, LineEnds } from "../types/LineEnds";
 import { ObjectType } from "../types/ObjectType";
 import { SlideObject } from "../types/SlideObject";
 
-export interface Arrow extends SlideObject {
+export interface Arrow extends SlideObject, LineEnds {
   readonly objectType: typeof ObjectType.ARROW;
   readonly arrowheadSize: number;
   readonly color: Color;
@@ -15,16 +16,16 @@ export interface Arrow extends SlideObject {
   readonly dashLength: number;
 
   readonly drawn: number;
-  readonly endX: number;
-  readonly endY: number;
   readonly isArrowheadDoubled: boolean;
   readonly isArrowheadFilled: boolean;
   readonly isDrawnFromCenter: boolean;
-  readonly startX: number;
-  readonly startY: number;
   readonly width: number;
 }
 
+/**
+ * An arrow from one point to another, or from one object to another, like
+ * `Arrow({ from: box, to: circle, gap: 20 })`, which it stays connected to.
+ */
 export function Arrow(props: LiveProps<Arrow> | null = null): Arrow {
   const { arrowheadSize: inputArrowheadSize, width = 10, ...rest } = props || {};
   const arrowheadSize =
@@ -37,14 +38,11 @@ export function Arrow(props: LiveProps<Arrow> | null = null): Arrow {
     dashGap: null,
     dashLength: 0,
     drawn: 1,
-    endX: 100,
-    endY: 100,
     isArrowheadDoubled: false,
     isArrowheadFilled: false,
     isDrawnFromCenter: false,
-    startX: 0,
-    startY: 0,
     width,
+    ...getDefaultLineEnds(rest),
     ...(rest as Partial<Arrow>),
   }) as Arrow;
 }

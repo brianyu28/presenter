@@ -2,59 +2,24 @@ import { Anchor } from "../../types/Anchor";
 import { BoundingBox } from "../../types/BoundingBox";
 import { Position } from "../../types/Position";
 import { Size } from "../../types/Size";
-import { assertNever } from "../core/assertNever";
 
-export function getBoundingBox(position: Position, anchor: Anchor, size: Size): BoundingBox {
-  const { x, y } = position;
-  const { width, height } = size;
+/** How far across and down a box each anchor is, from 0 at the top left to 1 at the bottom right. */
+export const ANCHOR_FRACTIONS: Readonly<Record<Anchor, Position>> = {
+  [Anchor.TOP_LEFT]: { x: 0, y: 0 },
+  [Anchor.TOP]: { x: 0.5, y: 0 },
+  [Anchor.TOP_RIGHT]: { x: 1, y: 0 },
+  [Anchor.LEFT]: { x: 0, y: 0.5 },
+  [Anchor.CENTER]: { x: 0.5, y: 0.5 },
+  [Anchor.RIGHT]: { x: 1, y: 0.5 },
+  [Anchor.BOTTOM_LEFT]: { x: 0, y: 1 },
+  [Anchor.BOTTOM]: { x: 0.5, y: 1 },
+  [Anchor.BOTTOM_RIGHT]: { x: 1, y: 1 },
+};
 
-  switch (anchor) {
-    case Anchor.TOP_LEFT:
-      return BoundingBox({
-        origin: Position({ x, y }),
-        size,
-      });
-    case Anchor.TOP:
-      return BoundingBox({
-        origin: Position({ x: x - width / 2, y }),
-        size,
-      });
-    case Anchor.TOP_RIGHT:
-      return BoundingBox({
-        origin: Position({ x: x - width, y }),
-        size,
-      });
-    case Anchor.LEFT:
-      return BoundingBox({
-        origin: Position({ x, y: y - height / 2 }),
-        size,
-      });
-    case Anchor.CENTER:
-      return BoundingBox({
-        origin: Position({ x: x - width / 2, y: y - height / 2 }),
-        size,
-      });
-    case Anchor.RIGHT:
-      return BoundingBox({
-        origin: Position({ x: x - width, y: y - height / 2 }),
-        size,
-      });
-    case Anchor.BOTTOM_LEFT:
-      return BoundingBox({
-        origin: Position({ x, y: y - height }),
-        size,
-      });
-    case Anchor.BOTTOM:
-      return BoundingBox({
-        origin: Position({ x: x - width / 2, y: y - height }),
-        size,
-      });
-    case Anchor.BOTTOM_RIGHT:
-      return BoundingBox({
-        origin: Position({ x: x - width, y: y - height }),
-        size,
-      });
-    default:
-      assertNever(anchor);
-  }
+export function getBoundingBox({ x, y }: Position, anchor: Anchor, size: Size): BoundingBox {
+  const fraction = ANCHOR_FRACTIONS[anchor];
+  return BoundingBox({
+    origin: Position({ x: x - size.width * fraction.x, y: y - size.height * fraction.y }),
+    size,
+  });
 }

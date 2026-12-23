@@ -1,4 +1,4 @@
-import type { SlideObject } from "presenter";
+import { getObjectChildren, type SlideObject } from "presenter";
 
 import type { ModelPlacement, PublicFile } from "../../shared/protocol";
 import { api } from "../api";
@@ -8,7 +8,7 @@ import { withFeaturePackages } from "../edits/featurePackages";
 import { loadPublicFile, uploadFile } from "../edits/publicFiles";
 import { createElement } from "../interface/dom";
 import { showContextMenu } from "../interface/menu";
-import { getChildren, getObjectAtPath, ObjectPath } from "../session/objects";
+import { getObjectAtPath, ObjectPath } from "../session/objects";
 import {
   findThreeScenes,
   isThreeScene,
@@ -259,7 +259,8 @@ export class ModelInsertion {
     const model = getModelPlacement(box, scene, [scene.targetX, scene.targetY, scene.targetZ]);
     const count = scene.meshes.length;
     const [firstMesh] = scene.meshes;
-    const meshIndex = (firstMesh === undefined ? 0 : getChildren(scene).indexOf(firstMesh)) + count;
+    const meshIndex =
+      (firstMesh === undefined ? 0 : getObjectChildren(scene).indexOf(firstMesh)) + count;
     await edits.send(() => api.addModelToScene({ scene: location.id, name, upload, model }), {
       isCorrect: ({ presentation }) => {
         const changed = getObjectAtPath(presentation, scenePath);
@@ -276,7 +277,7 @@ function getPathToScene(objects: readonly SlideObject[], scene: ThreeSceneObject
     if (object === scene) {
       return [index];
     }
-    const path = getPathToScene(getChildren(object), scene);
+    const path = getPathToScene(getObjectChildren(object), scene);
     if (path !== null) {
       return [index, ...path];
     }

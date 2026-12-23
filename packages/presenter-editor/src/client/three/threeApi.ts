@@ -1,4 +1,4 @@
-import type { SlideObject } from "presenter";
+import { getObjectChildren, type SlideObject } from "presenter";
 import type {
   PresenterThreeApi,
   ThreeModelObject,
@@ -9,7 +9,6 @@ import type {
 import { getAnchorFractions } from "../canvas/handles";
 import type { Bounds, Point } from "../canvas/hitTesting";
 import type { Editor } from "../editor";
-import { getChildren } from "../session/objects";
 
 export type { ThreeScenePick };
 
@@ -84,7 +83,7 @@ export function isInThreeScene(object: { readonly objectType: string }): boolean
 /** Returns the 3D scenes among objects, including the ones in groups. */
 export function findThreeScenes(objects: readonly SlideObject[]): ThreeSceneObject[] {
   return objects.flatMap((object) =>
-    isThreeScene(object) ? [object] : findThreeScenes(getChildren(object)),
+    isThreeScene(object) ? [object] : findThreeScenes(getObjectChildren(object)),
   );
 }
 

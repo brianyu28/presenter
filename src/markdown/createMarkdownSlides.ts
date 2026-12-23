@@ -1,5 +1,6 @@
 import type { Equation, EquationProps } from "../equation/Equation";
 import { Grid } from "../objects/Grid";
+import { getPlainText } from "../text/getPlainText";
 import { Pause } from "../types/Pause";
 import { Size } from "../types/Size";
 import { Slide } from "../types/Slide";
@@ -20,7 +21,6 @@ import {
   MarkdownRegions,
   SlideTheme,
 } from "./types/SlideTheme";
-import { getPlainText } from "./utils/getPlainText";
 
 export interface MarkdownSlidesProps {
   /** The Markdown's file, for warnings and errors. */

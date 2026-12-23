@@ -1,22 +1,26 @@
 import type { Color } from "presenter";
 
 /** Properties whose values are written as constants, like `Anchor.CENTER`. */
+const ANCHOR = {
+  name: "Anchor",
+  values: [
+    "TopLeft",
+    "Top",
+    "TopRight",
+    "Left",
+    "Center",
+    "Right",
+    "BottomLeft",
+    "Bottom",
+    "BottomRight",
+  ],
+};
+
 export const ENUMS: Record<string, { readonly name: string; readonly values: string[] }> = {
   alignment: { name: "Alignment", values: ["left", "center", "right"] },
-  anchor: {
-    name: "Anchor",
-    values: [
-      "TopLeft",
-      "Top",
-      "TopRight",
-      "Left",
-      "Center",
-      "Right",
-      "BottomLeft",
-      "Bottom",
-      "BottomRight",
-    ],
-  },
+  anchor: ANCHOR,
+  fromAnchor: ANCHOR,
+  toAnchor: ANCHOR,
   fontStyle: { name: "FontStyle", values: ["normal", "italic", "oblique"] },
   verticalAlignment: { name: "VerticalAlignment", values: ["top", "middle", "bottom"] },
 };

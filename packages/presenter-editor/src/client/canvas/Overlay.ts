@@ -123,10 +123,11 @@ export class Overlay {
   private updateHandles(bounds: Bounds): void {
     const { selection, source, stage } = this.editor;
     const object = selection.main && source.getCurrentObject(selection.main.object);
-    const transform = selection.main && stage.getDrawing(selection.main.object)?.transform;
-    if (object === null || !transform) {
+    const drawing = selection.main && stage.getDrawing(selection.main.object);
+    if (object === null || !drawing) {
       return;
     }
+    const { args, transform } = drawing;
     const scale = stage.getCanvasScale();
     const size = Math.min(bounds.width, bounds.height) * scale;
     const isLine = "startX" in object;
@@ -147,7 +148,8 @@ export class Overlay {
           this.handleElements.set(handle, element);
         }
         if (handle === "start" || handle === "end") {
-          const values = object as unknown as Record<string, number>;
+          // A line that's attached to other objects is drawn at where they are
+          const values = args.object as unknown as Record<string, number>;
           const point = transform.transformPoint({
             x: values[`${handle}X`]!,
             y: values[`${handle}Y`]!,

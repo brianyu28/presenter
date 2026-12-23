@@ -5,6 +5,7 @@ import { BoundingBox } from "../../../types/BoundingBox";
 import { Position } from "../../../types/Position";
 import { Size } from "../../../types/Size";
 import { SlideObject } from "../../../types/SlideObject";
+import { Affine, multiply } from "../../layout/affine";
 import { getBoundingBox } from "../../layout/getBoundingBox";
 import { getObjectBounds } from "../../layout/getObjectBounds";
 import { getUnion } from "../../layout/getUnion";
@@ -45,6 +46,26 @@ export function getGroupLayout(group: Group, options: ExpandOptions): GroupLayou
     origin: Position({ x: origin.x - box.origin.x * scaleX, y: origin.y - box.origin.y * scaleY }),
     box,
   };
+}
+
+/**
+ * Returns how to go from a group's own coordinates to the coordinates that the group is in, with the
+ * same steps as `renderGroup`.
+ */
+export function getGroupTransform(group: Group, options: ExpandOptions): Affine {
+  const { origin } = getGroupLayout(group, options);
+  const { rotation, rotateOriginX, rotateOriginY, skewOriginX, skewOriginY, skewX, skewY } = group;
+  const radians = (degrees: number) => (degrees * Math.PI) / 180;
+  const [cos, sin] = [Math.cos(radians(rotation)), Math.sin(radians(rotation))];
+  return multiply(
+    [group.scale * group.scaleX, 0, 0, group.scale * group.scaleY, origin.x, origin.y],
+    [1, 0, 0, 1, rotateOriginX, rotateOriginY],
+    [cos, sin, -sin, cos, 0, 0],
+    [1, 0, 0, 1, -rotateOriginX, -rotateOriginY],
+    [1, 0, 0, 1, skewOriginX, skewOriginY],
+    [1, Math.tan(radians(skewY)), Math.tan(radians(skewX)), 1, 0, 0],
+    [1, 0, 0, 1, -skewOriginX, -skewOriginY],
+  );
 }
 
 /** Returns the box that a group is drawn in, in the coordinates that the group is in. */

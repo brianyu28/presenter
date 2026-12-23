@@ -1,3 +1,4 @@
+import type { ExpandOptions } from "../../../computed/expandComputedObject";
 import { Size } from "../../../types/Size";
 import { Slide } from "../../../types/Slide";
 import { SlideObject } from "../../../types/SlideObject";
@@ -35,6 +36,8 @@ export interface BrowserCanvasObjectRendererArgs<T extends SlideObject> {
    * Needed for ThreeScene to access animated state of child meshes.
    */
   readonly getCurrentObject: <TObject extends SlideObject>(object: TObject) => TObject | undefined;
+  /** Returns how to go from the coordinates that one object is in to those that another is in. */
+  readonly getTransform?: ExpandOptions["getTransform"];
   readonly renderObject: (
     object: SlideObject,
     overallOpacity: number,

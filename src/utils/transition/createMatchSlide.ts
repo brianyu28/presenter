@@ -285,8 +285,11 @@ class MatchBuilder {
     const changedKeys = keys.filter(
       (key) => !areValuesAlike(from[key], (to as ObjectCopy)[key], isMatched),
     );
-    // A 3D mesh's position is measured from its parent, so it's all different in another parent
-    return changedKeys.includes("parent") ? keys : changedKeys;
+    // An object's position is measured from what it's attached to, so it's all different if that is
+    const isAttachedElsewhere = ["parent", "from", "to"].some((key) => changedKeys.includes(key));
+    return isAttachedElsewhere
+      ? keys.filter((key) => changedKeys.includes(key) || typeof from[key] === "number")
+      : changedKeys;
   }
 
   /** Whether an object can change by itself, rather than fading from one version to another. */

@@ -1,4 +1,10 @@
-import { getAnimationParts, type Presentation, type Slide, type SlideObject } from "presenter";
+import {
+  getAnimationParts,
+  getObjectChildren,
+  type Presentation,
+  type Slide,
+  type SlideObject,
+} from "presenter";
 
 /** The type of animation that only waits, so doesn't have an object. */
 type Animation = Exclude<Slide["animations"][number], unknown[]>;
@@ -42,28 +48,6 @@ export interface Holder {
   readonly isAnimation: boolean;
 }
 
-export function getChildren(object: SlideObject): SlideObject[] {
-  return Object.values(object).flatMap(getSlideObjects);
-}
-
-function getSlideObjects(value: unknown): SlideObject[] {
-  if (Array.isArray(value)) {
-    return value.flatMap(getListedObjects);
-  }
-  return isSlideObject(value) ? [value] : [];
-}
-
-/** Returns the objects that an item of a list is or holds, like one of a table's rows. */
-function getListedObjects(item: unknown): SlideObject[] {
-  const isHolder =
-    typeof item === "object" && item !== null && !Array.isArray(item) && !isSlideObject(item);
-  return isHolder ? Object.values(item).flatMap(getSlideObjects) : getSlideObjects(item);
-}
-
-function isSlideObject(value: unknown): value is SlideObject {
-  return typeof value === "object" && value !== null && "objectType" in value;
-}
-
 export function getObjectAtPath(
   presentation: Presentation,
   { childIndices, slideIndex }: ObjectPath,
@@ -75,7 +59,7 @@ export function getObjectAtPath(
     if (object === null) {
       return null;
     }
-    siblings = getChildren(object);
+    siblings = getObjectChildren(object);
   }
   return object;
 }
@@ -94,7 +78,7 @@ export function getPathToObject(
       return null;
     }
     childIndices.push(index);
-    siblings = getChildren(object);
+    siblings = getObjectChildren(object);
   }
   return { slideIndex, childIndices };
 }
@@ -102,7 +86,7 @@ export function getPathToObject(
 /** Returns an object after everything that contains it, starting with the outermost. */
 export function findAncestry(siblings: SlideObject[], object: SlideObject): SlideObject[] | null {
   for (const sibling of siblings) {
-    const ancestry = sibling === object ? [] : findAncestry(getChildren(sibling), object);
+    const ancestry = sibling === object ? [] : findAncestry(getObjectChildren(sibling), object);
     if (ancestry !== null) {
       return [sibling, ...ancestry];
     }
@@ -198,5 +182,5 @@ export function getSiblingsAtPath(
     return presentation.slides[slideIndex]?.objects ?? [];
   }
   const parent = getObjectAtPath(presentation, { slideIndex, childIndices: parentIndices });
-  return parent === null ? [] : getChildren(parent);
+  return parent === null ? [] : getObjectChildren(parent);
 }

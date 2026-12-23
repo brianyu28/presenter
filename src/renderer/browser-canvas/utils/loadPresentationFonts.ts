@@ -1,9 +1,7 @@
 import { liveValueRegistry } from "../../../live/values/LiveValue";
 import { Text } from "../../../objects/Text";
 import { formatNumber } from "../../../text/formatNumber";
-import { getTextContent } from "../../../text/getTextContent";
-import { getTextLines } from "../../../text/getTextLines";
-import { getTextStyleFromText } from "../../../text/getTextStyleFromText";
+import { getStyledUnits } from "../../../text/getStyledUnits";
 import { ObjectType } from "../../../types/ObjectType";
 import { Presentation } from "../../../types/Presentation";
 import { getPresentationObjects } from "../../../utils/presentation/getPresentationObjects";
@@ -45,21 +43,15 @@ function getCharactersByFont(presentation: Presentation): Map<string, Set<string
     }
 
     const text = object as Text;
-    const textStyle = getTextStyleFromText(text);
-
-    const units = getTextLines(getTextContent(text)).flatMap(({ marker, units }) =>
-      marker === null ? units : [marker, ...units],
-    );
     // A number that counts shows digits that neither end of the count might have
     const counting = (text.value ?? null) === null ? "" : `0123456789${getNumberCharacters(text)}`;
 
-    for (const unit of units) {
-      const { fontFamily, fontStyle, fontWeight } = { ...textStyle, ...unit };
+    for (const { fontFamily, fontStyle, fontWeight, text: content } of getStyledUnits(text)) {
       // Font size doesn't affect which font is loaded, but is required by the format
       const font = `${fontStyle} ${fontWeight} 16px ${fontFamily}`;
 
       const characters = charactersByFont.get(font) ?? new Set();
-      for (const character of unit.text + counting + liveCharacters) {
+      for (const character of content + counting + liveCharacters) {
         characters.add(character);
       }
       charactersByFont.set(font, characters);

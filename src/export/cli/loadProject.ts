@@ -85,7 +85,7 @@ async function loadVite(root: string): Promise<Vite> {
   try {
     vitePath = createRequire(path.join(root, "package.json")).resolve("vite");
   } catch (cause) {
-    throw new Error("Exporting requires Vite to be installed in your presentation.", { cause });
+    throw new Error("Vite needs to be installed in your presentation.", { cause });
   }
   return import(/* @vite-ignore */ pathToFileURL(vitePath).href);
 }

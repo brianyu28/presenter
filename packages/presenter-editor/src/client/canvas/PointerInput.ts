@@ -1,8 +1,7 @@
-import type { SlideObject } from "presenter";
+import { getObjectChildren, type SlideObject } from "presenter";
 
 import type { Editor } from "../editor";
 import { createElement } from "../interface/dom";
-import { getChildren } from "../session/objects";
 import { findCameraScene, startCameraDrag } from "../three/cameraDragging";
 import { selectThreePart } from "../three/picking";
 import type { PointerState } from "./Dragging";
@@ -288,7 +287,7 @@ export class PointerInput {
       return;
     }
     const { object, parents } = selection.main;
-    const child = session.hitTester.pick(getChildren(object), stage.getPoint(event));
+    const child = session.hitTester.pick(getObjectChildren(object), stage.getPoint(event));
     if (child !== null) {
       selection.select(child, [...parents, object]);
     } else if (object.objectType === "Text") {

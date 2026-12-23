@@ -7,7 +7,7 @@ import { getObjectKind } from "../session/objectKinds";
 import { getPathKey } from "../session/objects";
 import { getStyledText, getTextContent, replaceString, TextRange } from "../text/styledText";
 import { createBulletFields } from "./bulletFields";
-import { createField, groupProperties, makeScrubbable } from "./inspector";
+import { createField, getPropertyLabel, groupProperties, makeScrubbable } from "./inspector";
 import {
   getNumberStep,
   getTypedValue,
@@ -58,6 +58,7 @@ export class ObjectProperties {
       .filter(
         ([key, value]) =>
           !HIDDEN_KEYS.has(key) &&
+          !isUnusedByLine(state, key) &&
           (object.objectType !== "Text" || shownKeys[key] !== false) &&
           (isSimpleValue(key, value, object.objectType) || shownKeys[key] === true),
       )
@@ -219,6 +220,9 @@ export class ObjectProperties {
     const field = createField({
       key,
       ...(isNumber && isPercentFormat(format) && { label: "Value (%)" }),
+      ...(isOffset(source.getEditedState(object), key) && {
+        label: `${getPropertyLabel(key)} offset`,
+      }),
       input,
       // Only values that an animation already sets are outlined, rather than every one it could
       isAnimated: holder.isAnimation && !isNew,
@@ -264,13 +268,25 @@ const OPTIONAL_KEYS = new Set(["clip", "dashGap", "key", "maxWidth", "shadowFloo
 function isSimpleValue(key: string, value: unknown, objectType: string): boolean {
   return (
     (OPTIONAL_KEYS.has(key) && value === null) ||
-    // Text and groups fit what's in them when they don't have a size, and an image's is its file's
-    ((key === "width" || key === "height") &&
-      value === null &&
-      getObjectKind({ objectType }).emptyLabels?.[key] !== undefined) ||
+    // Like the size of text or a group, which fits what's in it when it doesn't have one
+    (value === null && getObjectKind({ objectType }).emptyLabels?.[key] !== undefined) ||
     key === "text" ||
     ["string", "number", "boolean"].includes(typeof value) ||
     (typeof value === "object" && value !== null && "red" in value)
+  );
+}
+
+/** Whether a property is how far an end of a line is from where it attaches to an object. */
+function isOffset({ from, to }: Record<string, unknown>, key: string): boolean {
+  return (/^start[XY]$/.test(key) && from != null) || (/^end[XY]$/.test(key) && to != null);
+}
+
+/** Whether a property only matters for lines that are attached to something, which this one isn't. */
+function isUnusedByLine({ from, to }: Record<string, unknown>, key: string): boolean {
+  return (
+    (key === "fromAnchor" && from === null) ||
+    (key === "toAnchor" && to === null) ||
+    (key === "gap" && from === null && to === null)
   );
 }
 

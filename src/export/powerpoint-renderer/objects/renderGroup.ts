@@ -3,18 +3,8 @@ import { getGroupLayout } from "../../../utils/objects/group/groupLayout";
 import { PowerPointObjectRenderer } from "../types/PowerPointObjectRenderer";
 import { getTransformedPosition } from "../utils/getTransformedPosition";
 
-export const renderGroup: PowerPointObjectRenderer<Group> = ({
-  ctx,
-  getCurrentObject,
-  imageById,
-  object: group,
-  originalObject,
-  opacity,
-  renderAsImage,
-  renderObject,
-  slideSize,
-  transform,
-}) => {
+export const renderGroup: PowerPointObjectRenderer<Group> = (args) => {
+  const { object: group, originalObject, opacity, renderAsImage, renderObject, transform } = args;
   const targetOpacity = opacity * group.opacity;
   if (targetOpacity === 0) {
     return;
@@ -32,7 +22,7 @@ export const renderGroup: PowerPointObjectRenderer<Group> = ({
     return;
   }
 
-  const layout = getGroupLayout(group, { ctx, getCurrentObject, imageById, slideSize });
+  const layout = getGroupLayout(group, args);
   const origin = getTransformedPosition(layout.origin, transform);
   const childTransform = {
     translateX: origin.x,

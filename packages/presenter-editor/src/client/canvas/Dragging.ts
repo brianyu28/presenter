@@ -3,6 +3,7 @@ import type { Anchor, SlideObject } from "presenter";
 import { DRAG_SETTINGS, EditSettings, PropertySource, RESIZE_SETTINGS } from "../edits/planEdit";
 import type { Editor } from "../editor";
 import { isNumberCode } from "../edits/valueCode";
+import { findAncestry } from "../session/objects";
 import { simplifyNumber } from "../values";
 import { getGrowthInPlace, getMovement, getResize, GetValue, Handle } from "./handles";
 import { Bounds, isVisible, Point } from "./hitTesting";
@@ -96,7 +97,7 @@ export class Dragging {
     const object = source.getEditedState(main.object) as unknown as SlideObject;
     const getters =
       handle === null
-        ? getMovement(object as unknown as Record<string, unknown>)
+        ? this.getMovement(main.object, object as unknown as Record<string, unknown>)
         : getResize(object, handle, size);
     const centered = handle === null ? {} : getResize(object, handle, size, true);
     this.drag = {
@@ -112,7 +113,7 @@ export class Dragging {
       properties: [
         ...this.getProperties(main.object, getters, centered),
         ...extras.flatMap(({ object }) =>
-          this.getProperties(object, getMovement(source.getCurrentState(object))),
+          this.getProperties(object, this.getMovement(object, source.getCurrentState(object))),
         ),
       ],
       extraBounds: extras.map(({ object }) => session.hitTester.getBounds(object)),
@@ -120,6 +121,26 @@ export class Dragging {
       removeOriginals: null,
     };
     return true;
+  }
+
+  /** Returns what changes when an object moves, other than ends of lines that follow what's moving. */
+  private getMovement(
+    object: SlideObject,
+    state: Record<string, unknown>,
+  ): Record<string, GetValue> {
+    const others = this.editor.selection.getAll().map((selected) => selected.object);
+    const isMoving = (target: unknown) =>
+      target != null &&
+      findAncestry(
+        others.filter((other) => other !== object),
+        target as SlideObject,
+      ) !== null;
+    const isFollowing = { start: isMoving(state["from"]), end: isMoving(state["to"]) };
+    return Object.fromEntries(
+      Object.entries(getMovement(state)).filter(
+        ([key]) => !isFollowing[key.slice(0, -1) as keyof typeof isFollowing],
+      ),
+    );
   }
 
   private getProperties(
@@ -231,7 +252,6 @@ export class Dragging {
     });
   }
 
-  /** Shows what a drag would do, without changing any code. */
   /** Shows what moving by an amount in the object's coordinates would do. */
   moveBy(movement: DOMPoint): void {
     if (this.drag !== null) {
@@ -239,6 +259,7 @@ export class Dragging {
     }
   }
 
+  /** Shows what a drag would do, without changing any code. */
   private moveDrag(
     drag: Drag,
     movement: DOMPoint,

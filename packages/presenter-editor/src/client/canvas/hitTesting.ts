@@ -1,8 +1,7 @@
-import type { SlideObject } from "presenter";
+import { getObjectChildren, type SlideObject } from "presenter";
 
 import type { Drawing, Runtime } from "../../runtime/runtime";
 import { getObjectKind } from "../session/objectKinds";
-import { getChildren } from "../session/objects";
 import { hasTextBox, type TextBoxValues } from "../text/textBox";
 
 export interface Point {
@@ -46,7 +45,7 @@ export class HitTester {
   forget(objects: readonly SlideObject[]): void {
     for (const object of objects) {
       this.boundsByObject.delete(object);
-      this.forget(getChildren(object));
+      this.forget(getObjectChildren(object));
     }
   }
 

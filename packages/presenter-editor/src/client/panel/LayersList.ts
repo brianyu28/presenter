@@ -1,4 +1,4 @@
-import type { SlideObject } from "presenter";
+import { getObjectChildren, type SlideObject } from "presenter";
 
 import { isVisible } from "../canvas/hitTesting";
 import type { Editor } from "../editor";
@@ -6,13 +6,7 @@ import { createElement } from "../interface/dom";
 import { createIcon } from "../interface/icons";
 import { findItem } from "../session/lists";
 import { getObjectKind } from "../session/objectKinds";
-import {
-  areSiblings,
-  getChildren,
-  getSiblingPath,
-  isSamePath,
-  ObjectPath,
-} from "../session/objects";
+import { areSiblings, getSiblingPath, isSamePath, ObjectPath } from "../session/objects";
 
 /** An object in the list, or a group of them. */
 interface Layer {
@@ -68,7 +62,7 @@ export class LayersList {
       return {
         object,
         path: { slideIndex: position.slideIndex, childIndices: [...parentIndices, index] },
-        children: getChildren(object),
+        children: getObjectChildren(object),
         key: `${parentKey}/${label}#${count}`,
       };
     });

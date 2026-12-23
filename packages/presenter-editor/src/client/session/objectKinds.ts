@@ -20,8 +20,13 @@ const CORNERS: Handle[] = ["nw", "ne", "se", "sw"];
 const CORNERS_AND_SIDES: Handle[] = [...CORNERS, "n", "e", "s", "w"];
 const ENDS: Handle[] = ["start", "end"];
 
+const LINE: ObjectKind = {
+  getHandles: () => ENDS,
+  emptyLabels: { fromAnchor: "Automatic", toAnchor: "Automatic" },
+};
+
 const OBJECT_KINDS: Partial<Record<string, ObjectKind>> = {
-  Arrow: { icon: "arrow", getHandles: () => ENDS },
+  Arrow: { ...LINE, icon: "arrow" },
   Chart: { isPickedInBox: true },
   Circle: { icon: "circle", getHandles: () => CORNERS },
   Equation: { icon: "equation", getHandles: () => CORNERS, isPickedInBox: true },
@@ -35,7 +40,7 @@ const OBJECT_KINDS: Partial<Record<string, ObjectKind>> = {
     getHandles: () => CORNERS,
     emptyLabels: { width: "Auto", height: "Auto" },
   },
-  Line: { icon: "line", getHandles: () => ENDS },
+  Line: { ...LINE, icon: "line" },
   Path: { getHandles: () => CORNERS },
   Rectangle: { icon: "rectangle", getHandles: () => CORNERS_AND_SIDES },
   SVG: { getHandles: () => CORNERS },
@@ -52,6 +57,7 @@ const OBJECT_KINDS: Partial<Record<string, ObjectKind>> = {
     isPickedInBox: true,
     emptyLabels: { width: "Fit", height: "Fit", maxWidth: "None", value: "None" },
   },
+  TextHighlight: { emptyLabels: { match: "All of the text", paddingX: "Auto" } },
   WebView: { getHandles: ({ rotation }: WebView) => (rotation === 0 ? CORNERS_AND_SIDES : []) },
 };
 

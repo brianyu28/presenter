@@ -12,8 +12,8 @@ import { Presentation } from "../../types/Presentation";
 import { Size } from "../../types/Size";
 import { SlideObject } from "../../types/SlideObject";
 import { getImageUrlById } from "../../utils/presentation/getImageUrlById";
-import { getObjectState } from "../../utils/presentation/getObjectState";
 import { prepareObjects } from "../../utils/presentation/prepareObjects";
+import { SlideReader } from "../../utils/presentation/SlideReader";
 import { warnAboutPresentation } from "../../utils/presentation/warnAboutPresentation";
 import { getKeySlideBuildIndices } from "../../utils/slide/getKeySlideBuildIndices";
 import { getSpeakerNotesForBuildRange } from "../../utils/slide/getSpeakerNotes";
@@ -124,7 +124,10 @@ export class PowerPointRenderer {
       return;
     }
 
-    const objectState = getObjectState({
+    const { getCurrentObject, getTransform } = new SlideReader({
+      ctx: context,
+      imageById,
+      slideSize: presentation.size,
       slide,
       buildIndex,
       buildTime: null,
@@ -166,8 +169,8 @@ export class PowerPointRenderer {
         buildIndex,
         createPath2D,
         // PowerPoint renderers can also draw objects of their own that aren't on the slide
-        getCurrentObject: <T extends SlideObject>(object: T) =>
-          (objectState.get(object) ?? object) as T,
+        getCurrentObject: (object) => getCurrentObject(object) ?? object,
+        getTransform,
         imageById,
         objectRenderers: canvasObjectRenderers,
         renderScale: resolution,
@@ -198,12 +201,10 @@ export class PowerPointRenderer {
 
     // How many computed objects are being added, whose `draw` makes objects that aren't on the slide
     let computedDepth = 0;
-    const getCurrentObject = <T extends SlideObject>(object: T) =>
-      objectState.get(object) as T | undefined;
 
     function renderObject(object: SlideObject, transform: ObjectTransform, opacity: number) {
       const currentObject =
-        objectState.get(object) ?? (computedDepth > 0 ? resolveLiveProps(object) : undefined);
+        getCurrentObject(object) ?? (computedDepth > 0 ? resolveLiveProps(object) : undefined);
       if (currentObject === undefined) {
         return;
       }
@@ -235,6 +236,7 @@ export class PowerPointRenderer {
       objectRenderer({
         ctx: context,
         getCurrentObject,
+        getTransform,
         imageById,
         imagePathById,
         object: currentObject,

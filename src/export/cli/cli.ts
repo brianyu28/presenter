@@ -10,6 +10,7 @@ import {
   getTime,
   IMAGE_FORMATS,
 } from "./parseOptions";
+import { runCheck } from "./runCheck";
 import { runEdit } from "./runEdit";
 import { EXPORT_TYPES, ExportType, runExport } from "./runExport";
 import { runRelay } from "./runRelay";
@@ -28,11 +29,13 @@ const OPTION_TYPES: Record<string, readonly ExportType[]> = {
 };
 
 const HELP = `Usage: presenter export <type> [options]
+       presenter check
        presenter edit [directory] [options]
        presenter relay [options]
 
 Commands:
   export       Export the presentation in this directory
+  check        Look for mistakes, like text that doesn't fit, by drawing every build
   edit         Open the visual editor, from the presenter-editor package
   relay        Run a relay for live presentations (see presenter relay --help)
 
@@ -78,7 +81,7 @@ async function main(): Promise<void> {
     await runRelay(args.slice(1));
     return;
   }
-  // Exports draw decks without going live
+  // Presentations are drawn without going live
   process.env.PRESENTER_LIVE = "off";
 
   const { positionals, values } = parseArgs({
@@ -101,6 +104,10 @@ async function main(): Promise<void> {
   const [command, type, ...rest] = positionals;
   if (values.help || command === undefined) {
     console.log(HELP);
+    return;
+  }
+  if (command === "check" && type === undefined && Object.keys(values).length === 0) {
+    process.exitCode = (await runCheck(process.cwd())) === 0 ? 0 : 1;
     return;
   }
   if (command !== "export" || !isExportType(type) || rest.length > 0) {
