@@ -204,9 +204,9 @@ function drawTable(table: TableProps, ctx: Context): SlideObject[] {
 
   drawHighlight();
   drawLines();
-  for (const column of columns) {
-    drawHeader(column);
-    for (const row of rows) {
+  columns.forEach(drawHeader);
+  for (const row of rows) {
+    for (const column of columns) {
       drawCell(row, column);
     }
   }

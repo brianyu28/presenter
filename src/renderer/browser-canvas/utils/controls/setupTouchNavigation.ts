@@ -30,6 +30,12 @@ export function setupTouchNavigation(
   // Vertical scrolling and zooming still work, but horizontal swipes come here
   container.style.touchAction = "pan-y pinch-zoom";
 
+  // A finger can also select text, or tap to let go of it, which doesn't change slides
+  const isTextSelected = () => {
+    const selection = window.getSelection();
+    return selection?.isCollapsed === false && container.contains(selection.anchorNode);
+  };
+
   const active = new Set<number>();
   let start: { id: number; x: number; y: number; time: number } | null = null;
 
@@ -45,7 +51,7 @@ export function setupTouchNavigation(
       // A second finger is a pinch, not a tap, and once zoomed in, dragging moves around the slide
       const isZoomed = (window.visualViewport?.scale ?? 1) > 1.01;
       start =
-        active.size === 1 && !isZoomed && target?.closest(OWN_TAPS) === null
+        active.size === 1 && !isZoomed && !isTextSelected() && target?.closest(OWN_TAPS) === null
           ? { id: event.pointerId, x: event.clientX, y: event.clientY, time: event.timeStamp }
           : null;
     },
@@ -59,7 +65,7 @@ export function setupTouchNavigation(
     }
     const { x, y, time } = start;
     start = null;
-    if (isCancelled) {
+    if (isCancelled || isTextSelected()) {
       return;
     }
     const dx = event.clientX - x;

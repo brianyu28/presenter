@@ -4,18 +4,16 @@ import {
 } from "../renderer/browser-canvas/types/UnifiedCanvasContext";
 import { TextStyle } from "../types/TextStyle";
 import { getRgbStringForColor } from "../utils/color/getRgbStringForColor";
+import { getFont } from "./getFont";
 import { getLetterSpacingInPixels } from "./getLetterSpacingInPixels";
-import { getTextScriptVariant } from "./getTextScriptVariant";
 
 export function setContextWithTextStyle(
   ctx: UnifiedCanvasContext,
   textStyle: TextStyle,
   opacity: number = 1,
 ) {
-  const scriptVariant = getTextScriptVariant(textStyle);
-
   ctx.context.fillStyle = getRgbStringForColor(textStyle.color, opacity);
-  ctx.context.font = `${textStyle.fontStyle} ${textStyle.fontWeight} ${scriptVariant.fontSize}px ${textStyle.fontFamily}`;
+  ctx.context.font = getFont(textStyle);
   ctx.context.letterSpacing = `${getLetterSpacingInPixels(textStyle)}px`;
 
   if (ctx.type === CanvasContextType.Browser) {

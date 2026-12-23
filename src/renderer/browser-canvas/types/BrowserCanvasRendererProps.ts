@@ -22,4 +22,10 @@ export interface BrowserCanvasRendererProps {
    * presentation when the pointer moves. Defaults to `true`.
    */
   readonly controls?: boolean;
+
+  /**
+   * Whether people can select and copy the text on slides. Text can only be selected while nothing
+   * is animating, and only once it has appeared. Defaults to `true`.
+   */
+  readonly textSelection?: boolean;
 }

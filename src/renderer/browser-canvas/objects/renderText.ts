@@ -1,15 +1,12 @@
 import { Rectangle } from "../../../objects/Rectangle";
 import { Text } from "../../../objects/Text";
-import { getLineX } from "../../../text/getLineX";
-import { getParagraphOpacity } from "../../../text/getParagraphOpacity";
+import { getDrawnLines } from "../../../text/getDrawnLines";
 import { getTextBox, TextBox } from "../../../text/getTextBox";
 import { isTextBoxVisible } from "../../../text/getTextBoxStyle";
-import { getUnitsLength } from "../../../text/getTextContentLength";
 import { getTextScriptVariant } from "../../../text/getTextScriptVariant";
 import { getTextStyleFromText } from "../../../text/getTextStyleFromText";
 import { setContextWithTextStyle } from "../../../text/setContextWithTextStyle";
 import { Anchor } from "../../../types/Anchor";
-import { TextUnit } from "../../../types/TextUnit";
 import { BrowserCanvasObjectRenderer } from "../types/BrowserCanvasObjectRenderer";
 import { UnifiedCanvasContext } from "../types/UnifiedCanvasContext";
 import { drawWithOpacity } from "../utils/drawWithOpacity";
@@ -51,76 +48,19 @@ export const renderText: BrowserCanvasObjectRenderer<Text> = (args) => {
   });
 };
 
-function drawText(
-  ctx: UnifiedCanvasContext,
-  text: Text,
-  { block, textOrigin: origin }: TextBox,
-  targetOpacity: number,
-) {
+function drawText(ctx: UnifiedCanvasContext, text: Text, box: TextBox, opacity: number) {
   const style = getTextStyleFromText(text);
 
-  function drawUnit(
-    { text: unitText, ...unitStyle }: TextUnit,
-    x: number,
-    baselineY: number,
-    unitOpacity: number,
-  ) {
-    const combinedStyle = { ...style, ...unitStyle };
-    setContextWithTextStyle(ctx, combinedStyle, unitOpacity);
-    ctx.context.fillText(
-      unitText,
-      x,
-      baselineY + getTextScriptVariant(combinedStyle).baselineShift,
-    );
+  for (const line of getDrawnLines(text, box)) {
+    for (const { unit, x } of line.marker === null ? line.units : [line.marker, ...line.units]) {
+      const { text: unitText, ...unitStyle } = unit;
+      const combinedStyle = { ...style, ...unitStyle };
+      setContextWithTextStyle(ctx, combinedStyle, opacity * line.opacity);
+      ctx.context.fillText(
+        unitText,
+        x,
+        line.baselineY + getTextScriptVariant(combinedStyle).baselineShift,
+      );
+    }
   }
-
-  // Text is laid out in full even if only part of it is shown, so that it doesn't move as it appears
-  let remainingLength = text.length ?? Infinity;
-
-  for (const line of block.lines) {
-    if (remainingLength <= 0) {
-      break;
-    }
-
-    // Paragraphs that aren't shown still count towards `length`
-    const lineOpacity = targetOpacity * getParagraphOpacity(text.paragraphs, line.paragraph);
-    if (lineOpacity === 0) {
-      remainingLength -= getUnitsLength(line.units) + line.trailingSpaces;
-      continue;
-    }
-
-    const baselineY = origin.y + line.baseline;
-    const lineX = origin.x + getLineX(text.alignment, block, line);
-
-    if (line.marker !== null) {
-      drawUnit(line.marker, lineX - line.indent + line.markerIndent, baselineY, lineOpacity);
-    }
-
-    let x = lineX;
-    for (const [unitIndex, unit] of line.units.entries()) {
-      if (remainingLength <= 0) {
-        break;
-      }
-
-      drawUnit({ ...unit, text: sliceText(unit.text, remainingLength) }, x, baselineY, lineOpacity);
-      remainingLength -= unit.text.length;
-      x += line.measurements[unitIndex]?.width ?? 0;
-    }
-    remainingLength -= line.trailingSpaces;
-  }
-}
-
-/**
- * Returns the start of some text, up to a length in UTF-16 code units, as `length` counts, without
- * cutting a character like an emoji in half.
- */
-function sliceText(text: string, length: number): string {
-  let sliced = "";
-  for (const character of text) {
-    if (sliced.length + character.length > length) {
-      break;
-    }
-    sliced += character;
-  }
-  return sliced;
 }

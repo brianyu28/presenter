@@ -6,6 +6,7 @@ import { watchLiveValues } from "../../live/values/watchLiveValues";
 import type { NavigatorView } from "../../navigator/app/startNavigator";
 import { isNavigatorPage } from "../../navigator/link";
 import { NavigatorBridge } from "../../navigator/NavigatorBridge";
+import { BoundingBox } from "../../types/BoundingBox";
 import { Presentation } from "../../types/Presentation";
 import { Size } from "../../types/Size";
 import { SlideObject } from "../../types/SlideObject";
@@ -40,6 +41,8 @@ import { loadPresentationFonts } from "./utils/loadPresentationFonts";
 import { loadPresentationImages } from "./utils/loadPresentationImages";
 import { RenderObjectError } from "./utils/RenderObjectError";
 import { resetCanvas } from "./utils/resetCanvas";
+import { TextLayer } from "./utils/textSelection/TextLayer";
+import { TextRecorder } from "./utils/textSelection/TextRecorder";
 import { mountVariableControls } from "./utils/variables/mountVariableControls";
 import { WebViewLayers } from "./utils/webViews/WebViewLayers";
 
@@ -66,6 +69,8 @@ export class BrowserCanvasRenderer {
   private readonly playback = new Playback(this);
   private live: LiveConnection | null = null;
   private controls: DeckControls | null = null;
+  /** Text over the canvas that people can select, unless `textSelection` is off. */
+  private textLayer: TextLayer | null = null;
   /** The deck's side of its navigator windows, for decks that fill their page. */
   private bridge: NavigatorBridge | null = null;
   /** The navigator, when this page is one. */
@@ -174,6 +179,9 @@ export class BrowserCanvasRenderer {
     });
     element.appendChild(container);
     webViews.attach(container);
+    if (this.props.textSelection !== false) {
+      this.textLayer = new TextLayer(canvas, element, container, presentation.size, signal);
+    }
 
     const host = this.createDeckHost();
     this.bridge = isFullBody ? new NavigatorBridge(host) : null;
@@ -291,6 +299,7 @@ export class BrowserCanvasRenderer {
     this.navigatorView = null;
     this.controls?.destroy();
     this.controls = null;
+    this.textLayer = null;
     this.missingImages.clear();
     this.state.webViews?.destroy();
     this.state.container?.remove();
@@ -346,6 +355,7 @@ export class BrowserCanvasRenderer {
       return;
     }
 
+    this.textLayer?.clear();
     this.renderCanvas(canvas, slideIndex, buildIndex, buildTime, this.props.scale);
 
     if (isNewBuild) {
@@ -442,6 +452,9 @@ export class BrowserCanvasRenderer {
     // Objects that can't be rendered, which are left out rather than losing the rest of the slide
     const skippedObjects = new Set<SlideObject>();
     let isDrawn = false;
+    // Text can be selected once a build finishes, so that animations stay smooth
+    const textLayer = isPresented && buildTime === null ? this.textLayer : null;
+    let textRecorder: TextRecorder | null = null;
 
     // An object that fails leaves the slide incomplete, so start over without it
     while (!isDrawn) {
@@ -449,6 +462,7 @@ export class BrowserCanvasRenderer {
       if (isPresented) {
         webViews?.startFrame({ slideIndex, buildIndex });
       }
+      textRecorder = textLayer && new TextRecorder(canvas, BoundingBox({ size }));
       try {
         drawSlide({
           ctx: {
@@ -463,7 +477,7 @@ export class BrowserCanvasRenderer {
           createPath2D,
           imageById: this.state.imageById,
           loadMissingImage: (path) => this.loadMissingImage(path),
-          objectRenderers,
+          objectRenderers: textRecorder?.watch(objectRenderers) ?? objectRenderers,
           resolution,
           scale,
           skippedObjects,
@@ -484,6 +498,7 @@ export class BrowserCanvasRenderer {
     if (isPresented) {
       webViews?.endFrame();
     }
+    textLayer?.show(textRecorder?.lines ?? []);
   }
 
   next(skipIntermediateBuilds: boolean = false): void {

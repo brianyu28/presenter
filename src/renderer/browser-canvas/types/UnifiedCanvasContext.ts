@@ -6,7 +6,7 @@ export const CanvasContextType = {
 export type CanvasContextType = (typeof CanvasContextType)[keyof typeof CanvasContextType];
 
 /** Where a separate layer goes, like one for objects that fade together. */
-interface LayerPlacement {
+export interface LayerPlacement {
   readonly ctx: UnifiedCanvasContext;
   readonly opacity: number;
 }

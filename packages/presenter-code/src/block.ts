@@ -209,7 +209,10 @@ function drawCaret(
   ];
 }
 
-/** Draws each line, and any text flying between them. Lines out of view are left out. */
+/**
+ * Draws each line, and any text flying between them. Lines out of view are left out, but blank ones
+ * aren't, so that they're there when the code is copied.
+ */
 function drawText(
   block: BlockProps,
   focus: FocusChange,
@@ -229,7 +232,7 @@ function drawText(
 
   const opacityOf = lineOpacities(focus, rows, frame);
   const lines = rows.flatMap(({ row, line }, index) =>
-    row.chars.length === 0 || !isInView(line) || move?.sliding.has(row.id) === false
+    !isInView(line) || move?.sliding.has(row.id) === false
       ? []
       : [textAt(line, 0, charsToContent(row.chars, opacityOf(index)))],
   );

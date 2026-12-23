@@ -5,6 +5,8 @@ import { SlideObject } from "../../../../types/SlideObject";
 import { getRgbStringForColor } from "../../../../utils/color/getRgbStringForColor";
 import { getOriginalObject } from "../../../../utils/transition/copyObjects";
 import { UnifiedCanvasContext } from "../../types/UnifiedCanvasContext";
+import { getSlidePlacement } from "../getSlidePlacement";
+import { createSlideLayer, fitSlideLayers } from "../slideLayers";
 import { BuildPosition, LiveWebView, WebViewActions, WebViewIdentity } from "./LiveWebView";
 
 interface ShowArgs {
@@ -21,9 +23,9 @@ interface ShowArgs {
  * HTML, so in each frame that's drawn, their elements are moved to where the objects are.
  */
 export class WebViewLayers {
-  private readonly hosts = { above: createHost(), below: createHost() };
+  private readonly layers = { above: createSlideLayer(), below: createSlideLayer() };
   private readonly shown = new Set<LiveWebView>();
-  private resizeObserver: ResizeObserver | null = null;
+  private stopFitting = () => {};
 
   /** Web views in the frame that's being drawn, in order */
   private readonly drawn = new Set<LiveWebView>();
@@ -42,24 +44,13 @@ export class WebViewLayers {
 
   /** Adds the layers around the canvas, once it's in its container. */
   attach(container: HTMLElement): void {
-    this.canvas?.before(this.hosts.below);
-    this.canvas?.after(this.hosts.above);
-    const resize = (width: number) => {
-      for (const host of Object.values(this.hosts)) {
-        Object.assign((host.firstElementChild as HTMLElement).style, {
-          width: `${this.presentation.size.width}px`,
-          height: `${this.presentation.size.height}px`,
-          transform: `scale(${width / this.presentation.size.width})`,
-        });
-      }
-    };
-    resize(container.clientWidth);
-    if (typeof ResizeObserver !== "undefined") {
-      this.resizeObserver = new ResizeObserver(([entry]) => {
-        resize(entry?.contentRect.width ?? container.clientWidth);
-      });
-      this.resizeObserver.observe(container);
-    }
+    this.canvas?.before(this.layers.below.host);
+    this.canvas?.after(this.layers.above.host);
+    this.stopFitting = fitSlideLayers(
+      Object.values(this.layers),
+      this.presentation.size,
+      container,
+    );
   }
 
   startFrame(position: BuildPosition): void {
@@ -71,14 +62,9 @@ export class WebViewLayers {
 
   /** Shows a web view live, or returns `false` if it's in a picture, like one for the navigator. */
   show({ ctx, drawnBy, object, opacity, originalObject }: ShowArgs): boolean {
-    // Objects that fade together are drawn to a layer of their own first
-    let slideCtx = ctx;
-    let totalOpacity = opacity;
-    while (slideCtx.layerOf !== undefined) {
-      totalOpacity *= slideCtx.layerOf.opacity;
-      slideCtx = slideCtx.layerOf.ctx;
-    }
-    if (this.canvas === null || slideCtx.context.canvas !== this.canvas) {
+    const placement = getSlidePlacement(ctx);
+    const totalOpacity = opacity * placement.opacity;
+    if (this.canvas === null || placement.ctx.context.canvas !== this.canvas) {
       return false;
     }
 
@@ -97,9 +83,9 @@ export class WebViewLayers {
     }
     // Copies are of what's leaving in a transition, so those stay on the slide they're from
 
-    const host = this.hosts[object.layer].firstElementChild as HTMLElement;
-    if (view.frame.parentElement !== host) {
-      moveElement(host, view.frame);
+    const { content } = this.layers[object.layer];
+    if (view.frame.parentElement !== content) {
+      moveElement(content, view.frame);
     }
     if (object.layer === "below") {
       this.hasBelow = true;
@@ -116,7 +102,7 @@ export class WebViewLayers {
       this.canvas.style.pointerEvents = this.hasBelow ? "none" : "";
     }
     // Shows around the edges of holes in the canvas, which are slightly see-through
-    this.hosts.below.style.backgroundColor = this.hasBelow
+    this.layers.below.host.style.backgroundColor = this.hasBelow
       ? getRgbStringForColor(this.presentation.backgroundColor)
       : "";
 
@@ -147,12 +133,12 @@ export class WebViewLayers {
   }
 
   destroy(): void {
-    this.resizeObserver?.disconnect();
+    this.stopFitting();
     for (const view of this.shown) {
       view.remove();
     }
     this.shown.clear();
-    for (const host of Object.values(this.hosts)) {
+    for (const { host } of Object.values(this.layers)) {
       host.remove();
     }
   }
@@ -184,16 +170,6 @@ export class WebViewLayers {
 /** Whether an object was drawn twice at once, like in a grid that's leaving and one that's arriving. */
 function isExtraCopy({ identity: { index, source } }: LiveWebView): boolean {
   return index > 0 && source.objectType === ObjectType.WEB_VIEW;
-}
-
-/** Makes a layer that's as many pixels wide as a slide, inside an element that crops it. */
-function createHost(): HTMLDivElement {
-  const host = document.createElement("div");
-  host.style.cssText = "position: absolute; inset: 0; overflow: clip; pointer-events: none;";
-  const layer = document.createElement("div");
-  layer.style.cssText = "position: absolute; left: 0; top: 0; transform-origin: 0 0;";
-  host.append(layer);
-  return host;
 }
 
 /** Moves an element without loading its pages again, in browsers that can. */
