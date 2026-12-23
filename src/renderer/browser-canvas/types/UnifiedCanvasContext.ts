@@ -15,6 +15,9 @@ export interface BrowserCanvasContext {
   readonly type: typeof CanvasContextType.Browser;
   readonly context: CanvasRenderingContext2D;
 
+  /** Whether it's a picture of a slide, like a thumbnail, rather than where slides are presented. */
+  readonly isPreview?: boolean | undefined;
+
   /**
    * How many more separate layers can be drawn in this frame, since each one takes time. There's no
    * limit if omitted.

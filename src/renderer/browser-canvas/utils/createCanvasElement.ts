@@ -8,6 +8,7 @@ export function createCanvasElement(size: Size): HTMLCanvasElement {
 
   canvas.style.position = "absolute";
   canvas.style.width = "100%";
+  canvas.style.height = "100%";
 
   return canvas;
 }

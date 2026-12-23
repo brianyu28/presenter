@@ -134,12 +134,12 @@ export class Stage {
     this.editor.overlay.showSelection();
   }
 
-  /** Returns the size of a canvas pixel on the screen. */
+  /** Returns the size of one of the slide's pixels on the screen. */
   getCanvasScale(): number {
     return this.measure()?.scale ?? 1;
   }
 
-  /** Returns where the pointer is on the canvas. */
+  /** Returns where the pointer is on the slide. */
   getPoint({ clientX, clientY }: Pick<MouseEvent, "clientX" | "clientY">): Point {
     const measured = this.measure();
     const stageRect = measured?.stageRect ?? this.editor.overlay.element.getBoundingClientRect();
@@ -150,7 +150,7 @@ export class Stage {
     };
   }
 
-  /** Returns where a box on the canvas is in the overlay, or null if there isn't a canvas yet. */
+  /** Returns where a box on the slide is in the overlay, or null if there isn't a canvas yet. */
   getOverlayBounds({ height, width, x, y }: Bounds): Bounds | null {
     const measured = this.measure();
     if (measured === null) {
@@ -174,7 +174,8 @@ export class Stage {
    * measured once a frame, unless the layout changes before then.
    */
   private measure(): Measurement | null {
-    const canvas = this.editor.session?.renderer.state.canvas;
+    const { session } = this.editor;
+    const canvas = session?.renderer.state.canvas;
     if (!canvas) {
       return null;
     }
@@ -184,7 +185,7 @@ export class Stage {
         canvas,
         canvasRect,
         stageRect: this.editor.overlay.element.getBoundingClientRect(),
-        scale: canvasRect.width / canvas.width,
+        scale: canvasRect.width / session.presentation.size.width,
       };
       const measured = this.measured;
       requestAnimationFrame(() => {

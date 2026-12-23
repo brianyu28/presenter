@@ -41,6 +41,7 @@ import { loadPresentationFonts } from "./utils/loadPresentationFonts";
 import { loadPresentationImages } from "./utils/loadPresentationImages";
 import { RenderObjectError } from "./utils/RenderObjectError";
 import { resetCanvas } from "./utils/resetCanvas";
+import { ScreenResolution } from "./utils/ScreenResolution";
 import { TextLayer } from "./utils/textSelection/TextLayer";
 import { TextRecorder } from "./utils/textSelection/TextRecorder";
 import { mountVariableControls } from "./utils/variables/mountVariableControls";
@@ -65,6 +66,9 @@ export class BrowserCanvasRenderer {
 
   /** Images that weren't known about when the deck started, which are loaded when first drawn. */
   private readonly missingImages = new Set<string>();
+
+  /** How many pixels slides are drawn with, unless `renderResolution` is set. */
+  readonly screenResolution = new ScreenResolution();
 
   private readonly playback = new Playback(this);
   private live: LiveConnection | null = null;
@@ -179,6 +183,9 @@ export class BrowserCanvasRenderer {
     });
     element.appendChild(container);
     webViews.attach(container);
+    if (this.props.renderResolution === undefined) {
+      this.screenResolution.follow(canvas, presentation.size, () => this.refresh(), signal);
+    }
     if (this.props.textSelection !== false) {
       this.textLayer = new TextLayer(canvas, element, container, presentation.size, signal);
     }
@@ -356,7 +363,7 @@ export class BrowserCanvasRenderer {
     }
 
     this.textLayer?.clear();
-    this.renderCanvas(canvas, slideIndex, buildIndex, buildTime, this.props.scale);
+    this.drawPresented(canvas, buildTime);
 
     if (isNewBuild) {
       this.updateDescription();
@@ -402,7 +409,7 @@ export class BrowserCanvasRenderer {
 
   /** Redraws the current build, e.g. as live values change. */
   private refresh(): void {
-    const { buildIndex, canvas, currentAnimationId, slideIndex } = this.state;
+    const { canvas, currentAnimationId } = this.state;
 
     if (this.navigatorView !== null) {
       this.navigatorView.redraw();
@@ -414,7 +421,15 @@ export class BrowserCanvasRenderer {
       return;
     }
 
-    this.renderCanvas(canvas, slideIndex, buildIndex, null, this.props.scale);
+    this.drawPresented(canvas, null);
+  }
+
+  /** Draws the current build where it's presented. */
+  private drawPresented(canvas: HTMLCanvasElement, buildTime: number | null): void {
+    const { buildIndex, slideIndex } = this.state;
+    const { still, moving } = this.screenResolution;
+    const resolution = this.props.renderResolution ?? (buildTime === null ? still : moving);
+    this.renderCanvas(canvas, slideIndex, buildIndex, buildTime, this.props.scale, resolution);
   }
 
   /** Draws a build, or a moment of the animation to it, on any canvas. */
@@ -468,6 +483,7 @@ export class BrowserCanvasRenderer {
           ctx: {
             type: CanvasContextType.Browser,
             context,
+            isPreview: this.state.canvas !== null && !isPresented,
             layerBudget: buildTime === null ? undefined : { remaining: MAX_ANIMATED_LAYERS },
           },
           presentation,

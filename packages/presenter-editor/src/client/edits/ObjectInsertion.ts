@@ -237,18 +237,10 @@ export class ObjectInsertion {
   /** Returns the part of the slide that isn't taken up by something like a sidebar. */
   private getAvailableArea(): Bounds {
     const { selection, session, slide } = this.editor;
-    const { hitTester, presentation, renderer, runtime } = session!;
-    const scale =
-      (renderer.state.canvas?.width ?? presentation.size.width) / presentation.size.width;
+    const { hitTester, presentation, runtime } = session!;
     const backgrounds = slide!.objects
       .filter((object) => selection.isBackground(object) && runtime.drawings.has(object))
-      .flatMap((object) => hitTester.getBounds(object) ?? [])
-      .map(({ height, width, x, y }) => ({
-        x: x / scale,
-        y: y / scale,
-        width: width / scale,
-        height: height / scale,
-      }));
+      .flatMap((object) => hitTester.getBounds(object) ?? []);
     return getAvailableArea(presentation.size, backgrounds);
   }
 

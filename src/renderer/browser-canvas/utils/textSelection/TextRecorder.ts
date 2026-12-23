@@ -18,6 +18,7 @@ import {
   BrowserCanvasObjectRendererArgs,
 } from "../../types/BrowserCanvasObjectRenderer";
 import { getSlidePlacement } from "../getSlidePlacement";
+import { getSlideTransform } from "../getSlideTransform";
 
 /** A line of text on a slide, with what a page needs to put the same text in the same place. */
 export interface SelectableLine {
@@ -67,7 +68,10 @@ export class TextRecorder {
           const outerBox = this.visibleBox;
           const bounds = getObjectBounds(args.object, args, args.originalObject);
           if (bounds !== null) {
-            this.visibleBox = intersect(outerBox, transformBox(getTransform(args), bounds));
+            this.visibleBox = intersect(
+              outerBox,
+              transformBox(getSlideTransform(args.ctx, args.slideSize), bounds),
+            );
           }
           renderMask(args);
           this.visibleBox = outerBox;
@@ -77,8 +81,8 @@ export class TextRecorder {
   }
 
   private addText(args: BrowserCanvasObjectRendererArgs<Text>): void {
-    const { ctx, drawnBy, object: text, opacity } = args;
-    const transform = getTransform(args);
+    const { ctx, drawnBy, object: text, opacity, slideSize } = args;
+    const transform = getSlideTransform(ctx, slideSize);
     const [a, b, c, d] = transform;
     if (
       text.opacity * opacity === 0 ||
@@ -160,11 +164,6 @@ export class TextRecorder {
     const isSameRow = distance > 0 && distance < previous.box.size.height;
     return isSameRow && origin.x > previous.box.origin.x ? "\t" : "\n";
   }
-}
-
-function getTransform({ ctx }: BrowserCanvasObjectRendererArgs<SlideObject>): Affine {
-  const { a, b, c, d, e, f } = ctx.context.getTransform();
-  return [a, b, c, d, e, f];
 }
 
 function getLineHeight({

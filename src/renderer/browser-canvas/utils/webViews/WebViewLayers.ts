@@ -6,6 +6,7 @@ import { getRgbStringForColor } from "../../../../utils/color/getRgbStringForCol
 import { getOriginalObject } from "../../../../utils/transition/copyObjects";
 import { UnifiedCanvasContext } from "../../types/UnifiedCanvasContext";
 import { getSlidePlacement } from "../getSlidePlacement";
+import { getSlideTransform } from "../getSlideTransform";
 import { createSlideLayer, fitSlideLayers } from "../slideLayers";
 import { BuildPosition, LiveWebView, WebViewActions, WebViewIdentity } from "./LiveWebView";
 
@@ -92,7 +93,8 @@ export class WebViewLayers {
     }
     // The canvas has a hole as see-through as the web view is, if it's behind that
     const elementOpacity = object.layer === "above" || totalOpacity <= 0 ? totalOpacity : 1;
-    view.update(object, ctx.context.getTransform(), elementOpacity, this.drawn.size);
+    const transform = getSlideTransform(ctx, this.presentation.size);
+    view.update(object, transform, elementOpacity, this.drawn.size);
     return true;
   }
 

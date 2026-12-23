@@ -1,6 +1,7 @@
 import { WebView, WebViewContext } from "../../../../objects/WebView";
 import { SlideObject } from "../../../../types/SlideObject";
 import { getRgbStringForColor } from "../../../../utils/color/getRgbStringForColor";
+import { Affine } from "../../../../utils/layout/affine";
 import { keepKeyboard } from "./keepKeyboard";
 
 /** What web views can do to the presentation. */
@@ -71,13 +72,13 @@ export class LiveWebView {
   }
 
   /** Moves the elements to where the object is now, and changes how they look to match it. */
-  update(object: WebView, transform: DOMMatrix, opacity: number, order: number): void {
+  update(object: WebView, transform: Affine, opacity: number, order: number): void {
     this.object = object;
     const { height, overflow, scale, strokeColor, strokeWidth, width } = object;
     Object.assign(this.frame.style, {
       width: `${width}px`,
       height: `${height}px`,
-      transform: transform.toString(),
+      transform: `matrix(${transform.join(", ")})`,
       zIndex: String(order),
       // Its page can load while it's invisible, but it can't be clicked
       visibility: opacity > 0 ? "visible" : "hidden",

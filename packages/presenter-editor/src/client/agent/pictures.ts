@@ -12,7 +12,10 @@ const THUMBNAIL_WIDTH = 240;
  * Returns a picture of what's showing, with a box around an area if there is one. Returns null if
  * the slide has something that the browser won't share.
  */
-export function getSlideImage({ renderer }: Session, area: Bounds | null): string | null {
+export function getSlideImage(
+  { presentation, renderer }: Session,
+  area: Bounds | null,
+): string | null {
   const { canvas } = renderer.state;
   if (!canvas) {
     return null;
@@ -26,8 +29,14 @@ export function getSlideImage({ renderer }: Session, area: Bounds | null): strin
   context?.drawImage(canvas, 0, 0, copy.width, copy.height);
   if (context && area !== null) {
     context.strokeStyle = "#ff2d2d";
+    const slideScale = copy.width / presentation.size.width;
     context.lineWidth = Math.max(2, copy.width / 400);
-    context.strokeRect(area.x * scale, area.y * scale, area.width * scale, area.height * scale);
+    context.strokeRect(
+      area.x * slideScale,
+      area.y * slideScale,
+      area.width * slideScale,
+      area.height * slideScale,
+    );
   }
   try {
     return copy.toDataURL("image/png").split(",")[1] ?? null;

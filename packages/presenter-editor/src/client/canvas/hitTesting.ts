@@ -9,7 +9,7 @@ export interface Point {
   readonly y: number;
 }
 
-/** A rectangle on the canvas, in the canvas's pixels. */
+/** A rectangle on the slide, in the slide's pixels. */
 export interface Bounds extends Point {
   readonly width: number;
   readonly height: number;
@@ -88,10 +88,10 @@ export class HitTester {
   }
 
   private measure(drawing: Drawing): Bounds | null {
-    const canvas = drawing.args.ctx.context.canvas;
-    const scale = MEASURING_WIDTH / canvas.width;
+    const { slideSize } = drawing.args;
+    const scale = MEASURING_WIDTH / slideSize.width;
     const width = MEASURING_WIDTH;
-    const height = Math.ceil(canvas.height * scale);
+    const height = Math.ceil(slideSize.height * scale);
     const data = this.drawAlone(drawing, width, height, scale, { x: 0, y: 0 });
     if (data === null) {
       return null;
@@ -120,7 +120,7 @@ export class HitTester {
 
   private isDrawnAt(drawing: Drawing, { x, y }: Point): boolean {
     const size = HIT_RADIUS * 2 + 1;
-    const scale = MEASURING_WIDTH / drawing.args.ctx.context.canvas.width;
+    const scale = MEASURING_WIDTH / drawing.args.slideSize.width;
     const origin = { x: x - HIT_RADIUS / scale, y: y - HIT_RADIUS / scale };
     const data = this.drawAlone(drawing, size, size, scale, origin);
     return data !== null && data.some((value, index) => index % 4 === 3 && value !== 0);

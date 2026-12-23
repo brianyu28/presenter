@@ -12,6 +12,13 @@ export interface BrowserCanvasRendererProps {
   readonly scale: number;
 
   /**
+   * How many pixels to draw for each of the presentation's, across and down. For example, `2` draws
+   * a 3840 × 2160 presentation at 7680 × 4320. Defaults to as many as the screen shows, or fewer
+   * during animations that would be too slow.
+   */
+  readonly renderResolution?: number;
+
+  /**
    * Makes the presentation live, for a phone remote and audience responses: `true`, or options such
    * as a relay's `url`. Presentations aren't live unless this is set.
    */

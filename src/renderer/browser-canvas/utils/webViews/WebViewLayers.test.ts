@@ -6,7 +6,7 @@ import { WebViewLayers } from "./WebViewLayers";
 
 const canvas = document.createElement("canvas");
 const ctx = {
-  context: { canvas, getTransform: () => "none" },
+  context: { canvas, getTransform: () => ({ a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 }) },
 } as unknown as UnifiedCanvasContext;
 
 function createView(name: string, log: string[], key: string | null = null) {

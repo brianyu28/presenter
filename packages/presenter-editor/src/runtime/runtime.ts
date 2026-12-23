@@ -25,7 +25,7 @@ export interface Drawing {
   readonly args: DrawArgs;
   readonly draw: ObjectRenderer;
   readonly parent: SlideObject | null;
-  /** From the object's coordinates to the canvas's */
+  /** From the object's coordinates to the slide's */
   readonly transform: DOMMatrix;
 }
 
@@ -177,7 +177,10 @@ export class Runtime {
     }
 
     const object = args.originalObject;
-    const transform = args.ctx.context.getTransform() as DOMMatrix;
+    const { context } = args.ctx;
+    // The canvas can have more or fewer pixels than the slide
+    const scale = args.slideSize.width / context.canvas.width;
+    const transform = new DOMMatrix().scale(scale).multiply(context.getTransform());
     const parent = this.activeObjects.at(-1) ?? null;
     this.drawings.set(object, { args, draw, parent, transform });
     this.activeObjects.push(object);

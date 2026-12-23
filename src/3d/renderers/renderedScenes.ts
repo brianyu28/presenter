@@ -31,7 +31,6 @@ export interface SceneState {
    * like the visual editor's list of slides, draw it smaller, and in other builds.
    */
   mainView: {
-    readonly renderScale: number;
     readonly view: RenderableScene;
     readonly setUp: () => RenderableScene;
   } | null;

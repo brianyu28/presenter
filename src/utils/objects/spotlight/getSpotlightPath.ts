@@ -1,26 +1,16 @@
 import { Spotlight } from "../../../objects/Spotlight";
 import { UnifiedPath2D } from "../../../renderer/browser-canvas/types/UnifiedPath2D";
-import { Position } from "../../../types/Position";
-import { Size } from "../../../types/Size";
+import { BoundingBox } from "../../../types/BoundingBox";
 import { getSpotlightCutout } from "./getSpotlightCutout";
-
-interface SpotlightPathBounds {
-  readonly origin: Position;
-  readonly size: Size;
-}
 
 export function getSpotlightPath(
   spotlight: Spotlight,
-  slideSize: Size,
+  /** The area that's dimmed around it */
+  { origin: boundsOrigin, size: boundsSize }: BoundingBox,
   createPath: () => UnifiedPath2D,
-  bounds: SpotlightPathBounds = {
-    origin: Position({ x: 0, y: 0 }),
-    size: slideSize,
-  },
 ): UnifiedPath2D {
   const path = createPath();
   const { origin, size, cornerRadius } = getSpotlightCutout(spotlight);
-  const { origin: boundsOrigin, size: boundsSize } = bounds;
 
   path.path.moveTo(boundsOrigin.x, boundsOrigin.y);
   path.path.lineTo(boundsOrigin.x + boundsSize.width, boundsOrigin.y);

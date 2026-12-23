@@ -110,12 +110,15 @@ export class Playback {
     duration: number,
     onEnd?: () => void,
   ): void {
+    const { screenResolution } = this.renderer;
+    screenResolution.startAnimation();
     const startTime = performance.now();
     const animate = (currentTime: number) => {
       // A frame's timestamp can be slightly earlier than when the key was pressed
       const elapsed = Math.max(0, currentTime - startTime);
 
       if (elapsed < duration) {
+        screenResolution.addFrame(currentTime);
         this.renderer.renderSlide(slideIndex, buildIndex, elapsed);
         this.renderer.state.currentAnimationId = requestAnimationFrame(animate);
       } else {

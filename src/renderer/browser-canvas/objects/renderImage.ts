@@ -50,6 +50,7 @@ export const renderImage: BrowserCanvasObjectRenderer<Image> = ({
 
   ctx.context.globalAlpha = opacity * image.opacity;
   ctx.context.imageSmoothingEnabled = image.smooth;
+  ctx.context.imageSmoothingQuality = "high";
 
   ctx.context.drawImage(
     imageData.image,

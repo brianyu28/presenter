@@ -160,7 +160,7 @@ function drawThreeScene(
   modules: ThreeModules,
   args: BrowserCanvasObjectRendererArgs<ThreeScene>,
 ): void {
-  const { ctx, object: sceneObject, opacity, renderScale } = args;
+  const { ctx, object: sceneObject, opacity } = args;
   if (ctx.type !== CanvasContextType.Browser) {
     return;
   }
@@ -174,9 +174,9 @@ function drawThreeScene(
   const state = getSceneState(modules.THREE, originalScene);
   const setUp = () => setUpScene(modules, state, args);
   const view = setUp();
-  // Thumbnails draw scenes smaller than their slides do, so they aren't what's picked or captured
-  if (renderScale >= (state.mainView?.renderScale ?? 0)) {
-    state.mainView = { renderScale, view, setUp };
+  // Thumbnails aren't what's picked or captured
+  if (!ctx.isPreview) {
+    state.mainView = { view, setUp };
   }
   const drawn = drawScene(modules, view);
 

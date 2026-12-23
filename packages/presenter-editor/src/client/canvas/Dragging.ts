@@ -28,7 +28,7 @@ interface DraggedProperty {
 interface Drag {
   readonly start: Point;
   readonly startBounds: Bounds | null;
-  /** From a movement on the canvas to one in the object's coordinates */
+  /** From a movement on the slide to one in the object's coordinates */
   readonly toObject: DOMMatrix;
   readonly handle: Handle | null;
   readonly settings: EditSettings;
@@ -203,19 +203,19 @@ export class Dragging {
     }
   }
 
-  /** Changes a movement on the canvas so that what's dragged lines up with what's near it. */
+  /** Changes a movement on the slide so that what's dragged lines up with what's near it. */
   private snap(
     drag: Drag,
     movement: Point,
     isConstrained: boolean,
   ): { movement: Point; guides: Guide[]; gaps: Gap[] } {
     const boxes = [drag.startBounds, ...drag.extraBounds].filter((box) => box !== null);
-    const canvas = this.editor.session?.renderer.state.canvas;
-    if (boxes.length === 0 || !canvas) {
+    const { session } = this.editor;
+    if (boxes.length === 0 || !session) {
       return { movement, guides: [], gaps: [] };
     }
     drag.neighbors ??= this.getNeighborBounds();
-    drag.snapTargets ??= getSnapTargets(drag.neighbors, canvas);
+    drag.snapTargets ??= getSnapTargets(drag.neighbors, session.presentation.size);
     const left = Math.min(...boxes.map((box) => box.x));
     const top = Math.min(...boxes.map((box) => box.y));
     const box = {
@@ -238,17 +238,15 @@ export class Dragging {
   /** Returns where the objects are that ones that are being dragged could line up with. */
   private getNeighborBounds(): Bounds[] {
     const { selection, session, stage } = this.editor;
-    const canvas = session?.renderer.state.canvas;
-    if (!canvas || selection.main === null) {
+    if (!session || selection.main === null) {
       return [];
     }
+    const { size } = session.presentation;
     return selection.getSiblings(selection.main.parents).flatMap((object) => {
       const drawing = selection.has(object) ? undefined : stage.getDrawing(object);
-      const box = drawing && isVisible(drawing) ? session!.hitTester.getBounds(object) : null;
+      const box = drawing && isVisible(drawing) ? session.hitTester.getBounds(object) : null;
       // Something as big as the slide only lines up with its edges, which are there already
-      return box === null || (box.width >= canvas.width && box.height >= canvas.height)
-        ? []
-        : [box];
+      return box === null || (box.width >= size.width && box.height >= size.height) ? [] : [box];
     });
   }
 

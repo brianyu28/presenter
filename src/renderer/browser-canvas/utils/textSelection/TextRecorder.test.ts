@@ -15,7 +15,7 @@ const SIZE = Size({ width: 1000, height: 1000 });
 
 /** Returns what copying all of a slide's text gives. Characters are 10 pixels wide, and 10 tall. */
 function getCopiedText(objects: SlideObject[]): string {
-  const canvas = {} as HTMLCanvasElement;
+  const canvas = { width: SIZE.width } as HTMLCanvasElement;
   const context = new Proxy({} as Record<string | symbol, unknown>, {
     get: (target, key) => target[key] ?? (() => {}),
   });
