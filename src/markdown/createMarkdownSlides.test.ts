@@ -1,5 +1,6 @@
 import { Text } from "../objects/Text";
 import { Slide } from "../types/Slide";
+import { getAnimationParts } from "../utils/animate/getAnimationParts";
 import { createMarkdownSlides } from "./createMarkdownSlides";
 import { parseMarkdownSlides } from "./parseMarkdownSlides";
 import { defineSlideTheme } from "./types/SlideTheme";
@@ -7,7 +8,7 @@ import { defineSlideTheme } from "./types/SlideTheme";
 /** Returns the values that each build animates a property to. */
 function getBuilds({ animations }: Slide, key: string): unknown[][] {
   return animations.map((build) =>
-    [build].flat().flatMap((animation) => {
+    getAnimationParts(build).flatMap((animation) => {
       const props = "props" in animation ? (animation.props as Record<string, unknown>) : {};
       return key in props ? [props[key]] : [];
     }),
@@ -16,7 +17,7 @@ function getBuilds({ animations }: Slide, key: string): unknown[][] {
 
 /** Returns the notes of each build, which are on its first animation. */
 function getNotes({ animations }: Slide): (string | null | undefined)[] {
-  return animations.map((build) => [build].flat()[0]!.notes);
+  return animations.map((build) => getAnimationParts(build)[0]!.notes);
 }
 
 test("splits a file into slides with options", () => {

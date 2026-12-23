@@ -1,4 +1,10 @@
-import { getAnimationTimings, type Interpolator, Pause, type Slide } from "presenter";
+import {
+  getAnimationParts,
+  getAnimationTimings,
+  type Interpolator,
+  Pause,
+  type Slide,
+} from "presenter";
 
 import type { ContentInterpolatorName } from "../../shared/protocol";
 import { areEqual } from "../values";
@@ -6,9 +12,9 @@ import { areEqual } from "../values";
 export type Build = Slide["animations"][number];
 export type Animation = Exclude<Build, unknown[]>;
 
-/** Returns a build's animations as a list, even if there's only one. */
+/** Returns a build's animations as one list, even if there's only one or some are in lists. */
 export function getParts(build: Build | undefined): Animation[] {
-  return build === undefined ? [] : Array.isArray(build) ? build : [build];
+  return build === undefined ? [] : getAnimationParts(build);
 }
 
 /** Returns when a part added after some of a build's parts would start without a delay. */

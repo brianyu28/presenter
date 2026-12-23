@@ -1,4 +1,4 @@
-import type { Presentation, Slide, SlideObject } from "presenter";
+import { getAnimationParts, type Presentation, type Slide, type SlideObject } from "presenter";
 
 /** The type of animation that only waits, so doesn't have an object. */
 type Animation = Exclude<Slide["animations"][number], unknown[]>;
@@ -112,12 +112,10 @@ export function findAncestry(siblings: SlideObject[], object: SlideObject): Slid
 
 /** Returns the animations of an object, in the order that they happen. */
 export function getAnimations(slide: Slide, object: SlideObject): ObjectAnimation[] {
-  return slide.animations
-    .flat()
-    .filter(
-      (animation): animation is ObjectAnimation =>
-        "object" in animation && animation.object === object,
-    );
+  return getAnimationParts(slide.animations).filter(
+    (animation): animation is ObjectAnimation =>
+      "object" in animation && animation.object === object,
+  );
 }
 
 /**
@@ -131,15 +129,12 @@ export function getHolder(
   key: string,
 ): Holder {
   const isTextValue = key === "value" && object.objectType === "Text";
-  const animation = slide.animations
-    .slice(0, buildIndex)
-    .flat()
-    .findLast(
-      (candidate): candidate is ObjectAnimation =>
-        "object" in candidate &&
-        candidate.object === object &&
-        (key in candidate.props || (isTextValue && "text" in candidate.props)),
-    );
+  const animation = getAnimationParts(slide.animations.slice(0, buildIndex)).findLast(
+    (candidate): candidate is ObjectAnimation =>
+      "object" in candidate &&
+      candidate.object === object &&
+      (key in candidate.props || (isTextValue && "text" in candidate.props)),
+  );
   return animation === undefined
     ? { source: object, props: object as unknown as Record<string, unknown>, isAnimation: false }
     : { source: animation, props: animation.props, isAnimation: true };

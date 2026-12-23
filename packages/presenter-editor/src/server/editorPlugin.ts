@@ -74,7 +74,7 @@ export function editorPlugin(root: string): Plugin {
     publicFiles,
   );
   const listEditor = new ListEditor(modules, slideCode, slideFiles);
-  const optionEditor = new OptionEditor(slideCode, catalog, publicFiles);
+  const optionEditor = new OptionEditor(slideCode, catalog, publicFiles, modules);
   const threeEditor = new ThreeEditor(slideCode, slideEditor, publicFiles);
   const animationEditor = new AnimationEditor(modules, slideCode, catalog);
   const settings = new SettingsStore(files.root);

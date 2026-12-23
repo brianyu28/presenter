@@ -3,6 +3,7 @@ import { Alignment, DEFAULT_ALIGNMENT } from "../types/Alignment";
 import { Anchor, DEFAULT_ANCHOR } from "../types/Anchor";
 import { Animate, AnimationParams } from "../types/Animate";
 import { Color, DEFAULT_COLOR } from "../types/Color";
+import { Easing } from "../types/Easing";
 import { TextFormat } from "../types/NumberFormat";
 import { ObjectType } from "../types/ObjectType";
 import { SlideObject } from "../types/SlideObject";
@@ -155,7 +156,7 @@ function getContentProps(text: TextContent | number | LiveValue<TextContent | nu
 
 /**
  * Changes text by erasing it back to where the old and new text start to differ, then typing the
- * rest of the new text.
+ * rest of the new text, at a constant speed.
  */
 Text.retype = (
   text: Text,
@@ -166,17 +167,12 @@ Text.retype = (
     typeof animationParams === "number" ? { duration: animationParams } : animationParams;
   const props = typeof content === "number" ? { value: content } : { text: content, value: null };
   return Animate(text, props, {
+    easing: Easing.LINEAR,
     ...params,
     interpolators: [retypeText, ...(params.interpolators ?? [])],
   });
 };
 
-/** Animates text from its current length until all of it is shown. */
+/** Types text at a constant speed, from its current length until all of it is shown. */
 Text.writeOn = (text: Text, animationParams: AnimationParams<Text> = {}) =>
-  Animate(
-    text,
-    {
-      length: null,
-    },
-    animationParams,
-  );
+  Animate(text, { length: null }, { easing: Easing.LINEAR, ...animationParams });

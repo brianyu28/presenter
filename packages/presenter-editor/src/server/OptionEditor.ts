@@ -14,17 +14,18 @@ import {
 } from "../shared/protocol";
 import { Located, Node, withoutTypes } from "./ast";
 import { getName } from "./bindings";
+import { setAnimationOption } from "./animationOptions";
 import { addProperties, applyChanges } from "./codeEdits";
 import { ComponentCatalog } from "./ComponentCatalog";
 import { Option } from "./componentTypes";
 import { EditorError } from "./EditorError";
 import { insertAfterItem } from "./listEdits";
 import { getListCode, getListValue, isListValue } from "./listOptions";
-import { isPresenterCall, PRESENTER } from "./presenterApi";
+import { ANIMATION_OPTIONS_INDEXES, isPresenterCall, PRESENTER } from "./presenterApi";
 import { AUDIO_FILES, PublicFiles } from "./PublicFiles";
 import { removeImports } from "./removeUnused";
 import { Draft, SlideCode } from "./SlideCode";
-import { getCalleeName, SourceModule } from "./SourceModules";
+import { getCalleeName, SourceModule, SourceModules } from "./SourceModules";
 import { getStaticValue } from "./traceProperties";
 import { changeTransition, getTransitionCode, getTransitionValue } from "./transitionOption";
 
@@ -36,6 +37,7 @@ export class OptionEditor {
     private readonly slideCode: SlideCode,
     private readonly catalog: ComponentCatalog,
     private readonly publicFiles: PublicFiles,
+    private readonly modules: SourceModules,
   ) {}
 
   getComponentCalls({ sites }: Request<"getComponentCalls">): ComponentCall[] {
@@ -87,7 +89,15 @@ export class OptionEditor {
       existing,
       existing?.node.start ?? argument?.start ?? call.start,
     );
-    writeOption(draft, call, option.path, existing, text);
+    const [index, key] = option.path;
+    if (
+      key !== undefined &&
+      index === ANIMATION_OPTIONS_INDEXES[getCalleeName(call.callee) ?? ""]
+    ) {
+      setAnimationOption(draft, this.modules, call, key, text);
+    } else {
+      writeOption(draft, call, option.path, existing, text);
+    }
     return this.slideCode.apply(draft);
   }
 
@@ -145,6 +155,10 @@ export function findOptionValue(
     return isUnset ? null : { node: argument, shorthand: null };
   }
   const props = withoutTypes(argument);
+  if (props.type === "NumericLiteral" && key === "duration") {
+    // An animation's options can be only a duration
+    return { node: props, shorthand: null };
+  }
   const property =
     props.type === "ObjectExpression"
       ? props.properties.findLast(

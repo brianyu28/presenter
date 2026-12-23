@@ -1,5 +1,6 @@
 import { Presentation } from "../../types/Presentation";
 import { ShortcutConfig } from "../../types/ShortcutState";
+import { getAnimationParts } from "../animate/getAnimationParts";
 
 export function getPresentationShortcuts(
   presentation: Presentation,
@@ -30,20 +31,11 @@ export function getPresentationShortcuts(
     addShortcut(shortcuts, shortcut, slideIndex, 0);
 
     // Add shortcuts that jump directly to builds within slides
-    for (let animationIndex = 0; animationIndex < slide.animations.length; animationIndex++) {
-      const animation = slide.animations[animationIndex];
-      if (animation === undefined) {
-        continue;
+    slide.animations.forEach((build, animationIndex) => {
+      for (const { shortcut } of getAnimationParts(build)) {
+        addShortcut(shortcuts, shortcut, slideIndex, animationIndex + 1);
       }
-
-      if (Array.isArray(animation)) {
-        for (const anim of animation) {
-          addShortcut(shortcuts, anim.shortcut, slideIndex, animationIndex + 1);
-        }
-      } else {
-        addShortcut(shortcuts, animation.shortcut, slideIndex, animationIndex + 1);
-      }
-    }
+    });
   }
 
   return shortcuts;

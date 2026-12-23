@@ -13,4 +13,4 @@ export const Easing: Readonly<
   BACK_IN_OUT: easeBackInOut.overshoot(0.8),
 };
 
-export const DEFAULT_EASING: EasingFunction = Easing.LINEAR;
+export const DEFAULT_EASING: EasingFunction = Easing.CUBIC;

@@ -1,5 +1,6 @@
 import { AnimationType } from "../../types/AnimationType";
 import { Presentation } from "../../types/Presentation";
+import { getAnimationParts } from "../../utils/animate/getAnimationParts";
 import { warnOnce } from "../../utils/core/warnOnce";
 import { isLiveInput, LiveInput } from "./LiveInput";
 
@@ -24,7 +25,7 @@ export function warnAboutInputSetup(
         openIds.add(input.id);
       }
     }
-    for (const animation of slide.animations.flat()) {
+    for (const animation of getAnimationParts(slide.animations)) {
       if (animation.type !== AnimationType.PAUSE && isLiveInput(animation.object)) {
         const { open } = animation.props as Partial<LiveInput>;
         if (open === true) {

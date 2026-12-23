@@ -92,7 +92,6 @@ export type MarkdownCodeFactory = (
     readonly fit: readonly (string | MarkdownStyledLines)[];
     readonly fontSize: number;
     readonly grow: boolean;
-    readonly opacity: number;
   },
 ) => {
   readonly group: SlideObject;

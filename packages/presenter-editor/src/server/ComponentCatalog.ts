@@ -19,6 +19,7 @@ import { DefaultCode } from "./DefaultCode";
 import { EditorError } from "./EditorError";
 import { normalizePath } from "./fileSystem";
 import {
+  ANIMATION_OPTIONS_INDEXES,
   IGNORED_OPTIONS,
   PRESENTER,
   PRESENTER_COMPONENTS,
@@ -148,14 +149,17 @@ export class ComponentCatalog {
     const result = signature.getReturnType();
     const isSlide = this.isAssignable(project, result, project.slideType);
     const isFromPresenter = /\/presenter\/(dist|src)\//.test(declaration.getSourceFile().fileName);
+    const functionName = this.ts.isFunctionDeclaration(declaration) ? declaration.name?.text : "";
     // The presentation's options, like its title, are only set where it's created
-    const isPresentation =
-      this.ts.isFunctionDeclaration(declaration) && declaration.name?.text === "Presentation";
-    if (isFromPresenter && !isSlide && !isPresentation) {
+    const isPresentation = functionName === "Presentation";
+    const animationIndex = ANIMATION_OPTIONS_INDEXES[functionName ?? ""];
+    if (isFromPresenter && !isSlide && !isPresentation && animationIndex === undefined) {
       // These are configured by changing the object's own properties
       return null;
     }
-    const options = this.getOptions(project, signature);
+    const options = this.getOptions(project, signature).filter(
+      ({ path }) => !isFromPresenter || animationIndex === undefined || path[0] === animationIndex,
+    );
     return options.length === 0 ? null : options;
   }
 
@@ -557,7 +561,13 @@ export class ComponentCatalog {
   private getOptions(project: Project, signature: ts.Signature): Option[] {
     const { checker } = project;
     return signature.parameters.flatMap((parameter, index): Option[] => {
-      const type = checker.getNonNullableType(this.getTypeOf(project, parameter));
+      const fullType = checker.getNonNullableType(this.getTypeOf(project, parameter));
+      // An animation's options can be only a duration
+      const type =
+        (fullType.isUnion() &&
+          fullType.types.length === 2 &&
+          fullType.types.find((other) => other.getProperty("duration") !== undefined)) ||
+        fullType;
       const optionType = this.getOptionType(project, type);
       const defaults = getDefaultTexts(this.ts, parameter);
       const parameterOption: Option = {

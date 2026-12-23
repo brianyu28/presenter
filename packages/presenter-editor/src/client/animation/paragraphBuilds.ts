@@ -4,7 +4,7 @@ import type { BuildItem, Change, HistoryState, ListItem } from "../../shared/pro
 import { api } from "../api";
 import type { Editor } from "../editor";
 import { getPropertySource, getRemoval, INPUT_SETTINGS, planEdit } from "../edits/planEdit";
-import { findItem } from "../session/lists";
+import { findPart } from "../session/lists";
 import type { ObjectAnimation } from "../session/objects";
 import type { SelectedObject } from "../session/Selection";
 import { getParagraphTexts } from "../text/styledText";
@@ -232,7 +232,7 @@ function findStep(
   if (parts.length === 1) {
     return { build: { item, isList }, part: null };
   }
-  const part = findItem(editor.session!.runtime, parts, partIndex, true);
+  const part = findPart(editor.session!.runtime, parts, partIndex);
   // A list that's in a function or a loop could be part of other builds too
   return part !== null && part.count === 1 && part.parentSite === item.list
     ? { build: { item, isList }, part: part.item }

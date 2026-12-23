@@ -53,6 +53,7 @@ export const CHANGING_ANIMATIONS: readonly string[] = ["Animate", "Update"];
 export const ANIMATION_OPTIONS_INDEXES: Readonly<Record<string, number>> = {
   Animate: 2,
   Update: 2,
+  Draw: 1,
   FadeIn: 1,
   FadeOut: 1,
   Show: 1,

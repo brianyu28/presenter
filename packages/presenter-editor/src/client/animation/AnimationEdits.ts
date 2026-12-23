@@ -1,4 +1,4 @@
-import type { SlideObject } from "presenter";
+import { getAnimationParts, type SlideObject } from "presenter";
 
 import type {
   AnimationPlace,
@@ -32,6 +32,8 @@ export interface CreatorTiming {
   readonly call: ComponentCall;
   readonly delay: ComponentOption;
   readonly duration: ComponentOption | null;
+  /** How long after the first animation the last one starts, if the duration is only for each one */
+  readonly stagger: number;
 }
 
 /** A kind of animation to choose from. */
@@ -83,10 +85,12 @@ export class AnimationEdits {
       const { found, isList, item } = current;
       const removed =
         part === null
-          ? slide.animations.slice(found.startIndex, found.startIndex + found.count).flat()
+          ? getAnimationParts(
+              slide.animations.slice(found.startIndex, found.startIndex + found.count),
+            )
           : build.parts.slice(part.startIndex, part.startIndex + part.count);
       const changes = await this.planEnd(removed);
-      const partCount = slide.animations.flat().length - removed.length;
+      const partCount = getAnimationParts(slide.animations).length - removed.length;
       const didSucceed = await edits.send(
         () =>
           api.removeAnimations({
@@ -95,7 +99,7 @@ export class AnimationEdits {
           }),
         {
           isCorrect: ({ presentation }) =>
-            presentation.slides[slideIndex]!.animations.flat().length === partCount,
+            getAnimationParts(presentation.slides[slideIndex]!.animations).length === partCount,
           position: { slideIndex, buildIndex: part === null ? found.startIndex : buildIndex },
           partIndex: null,
         },
@@ -180,7 +184,7 @@ export class AnimationEdits {
   /** Changes when the animations that a function creates happen, through its options. */
   changeCreatorTiming(
     partIndex: number,
-    { call, delay, duration }: CreatorTiming,
+    { call, delay, duration, stagger }: CreatorTiming,
     { key, value }: Timing,
   ): Promise<void> {
     const option = key === "delay" ? delay : duration;
@@ -192,7 +196,12 @@ export class AnimationEdits {
       build.selectPart(partIndex);
       const copyCount = session!.runtime.callCounts.get(call.site) ?? 1;
       const didSucceed = await edits.send(
-        () => api.setOption({ site: call.site, path: option.path, value }),
+        () =>
+          api.setOption({
+            site: call.site,
+            path: option.path,
+            value: key === "duration" ? Math.max(value - stagger, 0) : value,
+          }),
         // Only the function knows what its options do, so this can only check that it still works
         { isCorrect: () => true, partIndex },
       );
@@ -306,13 +315,17 @@ export class AnimationEdits {
 
     const { startKey } = choice;
     const { buildIndex, partIndex, place } = target;
-    const start =
-      startKey === null || main === null ? null : this.planStart(main.object, startKey, buildIndex);
-    const { slideIndex } = position;
-    const partCount = slide.animations.flat().length;
     const animation = choice.create(
       main === null ? { calls: [], item: null } : source.getReference(main),
     );
+    const isRevealed =
+      build.canRevealObjects && (animation.type === "FadeIn" || animation.type === "Draw");
+    const start =
+      startKey === null || main === null
+        ? null
+        : this.planStart(main.object, startKey, buildIndex, isRevealed);
+    const { slideIndex } = position;
+    const partCount = getAnimationParts(slide.animations).length;
     const delay = this.getDelayAtPlayhead(animation, isNewBuild, buildIndex, partIndex);
     const didSucceed = await edits.send(
       () =>
@@ -327,7 +340,7 @@ export class AnimationEdits {
         isCorrect: ({ presentation }) => {
           const object = main && getObjectAtPath(presentation, main.path);
           return (
-            presentation.slides[slideIndex]!.animations.flat().length > partCount &&
+            getAnimationParts(presentation.slides[slideIndex]!.animations).length > partCount &&
             (!start?.changes || (object as Record<string, unknown> | null)?.[startKey!] === 0)
           );
         },
@@ -420,17 +433,20 @@ export class AnimationEdits {
 
   /**
    * Works out how to make an object start out hidden, so that an animation can show it. Returns
-   * null if it's hidden already, or if an earlier animation changes whether it is. There aren't any
-   * changes if it can't be hidden without hiding others too.
+   * null if it's hidden already, if the animation hides it until then by itself, or if an earlier
+   * animation changes whether it is. There aren't any changes if it can't be hidden without hiding
+   * others too.
    */
   private planStart(
     object: SlideObject,
     key: string,
     buildIndex: number,
+    isRevealed: boolean,
   ): { changes: Change[] | null } | null {
     const { propertyEdits, slide } = this.editor;
     const isAnimated = getHolder(slide!, buildIndex - 1, object, key).isAnimation;
-    if (isAnimated || (object as unknown as Record<string, unknown>)[key] === 0) {
+    const value = (object as unknown as Record<string, unknown>)[key];
+    if (isAnimated || value === 0 || (isRevealed && value === 1)) {
       return null;
     }
     return { changes: propertyEdits.planOwnEdit(object, { [key]: 0 })?.changes ?? null };
@@ -439,7 +455,9 @@ export class AnimationEdits {
   /** Returns changes that show objects again if nothing is left to show them. */
   private async planEnd(removed: Animation[]): Promise<Change[]> {
     const { session, slide, source } = this.editor;
-    const remaining = slide!.animations.flat().filter((animation) => !removed.includes(animation));
+    const remaining = getAnimationParts(slide!.animations).filter(
+      (animation) => !removed.includes(animation),
+    );
     // The same code can be for several objects, and only needs to change once
     const changes = new Map<string, Change>();
     for (const animation of removed) {
@@ -523,10 +541,10 @@ export class AnimationEdits {
     partIndex: number | null,
   ): Promise<void> {
     const { slideIndex } = this.editor.position;
-    const partCount = this.editor.slide!.animations.flat().length;
+    const partCount = getAnimationParts(this.editor.slide!.animations).length;
     await this.editor.edits.send(request, {
       isCorrect: ({ presentation }) =>
-        presentation.slides[slideIndex]!.animations.flat().length === partCount,
+        getAnimationParts(presentation.slides[slideIndex]!.animations).length === partCount,
       position: { slideIndex, buildIndex },
       partIndex,
     });

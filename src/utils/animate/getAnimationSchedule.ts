@@ -3,6 +3,7 @@ import { AnimationType } from "../../types/AnimationType";
 import { SlideAnimation, UnitSlideAnimation } from "../../types/SlideAnimation";
 import { SlideObject } from "../../types/SlideObject";
 import { Update } from "../../types/Update";
+import { getAnimationParts } from "./getAnimationParts";
 
 /** When part of a build happens, in milliseconds into the build. */
 export interface AnimationTiming<T = UnitSlideAnimation> {
@@ -20,7 +21,7 @@ export type ScheduledAnimation = AnimationTiming<Animate<SlideObject> | Update<S
 /** Returns when each part of a build happens, including its pauses, in the order they're written. */
 export function getAnimationTimings(slideAnimation: SlideAnimation): AnimationTiming[] {
   let startTime = 0;
-  return [slideAnimation].flat().map((animation) => {
+  return getAnimationParts(slideAnimation).map((animation) => {
     const changeTime = startTime + (animation.type === AnimationType.PAUSE ? 0 : animation.delay);
     const endTime = changeTime + (animation.type === AnimationType.UPDATE ? 0 : animation.duration);
     const timing = { animation, startTime, changeTime, endTime };

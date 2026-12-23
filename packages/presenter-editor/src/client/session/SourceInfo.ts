@@ -1,4 +1,10 @@
-import type { Presentation, Slide, SlideObject, Text } from "presenter";
+import {
+  getAnimationParts,
+  type Presentation,
+  type Slide,
+  type SlideObject,
+  type Text,
+} from "presenter";
 
 import {
   ComponentCall,
@@ -167,10 +173,10 @@ export class SourceInfo {
     if (session === null || slide === null || slide.source !== undefined) {
       return;
     }
-    const animated = slide.animations
-      .flat()
-      .flatMap((animation) => ("object" in animation ? [animation.object] : []));
-    const sites = [...objects, ...animated, ...slide.animations.flat()]
+    const animated = getAnimationParts(slide.animations).flatMap((animation) =>
+      "object" in animation ? [animation.object] : [],
+    );
+    const sites = [...objects, ...animated, ...getAnimationParts(slide.animations)]
       .flatMap((source) => session.runtime.framesByObject.get(source) ?? [])
       .map(({ site }) => site)
       .filter((site) => !this.infos.has(site));

@@ -4,6 +4,7 @@ import { ObjectType } from "../../types/ObjectType";
 import { Presentation } from "../../types/Presentation";
 import { Slide } from "../../types/Slide";
 import { SlideObject } from "../../types/SlideObject";
+import { getAnimationParts } from "../animate/getAnimationParts";
 import { warnOnce } from "../core/warnOnce";
 import { getSlideBuildsDuration } from "../timeline/slideTiming";
 import { getSlideTransitionDuration } from "../transition/getSlideTransition";
@@ -63,7 +64,7 @@ function warnAboutMissingObjects(presentation: Presentation): void {
   presentation.slides.forEach((slide, slideIndex) => {
     const objectState = getInitialObjectState(slide);
     slide.animations.forEach((animations, animationIndex) => {
-      for (const animation of [animations].flat()) {
+      for (const animation of getAnimationParts(animations)) {
         if (animation.type !== AnimationType.PAUSE && !objectState.has(animation.object)) {
           const build = getBuildLabel(slide, slideIndex, animationIndex + 1);
           warnOnce(`${build} animates a ${animation.object.objectType} that isn't on the slide.`);
@@ -100,9 +101,9 @@ function warnAboutDuplicateShortcuts(presentation: Presentation): void {
   const buildByShortcut = new Map<string, string>();
 
   presentation.slides.forEach((slide, slideIndex) => {
-    [slide, ...slide.animations].forEach((shortcutSources, buildIndex) => {
+    [[slide], ...slide.animations.map(getAnimationParts)].forEach((shortcutSources, buildIndex) => {
       const build = getBuildLabel(slide, slideIndex, buildIndex);
-      for (const { shortcut } of [shortcutSources].flat()) {
+      for (const { shortcut } of shortcutSources) {
         for (const key of [shortcut ?? []].flat()) {
           const previousBuild = buildByShortcut.get(key);
           if (previousBuild !== undefined && previousBuild !== build) {

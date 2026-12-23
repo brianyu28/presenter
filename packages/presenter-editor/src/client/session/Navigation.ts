@@ -1,4 +1,4 @@
-import type { Slide } from "presenter";
+import { getAnimationParts, type Slide } from "presenter";
 
 import { getShownBuild } from "../animation/video";
 import type { Editor } from "../editor";
@@ -196,7 +196,7 @@ export class Navigation {
         return { slideIndex: index, buildIndex: 0 };
       }
       const buildIndex = slide.animations.findIndex((build) =>
-        [build].flat().some((animation) => hasShortcut(animation.shortcut)),
+        getAnimationParts(build).some((animation) => hasShortcut(animation.shortcut)),
       );
       if (buildIndex !== -1) {
         return { slideIndex: index, buildIndex: buildIndex + 1 };

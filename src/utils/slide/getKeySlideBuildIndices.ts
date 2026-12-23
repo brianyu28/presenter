@@ -1,4 +1,5 @@
 import { Slide } from "../../types/Slide";
+import { getAnimationParts } from "../animate/getAnimationParts";
 
 /**
  * Slides can define which builds are considered "key", e.g. to indicate which builds should be included in exports.
@@ -21,14 +22,8 @@ export function getKeySlideBuildIndices(slide: Slide): number[] {
 
   // Check animations for key build indicators
   slide.animations.forEach((animation, animationIndex) => {
-    if (Array.isArray(animation)) {
-      if (animation.some((anim) => anim.isKey)) {
-        buildIndices.push(animationIndex + 1);
-      }
-    } else {
-      if (animation.isKey) {
-        buildIndices.push(animationIndex + 1);
-      }
+    if (getAnimationParts(animation).some(({ isKey }) => isKey)) {
+      buildIndices.push(animationIndex + 1);
     }
   });
 

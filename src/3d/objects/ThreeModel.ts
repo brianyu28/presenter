@@ -28,7 +28,7 @@ export interface ThreeModel extends ThreeMesh {
   readonly clip: string | null;
   /**
    * How far into the clip the model is posed, in milliseconds. Animate it to play the clip, with
-   * linear easing to play it at its own speed.
+   * `Easing.LINEAR` to play it at its own speed.
    */
   readonly clipTime: number;
   /** Whether the clip starts again after it ends, rather than stopping at its last pose. */

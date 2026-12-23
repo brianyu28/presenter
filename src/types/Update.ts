@@ -1,4 +1,5 @@
 import { LiveProps } from "../live/values/LiveValue";
+import { animateEach, StaggerParams } from "../utils/animate/animateEach";
 import { AnimationType } from "./AnimationType";
 import { BaseUnitSlideAnimation } from "./BaseUnitSlideAnimation";
 import { SlideObject } from "./SlideObject";
@@ -13,12 +14,23 @@ export interface Update<T extends SlideObject> extends BaseUnitSlideAnimation {
 
 export type UpdateParams<T extends SlideObject> = Partial<Omit<Update<T>, "object" | "props">>;
 
+/** Changes an object, or each object in a list, all at once. */
 export function Update<T extends SlideObject>(
   object: T,
   props: LiveProps<Omit<T, "objectType">>,
-  updateParams: UpdateParams<T> = {},
-): Update<T> {
-  return {
+  updateParams?: UpdateParams<T>,
+): Update<T>;
+export function Update<T extends SlideObject>(
+  objects: readonly T[],
+  props: LiveProps<Omit<T, "objectType">>,
+  updateParams?: UpdateParams<T> & StaggerParams,
+): Update<T>[];
+export function Update<T extends SlideObject>(
+  target: T | readonly T[],
+  props: LiveProps<Omit<T, "objectType">>,
+  updateParams: UpdateParams<T> & StaggerParams = {},
+): Update<T> | Update<T>[] {
+  return animateEach(target, updateParams, (object, params: UpdateParams<T>) => ({
     type: AnimationType.UPDATE,
     delay: 0,
     isKey: false,
@@ -26,6 +38,6 @@ export function Update<T extends SlideObject>(
     object,
     props,
     shortcut: null,
-    ...updateParams,
-  };
+    ...params,
+  }));
 }

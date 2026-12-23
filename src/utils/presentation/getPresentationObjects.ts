@@ -7,6 +7,7 @@ import { AnimationType } from "../../types/AnimationType";
 import { Presentation } from "../../types/Presentation";
 import { Size } from "../../types/Size";
 import { SlideObject } from "../../types/SlideObject";
+import { getAnimationParts } from "../animate/getAnimationParts";
 import { updateObjectStateWithAnimation } from "../animate/updateObjectStateWithAnimation";
 import { getObjectChildren } from "./getObjectChildren";
 import { getInitialObjectState } from "./getObjectState";
@@ -50,7 +51,7 @@ function* findObjects({ size, slides }: Presentation): Generator<SlideObject> {
       yield* findInObject(original, object, objectState, size);
     }
 
-    for (const animation of slide.animations.flat()) {
+    for (const animation of getAnimationParts(slide.animations)) {
       if (animation.type === AnimationType.PAUSE) {
         continue;
       }

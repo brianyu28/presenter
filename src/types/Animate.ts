@@ -1,4 +1,5 @@
 import { LiveProps } from "../live/values/LiveValue";
+import { animateEach, StaggerParams } from "../utils/animate/animateEach";
 import { AnimationType } from "./AnimationType";
 import { BaseUnitSlideAnimation } from "./BaseUnitSlideAnimation";
 import { DEFAULT_EASING } from "./Easing";
@@ -19,16 +20,36 @@ export interface Animate<T extends SlideObject> extends BaseUnitSlideAnimation {
 
   /** Custom interpolators to use for performing animation. */
   readonly interpolators: Interpolator<any>[] | null;
+
+  /**
+   * The property that this shows an object with, for animations like `FadeIn`. If it's the first
+   * thing on the slide to change that property, and the property is 1, it starts at 0 instead.
+   */
+  readonly reveals?: "opacity" | "drawn";
 }
 
 export type AnimationParams<T extends SlideObject> = Partial<Omit<Animate<T>, "object" | "props">>;
 
+/**
+ * Changes an object, or each object in a list, over time. Changes speed up and slow down smoothly,
+ * unless there's another `easing`.
+ */
 export function Animate<T extends SlideObject>(
   object: T,
   props: LiveProps<Omit<T, "objectType">>,
-  animationParams: AnimationParams<T> | number = {},
-): Animate<T> {
-  return {
+  animationParams?: AnimationParams<T> | number,
+): Animate<T>;
+export function Animate<T extends SlideObject>(
+  objects: readonly T[],
+  props: LiveProps<Omit<T, "objectType">>,
+  animationParams?: (AnimationParams<T> & StaggerParams) | number,
+): Animate<T>[];
+export function Animate<T extends SlideObject>(
+  target: T | readonly T[],
+  props: LiveProps<Omit<T, "objectType">>,
+  animationParams: (AnimationParams<T> & StaggerParams) | number = {},
+): Animate<T> | Animate<T>[] {
+  return animateEach(target, animationParams, (object, params: AnimationParams<T>) => ({
     type: AnimationType.ANIMATE,
     object,
     props,
@@ -40,6 +61,6 @@ export function Animate<T extends SlideObject>(
     isKey: false,
     notes: null,
     shortcut: null,
-    ...(typeof animationParams === "number" ? { duration: animationParams } : animationParams),
-  };
+    ...params,
+  }));
 }

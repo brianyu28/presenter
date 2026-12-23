@@ -1,3 +1,4 @@
+import { getAnimationParts } from "presenter";
 import type { Editor } from "../editor";
 import { createElement } from "../interface/dom";
 import { getPathKey } from "../session/objects";
@@ -60,15 +61,14 @@ export class MotionGhost {
     const startIndex = build.isChangingStart ? 0 : buildIndex - 1;
     // Showing or hiding part of an object, like some of its text, doesn't move it
     const ancestry: unknown[] = [...parents, object];
-    const isMoved = this.editor
-      .slide!.animations.slice(startIndex, buildIndex)
-      .flat()
-      .some(
-        (animation) =>
-          "object" in animation &&
-          ancestry.includes(animation.object) &&
-          Object.keys(animation.props).some((key) => !VISIBILITY_KEYS.includes(key)),
-      );
+    const isMoved = getAnimationParts(
+      this.editor.slide!.animations.slice(startIndex, buildIndex),
+    ).some(
+      (animation) =>
+        "object" in animation &&
+        ancestry.includes(animation.object) &&
+        Object.keys(animation.props).some((key) => !VISIBILITY_KEYS.includes(key)),
+    );
     if (!isMoved) {
       return null;
     }

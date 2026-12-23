@@ -1,5 +1,6 @@
 import { Slide } from "../../types/Slide";
 import { SlideAnimation } from "../../types/SlideAnimation";
+import { getAnimationParts } from "../animate/getAnimationParts";
 
 /**
  * Returns the speaker notes for a slide at a given build index, carrying forward notes from earlier
@@ -59,11 +60,7 @@ export function getSpeakerNotesForBuildRange(
 }
 
 function getAnimationNotes(animation: SlideAnimation): string | null {
-  if (!Array.isArray(animation)) {
-    return animation.notes;
-  }
-
-  const notes = animation
+  const notes = getAnimationParts(animation)
     .map(({ notes }) => notes)
     .filter((notes): notes is string => notes !== null);
   return notes.length > 0 ? notes.join("\n\n") : null;

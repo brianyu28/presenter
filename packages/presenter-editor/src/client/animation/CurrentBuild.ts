@@ -2,7 +2,7 @@ import type { SlideObject } from "presenter";
 
 import type { BuildItem, SiteInfo } from "../../shared/protocol";
 import type { Editor } from "../editor";
-import { findItem, FoundItem } from "../session/lists";
+import { findItem, findPart, FoundItem } from "../session/lists";
 import { findAncestry, ObjectAnimation } from "../session/objects";
 import { Animation, getAnimationName, getParts } from "./animations";
 
@@ -18,9 +18,10 @@ interface PartGroup {
 }
 
 /** Presenter.js's functions that create animations. */
-const ANIMATION_FUNCTIONS = new Set([
+export const ANIMATION_FUNCTIONS = new Set([
   "Animate",
   "Update",
+  "Draw",
   "FadeIn",
   "FadeOut",
   "Show",
@@ -39,6 +40,14 @@ export class CurrentBuild {
   isChangingOriginal = false;
 
   constructor(private readonly editor: Editor) {}
+
+  /**
+   * Whether the presentation's version of Presenter.js has `Draw`, and hides objects by itself until
+   * `Draw` or `FadeIn` shows them.
+   */
+  get canRevealObjects(): boolean {
+    return this.editor.session?.runtime.library?.Draw !== undefined;
+  }
 
   /** What happens in the current build. */
   get parts(): Animation[] {
@@ -122,9 +131,7 @@ export class CurrentBuild {
   getPart(partIndex: number): FoundItem | null {
     const session = this.editor.session;
     const build = this.editor.slide?.animations[this.editor.position.buildIndex - 1];
-    return session && Array.isArray(build)
-      ? findItem(session.runtime, build, partIndex, true)
-      : null;
+    return session && Array.isArray(build) ? findPart(session.runtime, build, partIndex) : null;
   }
 
   /** Returns the code for part of the current build if it can be moved or removed on its own. */
@@ -166,6 +173,9 @@ export class CurrentBuild {
     const isMethod = method !== undefined && !ARRAY_METHOD.test(call!.callee);
     if (animations.length > 1 && isMethod && !ANIMATION_FUNCTIONS.has(method)) {
       return { name: method, label: component! };
+    }
+    if (call?.callee === "Sequence") {
+      return { name: "Sequence", label: `${objects.size} objects` };
     }
     const label =
       objects.size > 1

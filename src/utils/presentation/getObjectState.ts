@@ -2,10 +2,12 @@ import { resolveObjectState } from "../../live/values/resolveLiveValues";
 import { AnimationType } from "../../types/AnimationType";
 import { Slide } from "../../types/Slide";
 import { SlideObject } from "../../types/SlideObject";
+import { getAnimationParts } from "../animate/getAnimationParts";
 import {
   animateObject,
   updateObjectStateWithAnimation,
 } from "../animate/updateObjectStateWithAnimation";
+import { getHiddenStarts } from "./getHiddenStarts";
 import { getObjectChildren } from "./getObjectChildren";
 
 interface Args {
@@ -68,9 +70,14 @@ export function getInitialObjectState(slide: Slide): Map<SlideObject, SlideObjec
   }
 
   addObjects(slide.objects);
-  for (const animation of slide.animations.flat()) {
+  for (const animation of getAnimationParts(slide.animations)) {
     if (animation.type !== AnimationType.PAUSE) {
       addObjects(getObjectChildren(animation.props as Partial<SlideObject>));
+    }
+  }
+  for (const [object, hiddenStart] of getHiddenStarts(slide)) {
+    if (objectState.has(object)) {
+      objectState.set(object, { ...object, ...hiddenStart });
     }
   }
 

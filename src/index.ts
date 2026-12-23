@@ -1,6 +1,8 @@
+export { Draw } from "./animations/Draw";
 export { FadeIn } from "./animations/FadeIn";
 export { FadeOut } from "./animations/FadeOut";
 export { Hide } from "./animations/Hide";
+export { Sequence } from "./animations/Sequence";
 export { Show } from "./animations/Show";
 export {
   type ComputedObject,
@@ -107,6 +109,8 @@ export { TextUnit } from "./types/TextUnit";
 export { Update, type UpdateParams } from "./types/Update";
 export { Variable, type VariableProps } from "./types/Variable";
 export { VerticalAlignment } from "./types/VerticalAlignment";
+export type { StaggerParams } from "./utils/animate/animateEach";
+export { getAnimationParts } from "./utils/animate/getAnimationParts";
 export { type AnimationTiming, getAnimationTimings } from "./utils/animate/getAnimationSchedule";
 export { getSlideAnimationDuration } from "./utils/animate/getSlideAnimationDuration";
 export { Opaque } from "./utils/color/Opaque";

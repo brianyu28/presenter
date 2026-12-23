@@ -1,4 +1,6 @@
-import type { RecordedList, Runtime } from "../../runtime/runtime";
+import { getAnimationParts, type SlideAnimation } from "presenter";
+
+import type { Runtime } from "../../runtime/runtime";
 import { ListItem, ListSite } from "../../shared/protocol";
 
 /** The code that added something to a list. */
@@ -24,20 +26,23 @@ export function findItem(
   index: number,
   /** Whether to only use a list that has all of the items */
   isWhole = false,
+  /** Returns the items that part of a list added, if they aren't what it holds itself */
+  getItems = (element: object[]) => element,
 ): FoundItem | null {
   const matches = runtime.lists.flatMap((list) => {
-    const contents = list.elements.flat();
+    const elements = list.elements.map(getItems);
+    const contents = elements.flat();
     if (isWhole && contents.length !== items.length) {
       return [];
     }
     return getPositions(items, contents).flatMap((position) => {
-      const found = findElement(list, index - position);
+      const found = findElement(elements, index - position);
       return found === null
         ? []
         : [
             {
               item: { list: list.site, index: found.elementIndex },
-              count: list.elements[found.elementIndex]!.length,
+              count: elements[found.elementIndex]!.length,
               listCount: runtime.lists.filter(({ site }) => site === list.site).length,
               parentSite: list.parentSite,
               startIndex: position + found.start,
@@ -49,6 +54,16 @@ export function findItem(
   // The largest list is the closest to what's actually on the slide
   matches.sort((a, b) => Number(a.count > 1) - Number(b.count > 1) || b.size - a.size);
   return matches[0] ?? null;
+}
+
+/** Finds the code that put an animation into a build, which can be along with others in a list. */
+export function findPart(
+  runtime: Runtime,
+  build: SlideAnimation,
+  partIndex: number,
+): FoundItem | null {
+  const getItems = (element: object[]) => getAnimationParts(element as SlideAnimation[]);
+  return findItem(runtime, getAnimationParts(build), partIndex, true, getItems);
 }
 
 /** Returns everywhere that a list's contents appear, all together, in a longer list. */
@@ -63,7 +78,7 @@ function getPositions(items: object[], contents: object[]): number[] {
 
 /** Returns which of a list's elements added the item at an index. */
 function findElement(
-  { elements }: RecordedList,
+  elements: readonly object[][],
   index: number,
 ): { elementIndex: number; start: number } | null {
   let start = 0;

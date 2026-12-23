@@ -9,7 +9,6 @@ import { Text } from "../objects/Text";
 import { Alignment } from "../types/Alignment";
 import { Animate } from "../types/Animate";
 import { Color } from "../types/Color";
-import { Easing } from "../types/Easing";
 import { Size } from "../types/Size";
 import { UnitSlideAnimation } from "../types/SlideAnimation";
 import { SlideObject } from "../types/SlideObject";
@@ -80,15 +79,13 @@ export function createRegion(
     }
   }
 
-  /** Hides an object until a build, unless it's there from the start. */
+  /** Fades an object in during a build, unless it's there from the start. */
   function fadeIn<T extends SlideObject>(object: T, build: number): T {
-    if (build === 0) {
-      return object;
+    if (build > 0) {
+      // Fading in doesn't wait for anything else in the build, like code that's being typed
+      builds[build - 1]!.unshift(FadeIn(object, FADE_DURATION));
     }
-    const hidden = { ...object, opacity: 0 };
-    // Fading in doesn't wait for anything else in the build, like code that's being typed
-    builds[build - 1]!.unshift(FadeIn(hidden, FADE_DURATION));
-    return hidden;
+    return object;
   }
 
   function createText({ source, steps }: MarkdownTextBlock): SlideObject {
@@ -101,8 +98,7 @@ export function createRegion(
     });
     for (const { build, paragraphs } of steps) {
       if (build > 0) {
-        const params = { duration: FADE_DURATION, easing: Easing.CUBIC };
-        builds[build - 1]!.unshift(Animate(object, { paragraphs }, params));
+        builds[build - 1]!.unshift(Animate(object, { paragraphs }, FADE_DURATION));
       }
     }
     return object;
@@ -175,15 +171,11 @@ export function createRegion(
         fontSize * 0.8,
         width / (columns * CODE_CHARACTER_WIDTH + 2 * CODE_PADDING),
       ),
-      opacity: first.build === 0 ? 1 : 0,
     });
-    if (first.build > 0) {
-      builds[first.build - 1]!.unshift(FadeIn(block.group, FADE_DURATION));
-    }
     for (const version of changes) {
       builds[version.build - 1]!.push(...block.to(getCodeSource(version)));
     }
-    return block.group;
+    return fadeIn(block.group, first.build);
   }
 
   function createEquation({ versions }: MarkdownEquationBlock): SlideObject {

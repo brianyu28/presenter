@@ -9,6 +9,7 @@ import type {
   ComponentCall,
   ComponentOption,
   NewAnimation,
+  SimpleAnimation,
   SiteId,
   ContentInterpolatorName,
 } from "../../shared/protocol";
@@ -18,7 +19,7 @@ import { Child, createElement } from "../interface/dom";
 import { createIcon } from "../interface/icons";
 import { createMenuButton } from "../interface/menu";
 import { createLocationButton, createTitle } from "../panel/panelParts";
-import { findItem } from "../session/lists";
+import { findPart } from "../session/lists";
 import { getHeldValue, getHolder } from "../session/objects";
 import type { SelectedObject } from "../session/Selection";
 import { getParagraphTexts } from "../text/styledText";
@@ -31,7 +32,7 @@ import {
   getParts,
   getContentInterpolator,
 } from "./animations";
-import { ARRAY_METHOD } from "./CurrentBuild";
+import { ANIMATION_FUNCTIONS, ARRAY_METHOD } from "./CurrentBuild";
 import { createEasingPicker } from "./easingPicker";
 import { Timeline, TimelineBuild, TimelinePart, TimelineVideo, Timing } from "./Timeline";
 import { getBuildStart } from "./video";
@@ -40,7 +41,7 @@ import { getBuildStart } from "./video";
 const DEFAULT_PAUSE = 500;
 
 /** What functions that take an animation's options accept, but that aren't about how it looks. */
-const MINOR_ANIMATION_KEYS = new Set(["isKey", "notes", "shortcut", "type"]);
+const MINOR_ANIMATION_KEYS = new Set(["isKey", "notes", "reveals", "shortcut", "type"]);
 
 /** The timeline, and the panel's section about the selected animation. */
 export class AnimationControls {
@@ -109,7 +110,7 @@ export class AnimationControls {
     const builds = slide.animations.map((build, index): TimelineBuild => {
       const session = this.editor.session;
       const parts = getParts(build);
-      const item = session && Array.isArray(build) && findItem(session.runtime, build, 0, true);
+      const item = session && Array.isArray(build) && findPart(session.runtime, build, 0);
       const count = item ? item.count : parts.length;
       const { label, name } = this.editor.build.describeAnimations(parts.slice(0, count));
       const extra = parts.length > count ? ` +${parts.length - count}` : "";
@@ -205,7 +206,15 @@ export class AnimationControls {
     }
     const call = calls.get(creator.id) ?? null;
     const delay = call && findTimingOption(call, "delay");
-    return call && delay ? { call, delay, duration: findTimingOption(call, "duration") } : null;
+    if (!call || !delay) {
+      return null;
+    }
+    const { count, startIndex } = build.getPartGroup(partIndex);
+    const delays = build.parts
+      .slice(startIndex, startIndex + count)
+      .map((part) => ("delay" in part ? part.delay : 0));
+    const stagger = ANIMATION_FUNCTIONS.has(call.name) ? delays.at(-1)! - delays[0]! : 0;
+    return { call, delay, duration: findTimingOption(call, "duration"), stagger };
   }
 
   /** What the timeline shows about the slide's place in the video, if it's a video. */
@@ -265,13 +274,13 @@ export class AnimationControls {
 
     const { object } = selection;
     const simple = (
-      type: Extract<NewAnimation["type"], "FadeIn" | "FadeOut" | "Show" | "Hide">,
+      type: Extract<NewAnimation["type"], SimpleAnimation>,
       name: string,
       title: string,
     ): AnimationChoice => ({
       name,
       title,
-      startKey: type === "FadeIn" || type === "Show" ? "opacity" : null,
+      startKey: type === "Draw" ? "drawn" : type === "FadeIn" || type === "Show" ? "opacity" : null,
       create: (reference) => ({ type, object: reference }),
     });
     const complete = (name: string, title: string, key: string, text: string): AnimationChoice => ({
@@ -292,7 +301,13 @@ export class AnimationControls {
       createList("Appear", [
         simple("FadeIn", "Fade in", "Fade in gradually"),
         simple("Show", "Show", "Appear all at once"),
-        ...("drawn" in object ? [complete("Draw", "Draw the outline", "drawn", "1")] : []),
+        ...("drawn" in object
+          ? [
+              this.editor.build.canRevealObjects
+                ? simple("Draw", "Draw", "Draw the outline")
+                : complete("Draw", "Draw the outline", "drawn", "1"),
+            ]
+          : []),
         ...(object.objectType === "Text"
           ? [complete("Type", "Show one letter at a time", "length", "null")]
           : []),

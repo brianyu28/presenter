@@ -1,4 +1,4 @@
-import type { Group, SlideObject } from "presenter";
+import { getAnimationParts, type Group, type SlideObject } from "presenter";
 
 import type { Clip, ListItem } from "../../shared/protocol";
 import { api } from "../api";
@@ -386,9 +386,9 @@ export class ObjectEdits {
     group: SlideObject,
     item: ListItem,
   ): Promise<ConfirmOptions | null> {
-    const animationCount = this.editor
-      .slide!.animations.flat()
-      .filter((animation) => "object" in animation && animation.object === group).length;
+    const animationCount = getAnimationParts(this.editor.slide!.animations).filter(
+      (animation) => "object" in animation && animation.object === group,
+    ).length;
     const { hasOptions, names } = await api.getGroupOptions(item);
     if (!hasOptions && animationCount === 0) {
       return null;

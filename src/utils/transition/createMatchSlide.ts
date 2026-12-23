@@ -6,6 +6,7 @@ import { Rectangle } from "../../objects/Rectangle";
 import type { MatchTransition } from "../../transitions/MatchTransition";
 import { Animate } from "../../types/Animate";
 import { BoundingBox } from "../../types/BoundingBox";
+import { Easing } from "../../types/Easing";
 import { ObjectType } from "../../types/ObjectType";
 import { Slide } from "../../types/Slide";
 import { UnitSlideAnimation } from "../../types/SlideAnimation";
@@ -16,6 +17,7 @@ import { interpolateNumber } from "../interpolate/interpolateNumber";
 import { getObjectBounds } from "../layout/getObjectBounds";
 import { getGroupLayout } from "../objects/group/groupLayout";
 import { getObjectKind } from "../objects/objectKinds";
+import { getHiddenStarts } from "../presentation/getHiddenStarts";
 import { getObjectChildren } from "../presentation/getObjectChildren";
 import { getUnresolvedObjectState } from "../presentation/getObjectState";
 import { copyObjects, ObjectCopy, replaceObjectsInCopy } from "./copyObjects";
@@ -48,7 +50,7 @@ export function createMatchSlide(
   });
   const { copies, originals } = copyObjects(from.objects, objectState);
   const matches = matchObjects(copies, to.objects, originals);
-  const builder = new MatchBuilder(transition, matches, new Set(originals.keys()), options);
+  const builder = new MatchBuilder(to, transition, matches, new Set(originals.keys()), options);
   builder.unmatchFadingChildren();
   // Copies that refer to a matched object, like a line that connects two others, follow it
   for (const copy of originals.keys()) {
@@ -72,13 +74,20 @@ class MatchBuilder {
   private readonly getOldObject = <T extends SlideObject>(object: T): T | undefined =>
     this.matches.fromByTo.get(object) as T | undefined;
 
+  /** The new slide's objects that start out differently from how they're written */
+  private readonly hiddenStarts: ReadonlyMap<SlideObject, Partial<SlideObject>>;
+
   constructor(
+    slide: Slide,
     private readonly transition: MatchTransition,
     private readonly matches: ObjectMatches,
     /** Copies of the old slide's objects */
     private readonly oldObjects: ReadonlySet<SlideObject>,
     private readonly options: MeasureOptions,
-  ) {}
+  ) {
+    this.hiddenStarts = getHiddenStarts(slide);
+    this.hiddenStarts.forEach((hiddenStart, object) => this.update(object, hiddenStart as Props));
+  }
 
   getAnimations(): UnitSlideAnimation[] {
     return [...this.updates, ...this.changes];
@@ -124,6 +133,11 @@ class MatchBuilder {
       this.newBackground = order[newIndex] ?? null;
     }
     return this.merge(from, to);
+  }
+
+  /** Returns how one of the new slide's objects looks before the slide's first build. */
+  private getStart(object: SlideObject): SlideObject {
+    return { ...object, ...this.hiddenStarts.get(object) };
   }
 
   /** Merges two lists of objects and animates them. */
@@ -174,21 +188,26 @@ class MatchBuilder {
   }
 
   private fadeIn(object: SlideObject): void {
+    const { opacity } = this.getStart(object);
     const rest = getObjectKind(object)?.restProps;
     if (rest !== undefined) {
       this.update(object, rest);
       this.animate(object, pick(object, Object.keys(rest)));
-    } else if (object.opacity !== 0) {
+    } else if (opacity !== 0) {
       this.update(object, { opacity: 0 });
       const start = object === this.newBackground ? 0 : 1 - FADE_FRACTION;
-      this.fade(object, object.opacity, start, 1);
+      this.fade(object, opacity, start, 1);
     }
   }
 
   /** Fades an object over part of the transition. */
   private fade(object: SlideObject, opacity: number, start: number, end: number): void {
     const { duration } = this.transition;
-    const timing = { delay: duration * start, duration: duration * (end - start) };
+    const timing = {
+      delay: duration * start,
+      duration: duration * (end - start),
+      easing: Easing.LINEAR,
+    };
     this.changes.push(Animate(object, { opacity }, timing));
   }
 
@@ -199,7 +218,7 @@ class MatchBuilder {
     }
     this.blended.add(to);
     this.placeByAnchor(from, to as ObjectCopy);
-    const end = this.fixGroupSizes(from, to);
+    const end = { ...this.getStart(to), ...this.fixGroupSizes(from, to) };
 
     for (const { key, from: fromList, to: toList } of getContentLists(from, to)) {
       const merged = this.merge(fromList, toList);
@@ -227,13 +246,14 @@ class MatchBuilder {
       this.animate(to, pick(end, changedKeys));
       return [to];
     }
-    return this.crossfade(from, to, changedKeys);
+    return this.crossfade(from, to, end, changedKeys);
   }
 
   /** Moves both objects together, while one fades into the other. */
   private crossfade(
     from: ObjectCopy,
     to: SlideObject,
+    end: SlideObject,
     changedKeys: readonly string[],
   ): SlideObject[] {
     const isImage = to.objectType === ObjectType.IMAGE;
@@ -245,7 +265,7 @@ class MatchBuilder {
     // A new background covers the old one, which would otherwise let what's behind them show
     const isCovered = this.isBackground(from) && this.isBackground(to);
     this.update(to, { ...pick(from, movingKeys), opacity: 0 });
-    this.animate(to, { ...pick(to, movingKeys), opacity: to.opacity });
+    this.animate(to, { ...pick(end, movingKeys), opacity: end.opacity });
     this.animate(from, { ...pick(to, movingKeys), ...(!isCovered && { opacity: 0 }) });
     return [from, to];
   }
@@ -298,24 +318,24 @@ class MatchBuilder {
 
   /**
    * Gives groups that fit their contents the sizes that they have on each slide, so that they don't
-   * jump to fit what's leaving and entering too. Returns how the new group looks once it's done.
+   * jump to fit what's leaving and entering too. Returns the new group's size and position, if so.
    */
-  private fixGroupSizes(from: ObjectCopy, to: SlideObject): SlideObject {
+  private fixGroupSizes(from: ObjectCopy, to: SlideObject): Props | null {
     const fitsContents = [from, to].some(
       (group) =>
         (group as Partial<Group>).width === null || (group as Partial<Group>).height === null,
     );
     if (to.objectType !== ObjectType.GROUP || !fitsContents) {
-      return to;
+      return null;
     }
     const start = this.getFixedSize(from, this.getOldObject);
     const end = this.getFixedSize(to, () => undefined);
     if (start === null || end === null) {
-      return to;
+      return null;
     }
     Object.assign(from, start);
     this.update(to, end);
-    return { ...to, ...end } as SlideObject;
+    return end;
   }
 
   /** Returns the size and position that keep a group in place without fitting its contents. */
@@ -339,7 +359,7 @@ class MatchBuilder {
 
   /** Whether an object hides everything behind it on the slide. */
   private isBackground(object: SlideObject): boolean {
-    const { fillColor, cornerRadius, opacity } = object as Rectangle;
+    const { fillColor, cornerRadius, opacity } = this.getStart(object) as Rectangle;
     const isSolid =
       object.objectType === ObjectType.IMAGE ||
       (object.objectType === ObjectType.RECTANGLE && fillColor?.alpha === 1 && cornerRadius === 0);

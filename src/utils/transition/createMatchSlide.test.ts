@@ -1,3 +1,4 @@
+import { FadeIn } from "../../animations/FadeIn";
 import { defineObject } from "../../computed/defineObject";
 import { Circle } from "../../objects/Circle";
 import { Group } from "../../objects/Group";
@@ -109,6 +110,17 @@ describe("createMatchSlide", () => {
     );
     expect(draw(0)).toMatchObject([{ x: 0, y: 0, opacity: 1 }]);
     expect(draw(500)).toMatchObject([{ x: 5, y: 0, opacity: 1 }]);
+  });
+
+  test("keeps objects hidden that the new slide starts without", () => {
+    const card = Rectangle({ key: "card" });
+    const entering = Rectangle({ x: 1 });
+    const draw = drawTransition(
+      Slide({ objects: [Rectangle({ key: "card" })] }),
+      Slide({ objects: [card, entering], animations: [FadeIn([card, entering])] }),
+    );
+    expect(draw(500)).toMatchObject([{ opacity: 0.5 }, { opacity: 0 }]);
+    expect(draw(DURATION)).toMatchObject([{ opacity: 0 }, { opacity: 0 }]);
   });
 
   test("objects that refer to others follow the ones on the new slide", () => {
