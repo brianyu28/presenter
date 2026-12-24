@@ -5,10 +5,11 @@ import { BoundingBox } from "../../../types/BoundingBox";
 import { Position } from "../../../types/Position";
 import { Size } from "../../../types/Size";
 import { SlideObject } from "../../../types/SlideObject";
-import { Affine, multiply } from "../../layout/affine";
+import { Affine, multiply, transformBox } from "../../layout/affine";
 import { getBoundingBox } from "../../layout/getBoundingBox";
 import { getObjectBounds } from "../../layout/getObjectBounds";
 import { getUnion } from "../../layout/getUnion";
+import { isConnectedLine } from "../line/connectedLines";
 
 /** Where a group is drawn. */
 export interface GroupLayout {
@@ -18,15 +19,24 @@ export interface GroupLayout {
   readonly box: BoundingBox;
 }
 
+/** A group that keeps the box that its contents had, while they're changing. */
+export interface HeldGroup extends Group {
+  readonly boxX?: number;
+  readonly boxY?: number;
+}
+
 /** Determines where a group goes, measuring its contents if its box fits them. */
 export function getGroupLayout(group: Group, options: ExpandOptions): GroupLayout {
-  const { anchor, height, width, x, y } = group;
+  const { anchor, boxX = 0, boxY = 0, height, width, x, y } = group as HeldGroup;
+  // Rotating something in a group doesn't move the group
   const contents =
-    width === null || height === null ? getContentBounds(group.objects, options) : null;
+    width === null || height === null
+      ? getContentBounds(group.objects, { ...options, ignoresRotation: true })
+      : null;
   const box = BoundingBox({
     origin: Position({
-      x: width === null ? (contents?.origin.x ?? 0) : 0,
-      y: height === null ? (contents?.origin.y ?? 0) : 0,
+      x: width === null ? (contents?.origin.x ?? 0) : boxX,
+      y: height === null ? (contents?.origin.y ?? 0) : boxY,
     }),
     size: Size({
       width: width ?? contents?.size.width ?? 0,
@@ -52,8 +62,11 @@ export function getGroupLayout(group: Group, options: ExpandOptions): GroupLayou
  * Returns how to go from a group's own coordinates to the coordinates that the group is in, with the
  * same steps as `renderGroup`.
  */
-export function getGroupTransform(group: Group, options: ExpandOptions): Affine {
-  const { origin } = getGroupLayout(group, options);
+export function getGroupTransform(
+  group: Group,
+  options: ExpandOptions,
+  { origin }: GroupLayout = getGroupLayout(group, options),
+): Affine {
   const { rotation, rotateOriginX, rotateOriginY, skewOriginX, skewOriginY, skewX, skewY } = group;
   const radians = (degrees: number) => (degrees * Math.PI) / 180;
   const [cos, sin] = [Math.cos(radians(rotation)), Math.sin(radians(rotation))];
@@ -70,22 +83,25 @@ export function getGroupTransform(group: Group, options: ExpandOptions): Affine 
 
 /** Returns the box that a group is drawn in, in the coordinates that the group is in. */
 export function getGroupBounds(group: Group, options: ExpandOptions): BoundingBox {
-  const { anchor, height, objects, width, x, y } = group;
-  const scaleX = group.scale * group.scaleX;
-  const scaleY = group.scale * group.scaleY;
-  if (width === null || height === null) {
-    const { origin, box } = getGroupLayout(group, options);
-    return getPlacedBox(box, origin, scaleX, scaleY);
-  }
-  // A group without a size is wherever its contents are
-  const contents = width === 0 && height === 0 ? getContentBounds(objects, options) : null;
-  if (contents !== null) {
-    return getPlacedBox(contents, Position({ x, y }), scaleX, scaleY);
-  }
-  return getBoundingBox(
-    Position({ x, y }),
-    anchor,
-    Size({ width: width * Math.abs(scaleX), height: height * Math.abs(scaleY) }),
+  const layout = getGroupLayout(group, options);
+  const { size } = layout.box;
+  // A group without a width or a height is as wide or tall as its contents, wherever they are
+  const contents =
+    size.width === 0 || size.height === 0 ? getContentBounds(group.objects, options) : null;
+  const [across, down] = [
+    size.width === 0 && contents !== null ? contents : layout.box,
+    size.height === 0 && contents !== null ? contents : layout.box,
+  ];
+  return transformBox(
+    getGroupTransform(
+      options.ignoresRotation ? { ...group, rotation: 0, skewX: 0, skewY: 0 } : group,
+      options,
+      layout,
+    ),
+    BoundingBox({
+      origin: Position({ x: across.origin.x, y: down.origin.y }),
+      size: Size({ width: across.size.width, height: down.size.height }),
+    }),
   );
 }
 
@@ -95,26 +111,12 @@ function getContentBounds(
   options: ExpandOptions,
 ): BoundingBox | null {
   return getUnion(
-    objects.map((child) =>
-      // What a computed object draws isn't on the slide, so its live values haven't been read yet
-      getObjectBounds(resolveLiveProps(options.getCurrentObject(child) ?? child), options, child),
-    ),
+    // Lines are connected to objects once those have been measured, so they don't count
+    objects
+      .filter((child) => !isConnectedLine(child))
+      .map((child) =>
+        // What a computed object draws isn't on the slide, so its live values haven't been read yet
+        getObjectBounds(resolveLiveProps(options.getCurrentObject(child) ?? child), options, child),
+      ),
   );
-}
-
-/** Returns where a box in a group's own coordinates is drawn, given where their origin is. */
-function getPlacedBox(
-  { origin: start, size }: BoundingBox,
-  origin: Position,
-  scaleX: number,
-  scaleY: number,
-): BoundingBox {
-  // Negative scales flip the box to the other side of the origin
-  return BoundingBox({
-    origin: Position({
-      x: origin.x + Math.min(start.x * scaleX, (start.x + size.width) * scaleX),
-      y: origin.y + Math.min(start.y * scaleY, (start.y + size.height) * scaleY),
-    }),
-    size: Size({ width: size.width * Math.abs(scaleX), height: size.height * Math.abs(scaleY) }),
-  });
 }

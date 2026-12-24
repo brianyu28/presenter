@@ -163,6 +163,13 @@ describe("LiveRoom", () => {
       code: "log-full",
       about: { type: "respond", input: "word" },
     });
+
+    // The presenter hears about it, until there's room again
+    jest.advanceTimersByTime(1500);
+    expect(presenter.last("presence")?.presence.isFull).toBe(true);
+    await presenter.say({ type: "clear", input: "word" });
+    jest.advanceTimersByTime(1500);
+    expect(presenter.last("presence")?.presence.isFull).toBeUndefined();
   });
 
   it("opens the inputs it can, and says which it can't", async () => {

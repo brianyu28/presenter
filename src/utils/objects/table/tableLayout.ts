@@ -1,6 +1,7 @@
 import { ComputedObjectContext } from "../../../computed/defineObject";
 import { Text } from "../../../objects/Text";
 import { formatNumber } from "../../../text/formatNumber";
+import { getLineBreakIndices } from "../../../text/getLineBreakIndices";
 import { Alignment } from "../../../types/Alignment";
 import { Color } from "../../../types/Color";
 import { SlideObject } from "../../../types/SlideObject";
@@ -14,6 +15,8 @@ export interface TableSpan {
 }
 
 export interface LaidOutColumn extends TableSpan {
+  /** Whether it is too narrow for a word in it, which has to wrap partway through. */
+  readonly breaksWords: boolean;
   readonly key: string;
   readonly title: string;
   readonly alignment: Alignment;
@@ -129,12 +132,15 @@ export function getTableLayout(
   // How wide each column's contents are, and how narrow they can be made by wrapping text
   const natural: number[] = [];
   const narrowest: number[] = [];
+  const words: number[] = [];
   tableColumns.forEach((column, c) => {
     let widest = 0;
     let widestWord = 0;
     const include = (text: string, props?: Partial<Text>) => {
       widest = Math.max(widest, measureText(text, props).width);
-      for (const word of text.split(/\s+/)) {
+      const starts = [0, ...getLineBreakIndices(text)];
+      for (const [i, start] of starts.entries()) {
+        const word = text.slice(start, starts[i + 1]).trim();
         widestWord = Math.max(widestWord, measureText(word, props).width);
       }
     };
@@ -153,7 +159,8 @@ export function getTableLayout(
     }
     // A little extra, so that rounding doesn't wrap text that's exactly as wide as its column
     natural.push(column.width ?? widest + 2 * padding.x + 1);
-    narrowest.push(column.width ?? widestWord + 2 * padding.x + 1);
+    words.push(widestWord + 2 * padding.x + 1);
+    narrowest.push(column.width ?? words[c]!);
   });
   const widths = fitWidths(
     natural,
@@ -201,7 +208,9 @@ export function getTableLayout(
   const columns = tableColumns.map(({ key, title, alignment }, c): LaidOutColumn => {
     const start = x;
     x += widths[c]!;
-    return { key, title, alignment, write: writers[c]!, start, size: widths[c]! };
+    const size = widths[c]!;
+    const breaksWords = size < words[c]!;
+    return { key, title, alignment, write: writers[c]!, start, size, breaksWords };
   });
   return {
     columns,

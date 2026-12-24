@@ -13,6 +13,7 @@ import type {
   WebView,
 } from "presenter";
 
+import { findAncestry } from "../session/objects";
 import { hasTextBox } from "../text/textBox";
 import type { Equation } from "presenter/equation";
 
@@ -29,10 +30,22 @@ const POSITION_KEYS = ["x", "y", "startX", "startY", "endX", "endY"];
 /** The smallest size that something can be dragged to, compared to its original size. */
 const MINIMUM_SCALE = 0.02;
 
-/** Returns the properties that change when an object is moved, given how it looks now. */
-export function getMovement(object: Record<string, unknown>): Record<string, GetValue> {
+/**
+ * Returns the properties that change when an object is moved, given how it looks now, other than for
+ * the ends of a line that follow something else that's moving.
+ */
+export function getMovement(
+  object: Record<string, unknown>,
+  movingObjects: SlideObject[],
+): Record<string, GetValue> {
+  const isMoving = (target: unknown) =>
+    target != null && findAncestry(movingObjects, target as SlideObject) !== null;
+  const followingEnds = [
+    ...(isMoving(object["from"]) ? ["startX", "startY"] : []),
+    ...(isMoving(object["to"]) ? ["endX", "endY"] : []),
+  ];
   return Object.fromEntries(
-    POSITION_KEYS.flatMap((key) => {
+    POSITION_KEYS.filter((key) => !followingEnds.includes(key)).flatMap((key) => {
       const value = object[key];
       const getValue: GetValue = (x, y) =>
         (value as number) + (key.toLowerCase().endsWith("x") ? x : y);

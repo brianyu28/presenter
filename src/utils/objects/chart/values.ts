@@ -7,12 +7,9 @@ const NO_INFO: ChartValueInfo = { series: "", x: "", share: 1 };
 
 /** Returns the most decimal places that any value in a chart is written with. */
 export function getValueDecimals(data: ReadChart): number {
-  return Math.max(
-    0,
-    ...data.series.flatMap(({ points }) =>
-      points.map((point) => (point?.y == null ? 0 : getWrittenDecimals(point.y))),
-    ),
-  );
+  return data.series
+    .flatMap(({ points }) => points)
+    .reduce((most, point) => Math.max(most, getWrittenDecimals(point?.y ?? 0)), 0);
 }
 
 /**

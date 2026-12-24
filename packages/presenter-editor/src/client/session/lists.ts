@@ -51,8 +51,12 @@ export function findItem(
           ];
     });
   });
-  // The largest list is the closest to what's actually on the slide
-  matches.sort((a, b) => Number(a.count > 1) - Number(b.count > 1) || b.size - a.size);
+  // A list that's only made once is better than one that a function makes, which other objects can
+  // use too. Of those, the largest is the closest to what's actually on the slide.
+  matches.sort(
+    (a, b) =>
+      Number(a.count > 1) - Number(b.count > 1) || a.listCount - b.listCount || b.size - a.size,
+  );
   return matches[0] ?? null;
 }
 

@@ -52,14 +52,16 @@ export class ObjectEdits {
       if (objects === null || !this.checkIsOwnCode(objects, "duplicated")) {
         return;
       }
+      const originals = objects.map(({ selected }) => selected.object);
       const copyValues = objects.map(({ selected: { object } }, index): PropertyValues => ({
         // Only one object on a slide can match each one on the next slide
         key: null,
         // Copies aren't animated, so they need to have what animations changed to look the same
         ...source.getAnimatedValues(object),
-        ...(values?.[index] ?? offsetPosition(source.getCurrentState(object), NEW_OBJECT_OFFSET)),
+        ...(values?.[index] ??
+          offsetPosition(source.getCurrentState(object), NEW_OBJECT_OFFSET, originals)),
       }));
-      await source.loadSources(objects.map(({ selected }) => selected.object));
+      await source.loadSources(originals);
       const { path, siblingCount } = objects[0]!.selected;
       const objectCounts = insertion.getObjectCounts();
       const plans = objects.map(({ selected }, index) =>
@@ -370,12 +372,15 @@ export class ObjectEdits {
     const { path, siblingCount } = objects[0]!.selected;
     const founds = getUniqueItems(objects);
     const removedCount = founds.reduce((sum, { count }) => sum + count, 0);
+    const copyCount = founds.reduce((sum, { count, listCount }) => sum + count * listCount, 0);
     const didSucceed = await edits.send(() => api.removeItems(founds.map(({ item }) => item)), {
-      isCorrect: ({ presentation }) =>
-        getSiblingsAtPath(presentation, path).length === siblingCount - removedCount,
+      isCorrect: ({ presentation }) => {
+        // Code in a loop can create some of the objects around it too
+        const count = siblingCount - getSiblingsAtPath(presentation, path).length;
+        return count >= removedCount && count <= copyCount;
+      },
       selection: [],
     });
-    const copyCount = founds.reduce((sum, { count, listCount }) => sum + count * listCount, 0);
     if (didSucceed && copyCount > objects.length) {
       messages.showNote(`Removed ${copyCount} objects that the same code creates.`);
     }

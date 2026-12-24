@@ -14,7 +14,7 @@ import {
 } from "../shared/protocol";
 import { Located, Node, withoutTypes } from "./ast";
 import { getName } from "./bindings";
-import { setAnimationOption } from "./animationOptions";
+import { addToDuration, setAnimationOption } from "./animationOptions";
 import { addProperties, applyChanges } from "./codeEdits";
 import { ComponentCatalog } from "./ComponentCatalog";
 import { Option } from "./componentTypes";
@@ -95,7 +95,11 @@ export class OptionEditor {
       index === ANIMATION_OPTIONS_INDEXES[getCalleeName(call.callee) ?? ""]
     ) {
       setAnimationOption(draft, this.modules, call, key, text);
-    } else {
+    } else if (
+      key === undefined ||
+      argument === undefined ||
+      !addToDuration(draft, this.modules, argument, key, text)
+    ) {
       writeOption(draft, call, option.path, existing, text);
     }
     return this.slideCode.apply(draft);

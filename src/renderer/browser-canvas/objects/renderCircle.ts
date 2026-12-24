@@ -18,7 +18,7 @@ export const renderCircle: BrowserCanvasObjectRenderer<Circle> = ({
 
   const { path, length } = getCirclePath(circle, createPath2D);
 
-  if (targetOpacity < 1 && circle.strokeWidth > 0) {
+  if (targetOpacity < 1 && circle.strokeWidth > 0 && circle.strokeColor.alpha > 0) {
     // Clip fill to an inset path so it doesn't extend under the stroke,
     // avoiding the visual artifact on semi-transparent circles.
     const insetFillPath = getCircleInsetFillPath(circle, createPath2D);

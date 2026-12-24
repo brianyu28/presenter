@@ -27,8 +27,9 @@ const SEPARATORS = new RegExp(
     // An equation, which has to end on the slide that it starts on
     /^[ \t]*\$\$((?:(?!\$\$|^---[ \t]*$)[\s\S])+)\$\$[ \t]*$/,
     /^::([\w-]+)::[ \t]*$/,
-    // A new slide, with its options if they're right after it. Prettier adds a blank line first.
-    /^---[ \t]*$(?:\n\n?((?:[\w-]+:(?!\/\/).*\n)+)---[ \t]*$)?/,
+    // A new slide, with its options and any comments, if they're right after it. Prettier adds a
+    // blank line first.
+    /^---[ \t]*$(?:\n\n?((?:[\w-]+:(?!\/\/).*\n(?:#.*\n)*)+)---[ \t]*$)?/,
   ]
     .map(({ source }) => source)
     .join("|"),
@@ -37,7 +38,14 @@ const SEPARATORS = new RegExp(
 
 /** Splits a Markdown file into slides, and takes out what isn't Markdown, like comments. */
 export function splitMarkdownSlides(source: string): MarkdownSlideSource[] {
-  const text = source.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n");
+  const text = source
+    .replace(/^\uFEFF/, "")
+    .replace(/\r\n?/g, "\n")
+    // Comments before a slide's first option look like headings, except at the start of a file
+    .replace(
+      /^(---[ \t]*\n)((?:#.*\n)+)([\w-]+:(?!\/\/).*\n)(?=(?:(?:[\w-]+:(?!\/\/).*|#.*)\n)*---[ \t]*(?:\n|$))/,
+      "$1$3$2",
+    );
   let pieces: MarkdownPiece[] = [];
   const slides: MarkdownSlideSource[] = [{ line: 1, options: {}, pieces }];
   let end = 0;
@@ -83,7 +91,7 @@ export function splitMarkdownSlides(source: string): MarkdownSlideSource[] {
 function parseOptions(source: string): Record<string, string> {
   const entries = source
     .split("\n")
-    .filter((line) => line !== "")
+    .filter((line) => line !== "" && !line.startsWith("#"))
     .map((line) => {
       const colon = line.indexOf(":");
       const value = line.slice(colon + 1).trim();

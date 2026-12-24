@@ -21,6 +21,10 @@ export type TextTarget =
       readonly in?: TextTarget;
     };
 
+/** Two characters of the same word, in a language that puts spaces between them. */
+const IN_WORD =
+  /^(?:(?![\p{sc=Han}\p{sc=Hira}\p{sc=Kana}\p{sc=Thai}\p{sc=Laoo}\p{sc=Khmr}\p{sc=Mymr}])[\p{L}\p{N}_]){2}$/u;
+
 /** Returns every place that text appears as whole words, or that a regular expression matches. */
 export function findTextMatches(
   text: string,
@@ -39,8 +43,7 @@ export function findTextMatches(
   }
 
   // "key" doesn't match inside "monkey"
-  const isInWord = (offset: number) =>
-    /^[\p{L}\p{N}_]{2}$/u.test(text.slice(offset - 1, offset + 1));
+  const isInWord = (offset: number) => IN_WORD.test(text.slice(offset - 1, offset + 1));
   const matches: TextRange[] = [];
   let start = pattern === "" ? -1 : searched.indexOf(pattern, within.start);
   while (start !== -1) {

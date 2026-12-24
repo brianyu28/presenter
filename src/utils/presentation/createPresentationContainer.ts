@@ -1,3 +1,4 @@
+import { getFullscreenElement } from "../../renderer/browser-canvas/utils/controls/fullscreen";
 import { Presentation } from "../../types/Presentation";
 import { isFullBodyPresentation } from "./isFullBodyPresentation";
 
@@ -44,6 +45,24 @@ export function createPresentationContainer(
       .addEventListener("change", () => updateContainerSize(container, targetAspectRatio), {
         signal,
       });
+  } else {
+    // The element that it's in goes full screen, where it fits the slide and centers it
+    const ratio = presentation.size.width / presentation.size.height;
+    const update = () =>
+      Object.assign(
+        container.style,
+        getFullscreenElement() === root
+          ? {
+              position: "absolute",
+              inset: "0",
+              margin: "auto",
+              width: `min(100%, 100vh * ${ratio})`,
+              height: `min(100%, 100vw / ${ratio})`,
+            }
+          : { position: "relative", inset: "", margin: "", width: "100%", height: "" },
+      );
+    document.addEventListener("fullscreenchange", update, { signal });
+    document.addEventListener("webkitfullscreenchange", update, { signal });
   }
 
   return container;

@@ -84,7 +84,8 @@ export function drawSlide({
   ctx.context.scale(resolution, resolution);
 
   ctx.context.fillStyle = getRgbStringForColor(backgroundColor);
-  ctx.context.fillRect(0, 0, size.width, size.height);
+  // Up to a pixel more than the slide, since a canvas can only have a whole number of them
+  ctx.context.fillRect(0, 0, size.width + 1 / resolution, size.height + 1 / resolution);
 
   ctx.context.translate((size.width * (1 - scale)) / 2, (size.height * (1 - scale)) / 2);
   ctx.context.scale(scale, scale);

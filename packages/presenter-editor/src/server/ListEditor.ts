@@ -3,7 +3,7 @@ import type { CallExpression } from "@babel/types";
 import { Api, HistoryState, ListItem, ListSite } from "../shared/protocol";
 import { Located, withoutTypes } from "./ast";
 import { getName } from "./bindings";
-import { getStartWithComments, getTrailingComment, hasComment, isLastOnLine } from "./comments";
+import { COMMA, getStartWithComments, getTrailingComment, isLastOnLine } from "./comments";
 import { findDeclaration } from "./declarations";
 import { EditorError } from "./EditorError";
 import { getItemsCode, removeFromList, removeStatement } from "./listEdits";
@@ -55,14 +55,16 @@ export class ListEditor {
             file === slideModule.file &&
             (newCode.includes(`"${source}"`) || newCode.includes(`'${source}'`)),
         );
-        const isUsedElsewhere = this.modules
-          .getAll()
-          .some(
-            (other) =>
-              other.file !== module.file &&
-              other.file !== slideModule.file &&
-              [...other.imports.values()].includes(slideModule.file),
-          );
+        const isUsedElsewhere =
+          this.slideFiles.isImported(slideModule.file, module.file) ||
+          this.modules
+            .getAll()
+            .some(
+              (other) =>
+                other.file !== module.file &&
+                other.file !== slideModule.file &&
+                [...other.imports.values()].includes(slideModule.file),
+            );
         if (isImportedHere || isUsedElsewhere) {
           kept.push(this.slideFiles.getDisplayPath(slideModule.file));
           return [];
@@ -193,20 +195,24 @@ export class ListEditor {
     }
     const children = objects.elements as Located[];
     const { code } = module;
-    const texts = children.map((child) => code.slice(getStartWithComments(code, child), child.end));
-    if (texts.length === 0) {
+    if (children.length === 0) {
       removeFromList(draft.output, module.code, this.slideCode.getItem(item).elements, [element]);
     } else {
       const lineStart = code.lastIndexOf("\n", element.start) + 1;
       const indent = /^[^\S\n]*/.exec(code.slice(lineStart))![0];
-      const hasComments = texts.some(hasComment);
-      // Comments start on a line of their own, so that they stay with the objects that they're for
-      const isOnOwnLine = code.slice(lineStart, element.start).trim() === "";
-      const start = hasComments && !isOnOwnLine ? `\n${indent}` : "";
+      const itemsCode = getItemsCode(code, children, indent);
+      const comma = COMMA.exec(code.slice(element.end));
+      if (itemsCode.endsWith("\n") && comma !== null) {
+        // The last object has a comma already
+        const commaEnd = element.end + comma[0].length;
+        draft.output.remove(commaEnd - 1, commaEnd);
+      }
+      const isFirstOnLine = code.slice(lineStart, element.start).trim() === "";
+      const text = isFirstOnLine ? itemsCode.trimStart() : itemsCode;
       draft.output.update(
         element.start,
         element.end,
-        start + texts.join(hasComments ? `,\n${indent}` : ", "),
+        isLastOnLine(code, element) ? text.trimEnd() : text,
       );
     }
     if (declaration !== null) {

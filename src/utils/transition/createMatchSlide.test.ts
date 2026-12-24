@@ -2,6 +2,7 @@ import { FadeIn } from "../../animations/FadeIn";
 import { defineObject } from "../../computed/defineObject";
 import { Circle } from "../../objects/Circle";
 import { Group } from "../../objects/Group";
+import { Line } from "../../objects/Line";
 import { Rectangle } from "../../objects/Rectangle";
 import { UnifiedCanvasContext } from "../../renderer/browser-canvas/types/UnifiedCanvasContext";
 import { MatchTransition } from "../../transitions/MatchTransition";
@@ -98,8 +99,8 @@ describe("createMatchSlide", () => {
       Slide({ objects: [fitted([box("a", 0)])] }),
       Slide({ objects: [fitted([box("a", 100), box("b", 300)])] }),
     );
-    expect(draw(0)).toMatchObject([{ x: 500, width: 100 }]);
-    expect(draw(DURATION)).toMatchObject([{ x: 400, width: 300 }]);
+    expect(draw(0)).toMatchObject([{ x: 500, boxX: 0, width: 100 }]);
+    expect(draw(DURATION)).toMatchObject([{ x: 500, boxX: 100, width: 300 }]);
   });
 
   test("keeps an object in place when its anchor changes", () => {
@@ -138,6 +139,16 @@ describe("createMatchSlide", () => {
     // One link matches, and the other is leaving
     expect(draw(0)).toMatchObject([{ x: 0 }, { opacity: 1 }, { opacity: 0.5 }]);
     expect(draw(0).map((object) => object.to)).toEqual([undefined, to, to]);
+  });
+
+  test("a line that was detached on the old slide stays where it was", () => {
+    const box = Rectangle({ width: 100, height: 100 });
+    const line = Line({ from: box, endX: 500, endY: 50, gap: 0 });
+    const draw = drawTransition(
+      Slide({ objects: [box, line], animations: [Animate(line, { from: null })] }),
+      Slide({ objects: [] }),
+    );
+    expect(draw(0)[1]).toMatchObject({ startX: 100, startY: 50, endX: 500, endY: 50 });
   });
 
   test("fades a new background in over the old one", () => {

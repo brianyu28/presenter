@@ -35,7 +35,9 @@ export class ScreenResolution {
   follow(canvas: HTMLCanvasElement, size: Size, onChange: () => void, signal: AbortSignal): void {
     const fit = () => {
       this.timeScreen();
-      const width = Math.round(canvas.getBoundingClientRect().width * window.devicePixelRatio);
+      // Whichever is larger, since it may be growing into place, or be in something that's scaled up
+      const shownWidth = Math.max(canvas.offsetWidth, canvas.getBoundingClientRect().width);
+      const width = Math.round(shownWidth * window.devicePixelRatio);
       const limit = MAX_PIXELS / Math.max(size.width, size.height);
       const resolution = Math.min(width / size.width, limit);
       const isChanged = resolution > 0 && resolution !== this.still;

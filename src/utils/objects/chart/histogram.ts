@@ -41,9 +41,18 @@ function getRoundEdges(values: readonly number[], count: number): number[] {
   }
   const low = values.reduce((a, b) => Math.min(a, b));
   const high = values.reduce((a, b) => Math.max(a, b));
-  const step = getRoundStep(high - low, count);
-  const first = Math.floor(low / step + 1e-9);
-  const last = Math.max(first + 1, Math.ceil(high / step - 1e-9));
+  const getEnds = (step: number): [first: number, last: number] => {
+    const first = Math.floor(low / step + 1e-9);
+    return [first, Math.max(first + 1, Math.ceil(high / step - 1e-9))];
+  };
+  // Values on both sides of zero always take two bins
+  const mostBins = Math.max(count, low < 0 && high > 0 ? 2 : 1);
+  let step = getRoundStep(high - low, count);
+  let [first, last] = getEnds(step);
+  while (last - first > mostBins) {
+    step = getRoundStep(step * 1.5, 1);
+    [first, last] = getEnds(step);
+  }
   // Rounded so that edges like 0.3 aren't off by a rounding error, which values could land beside
   return Array.from({ length: last - first + 1 }, (_, i) =>
     Number(((first + i) * step).toPrecision(12)),

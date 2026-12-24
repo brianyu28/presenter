@@ -85,7 +85,8 @@ export function renameVariable(
       parent?.type === "ExportSpecifier" && (parent.exported as Located).start === reference.start;
     output.update(
       reference.start,
-      reference.end,
+      // The end of a declaration's name is after its type
+      reference.start + variable.name.length,
       isExport ? `${name} as ${variable.name}` : getRenamedCode(parent, variable.name, name),
     );
   }

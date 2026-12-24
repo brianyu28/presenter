@@ -13,6 +13,7 @@ import { RelayServer, startRelayServer } from "../live/node/startRelayServer";
 import { startTunnel, Tunnel } from "../live/node/startTunnel";
 import { LiveCredential } from "../live/protocol/messages";
 import { parseDuration } from "../live/relay/parseDuration";
+import { ADMIN_API_PATH } from "../live/relay/routes";
 import {
   MARKDOWN_ERROR_EVENT,
   PresenterMarkdownOptions,
@@ -83,6 +84,7 @@ export function presenter(options: PresenterPluginOptions = {}): Plugin {
         dataDirectory: join(getDataDirectory(root), "live"),
         expireAfter: parseDuration(liveOptions.expireAfter ?? "30d"),
       });
+      writeFileSync(join(getDataDirectory(root), "relay-port"), String(started.port));
       log(`relay at ${colorUrl(started.networkUrl ?? `http://localhost:${started.port}`)}`);
       if (liveOptions.tunnel ?? isTrue(env.PRESENTER_TUNNEL)) {
         openTunnel().catch((error: unknown) =>
@@ -96,15 +98,27 @@ export function presenter(options: PresenterPluginOptions = {}): Plugin {
   };
 
   const openTunnel = (): Promise<Tunnel> => {
-    tunnel ??= (async () => {
+    if (tunnel !== null) {
+      return tunnel;
+    }
+    const opening = (async () => {
       const server = await startRelay();
       const started = await startTunnel(server.port);
       server.setPublicUrl(started.url);
       log(`tunnel open at ${colorUrl(started.url)}`);
+      void started.closed.then(() => {
+        // It's cleared before being closed on purpose
+        if (tunnel === opening) {
+          tunnel = null;
+          server.setPublicUrl(null);
+          log("the tunnel stopped, so phones on other networks can't join", true);
+        }
+      });
       return started;
     })();
-    tunnel.catch(() => (tunnel = null));
-    return tunnel;
+    tunnel = opening;
+    opening.catch(() => (tunnel = null));
+    return opening;
   };
 
   const closeTunnel = async (): Promise<void> => {
@@ -142,6 +156,11 @@ export function presenter(options: PresenterPluginOptions = {}): Plugin {
         tunnelPath: null,
         tunnel: false,
       };
+    }
+    const runningUrl = relay === null ? await findRunningRelay(config!.root) : null;
+    if (runningUrl !== null) {
+      const credential = { secret: getLocalRelaySecret(config!.root) };
+      return { url: runningUrl, credential, tunnelPath: null, tunnel: false };
     }
     const server = await startRelay();
     return {
@@ -307,6 +326,26 @@ function getLocalRelaySecret(root: string): string {
   const secret = randomBytes(24).toString("base64url");
   writeFileSync(path, `${secret}\n`, { mode: 0o600 });
   return secret;
+}
+
+/**
+ * Returns the address of a relay that another dev server for this project is running, if one is.
+ * It's used instead of a second one, which would save over its responses.
+ */
+async function findRunningRelay(root: string): Promise<string | null> {
+  try {
+    const port = readFileSync(join(getDataDirectory(root), "relay-port"), "utf8").trim();
+    const url = `http://localhost:${port}`;
+    const response = await fetch(`${url}${ADMIN_API_PATH}/rooms`, {
+      headers: { Authorization: `Bearer ${getLocalRelaySecret(root)}` },
+      signal: AbortSignal.timeout(1000),
+    });
+    // Another program could be using the port since
+    const { rooms } = (await response.json()) as { rooms?: unknown };
+    return Array.isArray(rooms) ? url : null;
+  } catch {
+    return null;
+  }
 }
 
 function isTrue(value: string | undefined): boolean {

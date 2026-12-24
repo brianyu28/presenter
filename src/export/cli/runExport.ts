@@ -1,4 +1,5 @@
 import { execFile } from "child_process";
+import { statSync } from "fs";
 import { homedir } from "os";
 import path from "path";
 import { promisify } from "util";
@@ -79,8 +80,19 @@ async function exportProject(
   } = config;
 
   const name = presentation.title.replace(/[/\\:*?"<>|]/g, "-").trim() || "Presentation";
-  const getOutputPath = (filename: string) =>
-    path.resolve(root, expandHome(output ?? path.join(outputDirectory, filename)));
+  const getOutputPath = (suffix: string, extension: string = "") => {
+    const filename = `${name}${suffix}${extension}`;
+    if (output === undefined) {
+      return path.resolve(root, expandHome(outputDirectory), filename);
+    }
+    const target = path.resolve(root, expandHome(output));
+    const isFolder =
+      /[/\\]$/.test(output) || statSync(target, { throwIfNoEntry: false })?.isDirectory();
+    if (extension !== "" && isFolder) {
+      return path.join(target, filename);
+    }
+    return path.extname(target) === "" ? target + extension : target;
+  };
   const resolution = width === undefined ? 1 : width / presentation.size.width;
 
   // Warnings are shown before anything else, since a progress line would be drawn over them
@@ -89,7 +101,7 @@ async function exportProject(
 
   switch (type) {
     case "pdf": {
-      const filename = getOutputPath(`${name}.pdf`);
+      const filename = getOutputPath("", ".pdf");
       await new PDFRenderer({
         author,
         objectRenderers: await getObjectRenderers(project, browserPath),
@@ -100,7 +112,7 @@ async function exportProject(
     }
 
     case "powerpoint": {
-      const filename = getOutputPath(`${name}.pptx`);
+      const filename = getOutputPath("", ".pptx");
       await new PowerPointRenderer({
         canvasObjectRenderers: await getObjectRenderers(project, browserPath),
         objectRenderers: powerPointObjectRenderers ?? {},
@@ -111,10 +123,10 @@ async function exportProject(
     }
 
     case "images": {
-      const directory = getOutputPath(`${name} images`);
+      const directory = getOutputPath(" images");
       await new ImageRenderer({
         imageFormat,
-        objectRenderers: await getObjectRenderers(project, browserPath),
+        objectRenderers: await getObjectRenderers(project, browserPath, resolution),
         presentation,
         resolution,
         resourcePathPrefix,
@@ -150,17 +162,17 @@ async function exportProject(
       };
 
       if (type === "frames") {
-        const directory = getOutputPath(`${name} frames`);
+        const directory = getOutputPath(" frames");
         await exportFrames(project, browserPath, directory, { ...frameOptions, imageFormat });
         return directory;
       }
-      const filename = getOutputPath(`${name}.mp4`);
+      const filename = getOutputPath("", ".mp4");
       await exportVideo(project, browserPath, filename, frameOptions);
       return filename;
     }
 
     case "notes": {
-      const directory = getOutputPath(`${name} notes`);
+      const directory = getOutputPath(" notes");
       const notesFilename = `${name}.typ`;
       await new NotesRenderer({
         author,

@@ -400,10 +400,9 @@ export class PropertyEdits {
         const { a, b, c, d } = transform;
         const { x, y } = new DOMMatrix([a, b, c, d, 0, 0]).inverse().transformPoint(movement);
         return Object.fromEntries(
-          Object.entries(getMovement(source.getEditedState(object))).map(([key, getValue]) => [
-            key,
-            getValue(x, y, false),
-          ]),
+          Object.entries(getMovement(source.getEditedState(object), objects)).map(
+            ([key, getValue]) => [key, getValue(x, y, false)],
+          ),
         );
       });
       if (values.every((other) => Object.keys(other).length === 0)) {

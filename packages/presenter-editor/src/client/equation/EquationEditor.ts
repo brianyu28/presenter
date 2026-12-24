@@ -38,7 +38,7 @@ export class EquationEditor {
     await source.loadSources([object]);
     const bounds = this.editor.session?.hitTester.getBounds(object);
     const canvasRect = this.editor.session?.renderer.state.canvas?.getBoundingClientRect();
-    const latex = source.getCurrentState(object)["latex"];
+    const latex = source.getEditedState(object)["latex"];
     if (!bounds || !canvasRect || typeof latex !== "string") {
       return;
     }
@@ -163,7 +163,7 @@ export class EquationEditor {
   private isStillSelected(initialLatex: string, typed: string): boolean {
     const { messages, selection, source } = this.editor;
     const main = selection.getAll().length === 1 ? selection.main : null;
-    if (main !== null && source.getCurrentState(main.object)["latex"] === initialLatex) {
+    if (main !== null && source.getEditedState(main.object)["latex"] === initialLatex) {
       return true;
     }
     void navigator.clipboard.writeText(typed).catch(() => {});

@@ -21,6 +21,7 @@ export function fitSlideLayers(
   layers: readonly SlideLayer[],
   size: Size,
   container: HTMLElement,
+  onResize: () => void = () => {},
 ): () => void {
   const resize = (width: number) => {
     for (const { content } of layers) {
@@ -37,6 +38,7 @@ export function fitSlideLayers(
   }
   const observer = new ResizeObserver(([entry]) => {
     resize(entry?.contentRect.width ?? container.clientWidth);
+    onResize();
   });
   observer.observe(container);
   return () => observer.disconnect();

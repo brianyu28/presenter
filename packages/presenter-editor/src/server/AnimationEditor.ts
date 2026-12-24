@@ -13,7 +13,7 @@ import {
 import { setAnimationOption } from "./animationOptions";
 import { getVariables, Located, walk, withoutTypes } from "./ast";
 import { findBinding, getName } from "./bindings";
-import { getStartWithComments } from "./comments";
+import { getStartWithComments, getTrailingComment } from "./comments";
 import { insertAfterItem, insertBeforeItem, insertIntoList, removeFromList } from "./listEdits";
 import { getUnusedName, getVariableName } from "./names";
 import { ANIMATION_OPTIONS_INDEXES, isPresenterCall, PRESENTER } from "./presenterApi";
@@ -100,20 +100,20 @@ export class AnimationEditor {
     }
     const { element } = found;
     const { code } = module;
-    const getText = (node: Located) => code.slice(node.start, node.end);
-    const getComments = (node: Located) => {
+    const getText = (node: Located, text = code.slice(node.start, node.end)) => {
       const comments = code.slice(getStartWithComments(code, node), node.start);
-      return comments && `\n${comments}`;
+      const trailing = getTrailingComment(code, node);
+      // On the same line, what's next would be part of the comment
+      return `${comments && `\n${comments}`}${text}${trailing ? ` ${trailing.text}\n` : ""}`;
     };
     const value = withoutTypes(element);
     const isWholeBuild = part === null;
     const isArray = isWholeBuild && value.type === "ArrayExpression";
-    const texts = isArray
-      ? (value.elements as Located[]).map((node) => getComments(node) + getText(node))
-      : [(isWholeBuild && build.isList ? "..." : "") + getText(element)];
-    texts[0] = getComments(element) + (texts[0] ?? "");
+    const text = isArray
+      ? (value.elements as Located[]).map((node) => getText(node)).join(", ")
+      : (isWholeBuild && build.isList ? "..." : "") + code.slice(element.start, element.end);
     this.remove(draft, build, found);
-    this.insert(draft, call, place, texts);
+    this.insert(draft, call, place, [getText(element, text)]);
     return this.slideCode.apply(draft);
   }
 
@@ -517,11 +517,9 @@ export class AnimationEditor {
     if (place.type === "build") {
       const builds = isSeparate
         ? texts
-        : [
-            texts.length === 1
-              ? texts[0]!.replace(/^((?:\s|\/\/[^\n]*\n|\/\*(?:[^*]|\*(?!\/))*\*\/)*)\.\.\./, "$1")
-              : `[${texts.join(", ")}]`,
-          ];
+        : texts.map((text) =>
+            text.replace(/^((?:\s|\/\/[^\n]*\n|\/\*(?:[^*]|\*(?!\/))*\*\/)*)\.\.\./, "$1"),
+          );
       if (place.after !== null) {
         insertAfterItem(output, code, getItem(place.after).element, builds);
         return;

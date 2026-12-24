@@ -69,6 +69,8 @@ export async function renderInBrowser(
 
   const server = await vite.createServer({
     ...viteConfig,
+    // Where the presentation will be hosted doesn't matter here
+    base: "/",
     // Keep this separate from the cache of a server that's already running
     cacheDir: path.join(root, "node_modules/.vite-presenter-export"),
     optimizeDeps: {

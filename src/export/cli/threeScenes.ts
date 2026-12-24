@@ -1,34 +1,53 @@
 import { ThreeObjectType } from "../../3d/objects/ThreeObjectType";
 import { ThreeScene } from "../../3d/objects/ThreeScene";
 import { renderThreeSceneFallback } from "../../3d/renderers/renderThreeSceneFallback";
+import { isComputedObject } from "../../computed/defineObject";
+import { expandComputedObject } from "../../computed/expandComputedObject";
+import { resolveLiveProps } from "../../live/values/resolveLiveValues";
 import { Image } from "../../objects/Image";
 import { renderImage } from "../../renderer/browser-canvas/objects/renderImage";
-import { BrowserCanvasObjectRenderer } from "../../renderer/browser-canvas/types/BrowserCanvasObjectRenderer";
+import {
+  BrowserCanvasObjectRenderer,
+  BrowserCanvasObjectRendererArgs,
+} from "../../renderer/browser-canvas/types/BrowserCanvasObjectRenderer";
 import { UnifiedImage } from "../../renderer/browser-canvas/types/UnifiedImage";
 import { Presentation } from "../../types/Presentation";
-import { Slide } from "../../types/Slide";
 import { SlideObject } from "../../types/SlideObject";
-import { getInitialObjectState } from "../../utils/presentation/getObjectState";
+import { getObjectChildren } from "../../utils/presentation/getObjectChildren";
+import { getPresentationObjects } from "../../utils/presentation/getPresentationObjects";
 
-/** Returns the 3D scenes on a slide, including those inside of groups. */
-export function getThreeScenes(slide: Slide): SlideObject[] {
-  return Array.from(getInitialObjectState(slide).keys()).filter(
+type SceneArgs = BrowserCanvasObjectRendererArgs<ThreeScene>;
+
+export function hasThreeScenes(presentation: Presentation): boolean {
+  return getPresentationObjects(presentation).some(
     ({ objectType }) => objectType === ThreeObjectType.SCENE,
   );
 }
 
-export function hasThreeScenes({ slides }: Presentation): boolean {
-  return slides.some((slide) => getThreeScenes(slide).length > 0);
+/** Identifies a 3D scene as it appears in one build, the same way in Node.js and the browser. */
+export function getSceneKey({ slides }: Presentation, args: SceneArgs): string {
+  const { buildIndex, originalObject, slide } = args;
+  const sceneIndex = findScenes(slide.objects, args).indexOf(originalObject);
+  return [slides.indexOf(slide), buildIndex, sceneIndex].join("-");
 }
 
-/** Identifies a 3D scene as it appears in one build, the same way in Node.js and the browser. */
-export function getSceneKey(
-  { slides }: Presentation,
-  slide: Slide,
-  buildIndex: number,
-  scene: SlideObject,
-): string {
-  return [slides.indexOf(slide), buildIndex, getThreeScenes(slide).indexOf(scene)].join("-");
+/** Returns the scenes among objects as they are now, including ones in what they contain or draw. */
+function findScenes(objects: readonly SlideObject[], args: SceneArgs): SlideObject[] {
+  return objects.flatMap((original) => {
+    const object = args.getCurrentObject(original) ?? resolveLiveProps(original);
+    if (object.objectType === ThreeObjectType.SCENE) {
+      return [original];
+    }
+    try {
+      const children = isComputedObject(object)
+        ? expandComputedObject(original, object, args)
+        : getObjectChildren(object);
+      return findScenes(children, args);
+    } catch {
+      // Drawing the object reports what went wrong
+      return [];
+    }
+  });
 }
 
 /** Returns a renderer that draws images of 3D scenes, or fallback images for any without one. */
@@ -37,14 +56,13 @@ export function createSceneImageRenderer(
   imageBySceneKey: Record<string, UnifiedImage>,
 ): BrowserCanvasObjectRenderer<ThreeScene> {
   return (args) => {
-    const { buildIndex, object: scene, originalObject, slide } = args;
-    const sceneKey = getSceneKey(presentation, slide, buildIndex, originalObject);
+    const sceneKey = getSceneKey(presentation, args);
     if (imageBySceneKey[sceneKey] === undefined) {
       renderThreeSceneFallback(args);
       return;
     }
 
-    const { anchor, height, opacity, width, x, y } = scene;
+    const { anchor, height, opacity, width, x, y } = args.object;
     renderImage({
       ...args,
       imageById: imageBySceneKey,

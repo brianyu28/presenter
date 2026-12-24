@@ -8,7 +8,8 @@ export function createCanvasElement(size: Size): HTMLCanvasElement {
 
   canvas.style.position = "absolute";
   canvas.style.width = "100%";
-  canvas.style.height = "100%";
+  // Its number of pixels is rounded, so isn't quite the slide's shape
+  canvas.style.aspectRatio = `${size.width} / ${size.height}`;
 
   return canvas;
 }

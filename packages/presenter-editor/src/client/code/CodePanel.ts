@@ -209,7 +209,7 @@ export class CodePanel {
 
   /** Whether there's typing that hasn't been saved yet */
   get isDirty(): boolean {
-    return this.codeFile !== null && this.input.value !== this.savedCode;
+    return this.codeFile !== null && this.input.value !== withoutReturns(this.savedCode);
   }
 
   setOpen(isOpen: boolean): void {
@@ -247,7 +247,8 @@ export class CodePanel {
     if (this.place !== place || this.isDirty) {
       return;
     }
-    const isSameCode = codeFile.code === this.input.value && codeFile.file === this.codeFile?.file;
+    const isSameCode =
+      withoutReturns(codeFile.code) === this.input.value && codeFile.file === this.codeFile?.file;
     this.codeFile = codeFile;
     this.savedCode = codeFile.code;
     this.empty.hidden = true;
@@ -290,7 +291,9 @@ export class CodePanel {
       this.saveTimer = window.setTimeout(() => void this.save(), SAVE_DELAY);
       return;
     }
-    const code = this.input.value;
+    // A file with Windows line endings keeps them
+    const { value } = this.input;
+    const code = this.savedCode.includes("\r\n") ? value.replaceAll("\n", "\r\n") : value;
     this.isSaving = true;
     this.setStatus("Saving…");
     let result: CodeSaveResult | null = null;
@@ -398,7 +401,7 @@ export class CodePanel {
 
   /** Shades the lines of the code for what's selected. */
   private showMarker({ end, start }: Range): void {
-    const code = this.input.value;
+    const code = this.savedCode;
     const firstLine = getLineAt(code, start);
     const lastLine = getLineAt(code, Math.max(start, end - 1));
     const lineHeight = this.getLineHeight();
@@ -409,7 +412,7 @@ export class CodePanel {
   }
 
   private scrollTo({ start }: Range): void {
-    const line = getLineAt(this.input.value, start);
+    const line = getLineAt(this.savedCode, start);
     const top = (line - 1) * this.getLineHeight();
     this.input.scrollTop = Math.max(0, top - this.input.clientHeight / 3);
     this.input.scrollLeft = 0;
@@ -432,6 +435,11 @@ export class CodePanel {
     this.status.replaceChildren(text, ...(action ? [action] : []));
     this.status.classList.toggle("error", isError);
   }
+}
+
+/** Returns code how a text box has it, where every line break is `\n`. */
+function withoutReturns(code: string): string {
+  return code.replace(/\r\n?/g, "\n");
 }
 
 function getLineAt(code: string, offset: number): number {

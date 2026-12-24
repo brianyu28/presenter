@@ -18,7 +18,7 @@ export const renderRectangle: BrowserCanvasObjectRenderer<Rectangle> = ({
 
   const { path, length } = getRectanglePath(rectangle, createPath2D);
 
-  if (targetOpacity < 1 && rectangle.strokeWidth > 0) {
+  if (targetOpacity < 1 && rectangle.strokeWidth > 0 && rectangle.strokeColor.alpha > 0) {
     // Clip fill to an inset path so it doesn't extend under the stroke.
     const insetFillPath = getRectangleInsetFillPath(rectangle, createPath2D);
     if (insetFillPath !== undefined) {

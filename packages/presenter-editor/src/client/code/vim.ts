@@ -40,7 +40,9 @@ type Parse = "pending" | "done";
 const INDENT = "  ";
 /** The second key of zz, zt, and zb, and where each puts the cursor's line */
 const SCROLL_PLACES: Record<string, ScrollPlace> = { z: "center", t: "top", b: "bottom" };
-const OPERATORS = "dcy<>";
+const OPERATORS = ["d", "c", "y", "<", ">"];
+/** Operators that do nothing, though the motion after them is still part of them */
+const UNSUPPORTED_OPERATORS = ["=", "gc", "gq", "gu", "gw", "gU", "g~", "g?"];
 
 export class Vim {
   private mode: VimModeName = "normal";
@@ -271,8 +273,9 @@ export class Vim {
       }
     };
 
-    if (OPERATORS.includes(key)) {
-      return this.runOperator(key, rest, count, keys);
+    const operator = key === "g" ? key + (rest[0] ?? "") : key;
+    if ([...OPERATORS, ...UNSUPPORTED_OPERATORS].includes(operator)) {
+      return this.runOperator(operator, rest.slice(operator.length - 1), count, keys);
     }
     switch (key) {
       case "i":
@@ -448,7 +451,7 @@ export class Vim {
     const text = this.input.value;
     const position = this.head;
     let range: { start: number; end: number; isLinewise: boolean } | null;
-    if (motionKeys[0] === operator) {
+    if (motionKeys[0] === operator.at(-1)) {
       const lastLine = moveLines(text, position, steps - 1);
       range = { start: getLineStart(text, position), end: lastLine, isLinewise: true };
     } else if (motionKeys[0] === "i" || motionKeys[0] === "a") {
@@ -486,7 +489,7 @@ export class Vim {
           ? { start: getLineStart(text, start), end: Math.max(position, end), isLinewise: true }
           : { start, end: last + (isInclusive ? 1 : 0), isLinewise: false };
     }
-    if (range === null) {
+    if (range === null || !OPERATORS.includes(operator)) {
       return "done";
     }
     if (operator !== "y" && !this.isReplaying) {
@@ -828,8 +831,16 @@ export class Vim {
         const reversed: Record<string, string> = { f: "F", F: "f", t: "T", T: "t" };
         return this.find(key === ";" ? findKey : reversed[findKey]!, char, times);
       }
+      // Other commands do nothing, though the keys after them are still part of them
+      case "/":
+      case "?":
+      case ":":
+        return rest.at(-1) === "<CR>" ? null : "pending";
+      case "R":
+        // Everything until Escape
+        return "pending";
       default:
-        return null;
+        return /^["'`@[\]mqrZ]$/.test(key) && rest.length === 0 ? "pending" : null;
     }
   }
 

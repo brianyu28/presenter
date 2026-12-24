@@ -6,7 +6,7 @@ import { DEFAULT_OBJECT_RENDERERS } from "../renderer/browser-canvas/utils/defau
 import { Presentation } from "../types/Presentation";
 import { Slide } from "../types/Slide";
 import { BrowserImageRenderer } from "./browser-image-renderer/BrowserImageRenderer";
-import { getSceneKey, getThreeScenes } from "./cli/threeScenes";
+import { getSceneKey, hasThreeScenes } from "./cli/threeScenes";
 import type { BrowserTask } from "./cli/types";
 import { ExportConfig } from "./types/ExportConfig";
 
@@ -64,12 +64,12 @@ export async function renderPage({
   }
 
   try {
-    await send("loaded");
     const presentation = await loadPresentation();
+    await send("loaded");
     const objectRenderers = { ...DEFAULT_OBJECT_RENDERERS, ...config.objectRenderers };
 
     if (task.type === "scenes") {
-      await renderScenes(presentation, objectRenderers, (name, image) =>
+      await renderScenes(presentation, objectRenderers, task.resolution, (name, image) =>
         send("image", image, name),
       );
     } else {
@@ -110,6 +110,7 @@ function formatLogPart(part: unknown): string {
 async function renderScenes(
   presentation: Presentation,
   objectRenderers: Record<string, BrowserCanvasObjectRenderer<any>>,
+  resolution: number,
   onRenderScene: (sceneKey: string, image: Blob) => Promise<void>,
 ): Promise<void> {
   const renderScene = objectRenderers[ThreeObjectType.SCENE];
@@ -117,22 +118,22 @@ async function renderScenes(
 
   const renderAndCaptureScene: BrowserCanvasObjectRenderer<any> = (args) => {
     renderScene?.(args);
-    const canvas = getRenderedThreeSceneCanvas(args.originalObject as ThreeScene);
+    const canvas = getRenderedThreeSceneCanvas(args.originalObject as ThreeScene, resolution);
     if (canvas !== null) {
-      const { buildIndex, originalObject, slide } = args;
-      canvasBySceneKey.set(getSceneKey(presentation, slide, buildIndex, originalObject), canvas);
+      canvasBySceneKey.set(getSceneKey(presentation, args), canvas);
     }
   };
 
   // Leave out slides without any scenes, but keep the position of every other slide
   const emptySlide = Slide({ isEndKey: false });
   const slides = presentation.slides.map((slide) =>
-    getThreeScenes(slide).length > 0 ? slide : emptySlide,
+    hasThreeScenes({ ...presentation, slides: [slide] }) ? slide : emptySlide,
   );
 
   await new BrowserImageRenderer({
     presentation: { ...presentation, slides },
     objectRenderers: { ...objectRenderers, [ThreeObjectType.SCENE]: renderAndCaptureScene },
+    resolution,
     onRenderImage: async () => {
       for (const [sceneKey, canvas] of canvasBySceneKey) {
         const image = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve));

@@ -15,11 +15,13 @@ import { Update } from "../../types/Update";
 import { interpolateColor } from "../interpolate/interpolateColor";
 import { interpolateNumber } from "../interpolate/interpolateNumber";
 import { getObjectBounds } from "../layout/getObjectBounds";
-import { getGroupLayout } from "../objects/group/groupLayout";
+import { getGroupLayout, type HeldGroup } from "../objects/group/groupLayout";
+import { HeldPosition } from "../objects/line/connectedLines";
 import { getObjectKind } from "../objects/objectKinds";
 import { getHiddenStarts } from "../presentation/getHiddenStarts";
 import { getObjectChildren } from "../presentation/getObjectChildren";
 import { getUnresolvedObjectState } from "../presentation/getObjectState";
+import { SlideReader } from "../presentation/SlideReader";
 import { copyObjects, ObjectCopy, replaceObjectsInCopy } from "./copyObjects";
 import { areValuesAlike, UNSEEN_KEYS } from "./isAlike";
 import { getContentLists, matchObjects, ObjectMatches } from "./matchObjects";
@@ -49,6 +51,7 @@ export function createMatchSlide(
     buildTime: null,
   });
   const { copies, originals } = copyObjects(from.objects, objectState);
+  fixHeldPositions(originals, from, options);
   const matches = matchObjects(copies, to.objects, originals);
   const builder = new MatchBuilder(to, transition, matches, new Set(originals.keys()), options);
   builder.unmatchFadingChildren();
@@ -59,6 +62,21 @@ export function createMatchSlide(
 
   const objects = builder.mergeSlides(copies, to.objects);
   return Slide({ objects, animations: [builder.getAnimations()] });
+}
+
+/** Gives copies of lines that were detached the positions that they had, as numbers. */
+function fixHeldPositions(
+  originals: ReadonlyMap<SlideObject, SlideObject>,
+  slide: Slide,
+  options: MeasureOptions,
+): void {
+  const buildIndex = slide.animations.length;
+  const reader = new SlideReader({ ...options, slide, buildIndex, buildTime: null });
+  for (const [copy, original] of originals as ReadonlyMap<ObjectCopy, SlideObject>) {
+    for (const key of Object.keys(copy).filter((key) => copy[key] instanceof HeldPosition)) {
+      Object.assign(copy, { [key]: (reader.getCurrentObject(original) as ObjectCopy)[key] });
+    }
+  }
 }
 
 /** Makes the animations that turn one slide into another. */
@@ -320,8 +338,8 @@ class MatchBuilder {
   }
 
   /**
-   * Gives groups that fit their contents the sizes that they have on each slide, so that they don't
-   * jump to fit what's leaving and entering too. Returns the new group's size and position, if so.
+   * Gives groups that fit their contents the boxes that they have on each slide, so that they don't
+   * jump to fit what's leaving and entering too. Returns the new group's box, if so.
    */
   private fixGroupSizes(from: ObjectCopy, to: SlideObject): Props | null {
     const fitsContents = [from, to].some(
@@ -341,19 +359,15 @@ class MatchBuilder {
     return end;
   }
 
-  /** Returns the size and position that keep a group in place without fitting its contents. */
+  /** Returns the box that a group has, to keep it without fitting its contents. */
   private getFixedSize(
     object: SlideObject,
     getCurrentObject: ExpandOptions["getCurrentObject"],
   ): Props | null {
     try {
       const group = resolveLiveProps(object) as Group;
-      const { box } = getGroupLayout(group, { ...this.options, getCurrentObject });
-      return {
-        x: group.x - box.origin.x * group.scale * group.scaleX,
-        y: group.y - box.origin.y * group.scale * group.scaleY,
-        ...box.size,
-      };
+      const { origin, size } = getGroupLayout(group, { ...this.options, getCurrentObject }).box;
+      return { boxX: origin.x, boxY: origin.y, ...size } satisfies Partial<HeldGroup>;
     } catch {
       // Drawing the group reports the error
       return null;

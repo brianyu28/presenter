@@ -3,6 +3,8 @@ import { ChildProcess, spawn } from "child_process";
 export interface Tunnel {
   /** The tunnel's public address, like `https://example-words.trycloudflare.com`. */
   readonly url: string;
+  /** Resolves once the tunnel closes, whether or not it was stopped. */
+  readonly closed: Promise<void>;
   stop(): void;
 }
 
@@ -42,7 +44,10 @@ export function startTunnel(port: number): Promise<Tunnel> {
         reject(error);
         return;
       }
-      resolve({ url, stop: () => child.kill() });
+      const closed = new Promise<void>((resolveClosed) =>
+        child.once("exit", () => resolveClosed()),
+      );
+      resolve({ url, closed, stop: () => child.kill() });
     };
 
     const timer = setTimeout(

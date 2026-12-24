@@ -1,5 +1,6 @@
 import type * as Three from "three";
 
+import { resolveLiveProps } from "../../live/values/resolveLiveValues";
 import { BrowserCanvasObjectRendererArgs } from "../../renderer/browser-canvas/types/BrowserCanvasObjectRenderer";
 import { CanvasContextType } from "../../renderer/browser-canvas/types/UnifiedCanvasContext";
 import { Position } from "../../types/Position";
@@ -125,17 +126,21 @@ export const THREE_SCENE_RENDERER: ThreeSceneRenderer = {
 };
 
 /**
- * Returns a canvas with a scene as it was last drawn on its slide, at the scene's own size, or null
- * if it hasn't been drawn.
+ * Returns a canvas with a scene as it was last drawn on its slide, at the scene's own size times
+ * `scale`, or null if it hasn't been drawn.
  */
-export function getRenderedThreeSceneCanvas(scene: ThreeScene): HTMLCanvasElement | null {
+export function getRenderedThreeSceneCanvas(
+  scene: ThreeScene,
+  scale: number = 1,
+): HTMLCanvasElement | null {
   const view = getMainView(scene);
   const modules = getThreeModules();
   if (view === null || modules === null) {
     return null;
   }
 
-  const { width, height } = view.sceneObject;
+  const width = view.sceneObject.width * scale;
+  const height = view.sceneObject.height * scale;
   const drawn = drawScene(modules, view);
   const canvas = document.createElement("canvas");
   canvas.width = width;
@@ -306,7 +311,10 @@ function drawMeshInParent(
   args: BrowserCanvasObjectRendererArgs<ThreeScene>,
   drawMesh: (originalMesh: ThreeMesh) => DrawnSceneMesh | null,
 ): DrawnSceneMesh | null {
-  const currentMesh = args.getCurrentObject(originalMesh) as ThreeMesh | undefined;
+  // Meshes that a computed object makes aren't on the slide themselves
+  const currentMesh =
+    args.getCurrentObject(originalMesh) ??
+    (args.drawnBy !== undefined ? resolveLiveProps(originalMesh) : undefined);
   if (currentMesh === undefined || currentMesh.opacity === 0) {
     return null;
   }

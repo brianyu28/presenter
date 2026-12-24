@@ -84,24 +84,21 @@ export class SlideEditor {
     );
     const draft = this.slideCode.createDraft(module);
     const changes = new Map(objects.map(({ changes, item }) => [getItemKey(item), changes]));
-    // Parts of the same component are copied along with it, once
-    const copiedNames = new Map<string, string>();
-    for (const { elements, indices, list } of lists) {
-      const items = indices.map((index) => elements[index]!);
-      if (items.some(({ type }) => type === "SpreadElement")) {
-        throw new EditorError(
-          "This is created along with other objects, so it can only be duplicated in the code.",
-        );
-      }
-      const copies = indices.map((index) =>
-        this.duplicator.duplicateValue(
-          draft,
-          elements[index]!,
-          changes.get(getItemKey({ list, index })) ?? [],
-          copiedNames,
-        ),
+    const items = lists.flatMap(({ elements, indices, list }) =>
+      indices.map((index) => ({
+        element: elements[index]!,
+        changes: changes.get(getItemKey({ list, index })) ?? [],
+      })),
+    );
+    if (items.some(({ element }) => element.type === "SpreadElement")) {
+      throw new EditorError(
+        "This is created along with other objects, so it can only be duplicated in the code.",
       );
-      insertAfterItem(draft.output, module.code, items.at(-1)!, copies);
+    }
+    const copies = this.duplicator.duplicateValues(draft, items);
+    for (const { elements, indices } of lists) {
+      const last = elements[indices.at(-1)!]!;
+      insertAfterItem(draft.output, module.code, last, copies.splice(0, indices.length));
     }
     return this.slideCode.apply(draft);
   }
@@ -306,7 +303,8 @@ function renameExport(
       continue;
     }
     const text = getRenamedCode(getParent(module, variable), exportName, newName);
-    output.update(variable.start, variable.end, text);
+    // The end of a declaration's name is after its type
+    output.update(variable.start, variable.start + exportName.length, text);
   }
 }
 

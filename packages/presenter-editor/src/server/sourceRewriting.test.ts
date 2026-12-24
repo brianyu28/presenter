@@ -2,19 +2,24 @@
  * @jest-environment node
  */
 /// <reference types="jest" />
-import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "fs";
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import path from "path";
 
 import type { Located } from "./ast";
 import { copyItem, pasteItem } from "./clipboard";
+import { ComponentCatalog } from "./ComponentCatalog";
+import { Duplicator } from "./Duplicator";
 import { ImportEditor } from "./ImportEditor";
 import { findThemeGroups } from "./DeckTools";
+import { ListEditor } from "./ListEditor";
+import { SlideCode } from "./SlideCode";
+import { SlideFiles } from "./SlideFiles";
 import { SourceEditor } from "./SourceEditor";
 import { SourceFiles } from "./SourceFiles";
 import MagicString from "magic-string";
 
-import { ListItemType, TEXT_CONTENT, ContentInterpolatorName } from "../shared/protocol";
+import { Change, ListItemType, TEXT_CONTENT, ContentInterpolatorName } from "../shared/protocol";
 import { setContentInterpolator } from "./contentInterpolators";
 import { traceProperties } from "./traceProperties";
 import { getListCode, getListValue } from "./listOptions";
@@ -129,7 +134,7 @@ export const A = Slide({ objects: [text], animations: [FadeIn(text)] });
       "/project/src/slides/b.ts",
       `import { Slide, Text } from "presenter";
 
-const text = Text("Hi");
+const text: Text = Text("Hi");
 
 export const labels = { text };
 export const B = Slide({ objects: [text], animations: [FadeIn(text)] });
@@ -139,7 +144,7 @@ export const B = Slide({ objects: [text], animations: [FadeIn(text)] });
     const output = new MagicString(renamable.code);
     expect(() => renameVariable(output, renamable, found, "Slide")).toThrow(/already used/);
     renameVariable(output, renamable, found, "greeting");
-    expect(output.toString()).toContain(`const greeting = Text("Hi");`);
+    expect(output.toString()).toContain(`const greeting: Text = Text("Hi");`);
     expect(output.toString()).toContain(`export const labels = { text: greeting };`);
     expect(output.toString()).toContain(`objects: [greeting], animations: [FadeIn(greeting)]`);
   });
@@ -282,11 +287,78 @@ describe("undoing changes to files", () => {
     expect(readFileSync(file, "utf8")).toBe("const a = 1;\n");
   });
 
+  it("doesn't undo what something else changed between two saves of typing", () => {
+    const file = path.join(root, "slide.ts");
+    writeFileSync(file, "const a = 1;\n");
+    editor.saveTypedCode(file, "const a = 1;\n", "const a = 12;\n");
+    writeFileSync(file, "const b = 12;\n");
+    editor.saveTypedCode(file, "const b = 12;\n", "const b = 123;\n");
+
+    editor.undo();
+    expect(readFileSync(file, "utf8")).toBe("const b = 12;\n");
+  });
+
   it("refuses to save typing over a file that something else changed", () => {
     const file = path.join(root, "slide.ts");
     writeFileSync(file, "const a = 2;\n");
     expect(() => editor.saveTypedCode(file, "const a = 1;\n", "const a = 3;\n")).toThrow();
     expect(readFileSync(file, "utf8")).toBe("const a = 2;\n");
+  });
+});
+
+describe("editing lists in files", () => {
+  let root: string;
+  let modules: SourceModules;
+  let lists: ListEditor;
+  beforeEach(() => {
+    root = realpathSync(mkdtempSync(path.join(tmpdir(), "presenter-editor-test-")));
+    modules = new SourceModules();
+    const files = new SourceFiles(root);
+    const catalog = new ComponentCatalog(files);
+    const slideCode = new SlideCode(modules, files, new SourceEditor(modules, files), catalog);
+    lists = new ListEditor(modules, slideCode, new SlideFiles(modules, files, catalog));
+  });
+  afterEach(() => rmSync(root, { recursive: true, force: true }));
+
+  async function write(name: string, code: string): Promise<SourceModule> {
+    writeFileSync(path.join(root, name), code);
+    return load(modules, path.join(root, name), code);
+  }
+
+  it("keeps the comments at the ends of lines when ungrouping", async () => {
+    const { key } = await write(
+      "slide.ts",
+      `import { Group } from "presenter";
+
+export const objects = [
+  Group([
+    a, // First
+    b, // Second
+  ]),
+  c,
+];
+`,
+    );
+    await lists.ungroupItem({ item: { list: `${key}:list0`, index: 0 } });
+    expect(readFileSync(path.join(root, "slide.ts"), "utf8")).toContain(
+      `[\n  a, // First\n  b, // Second\n  c,\n]`,
+    );
+  });
+
+  it("only removes a slide's file if no other page uses it", async () => {
+    await write("a.ts", `export const a = Slide({});\n`);
+    await write("b.ts", `export default Slide({});\n`);
+    const { key } = await write(
+      "index.ts",
+      `import { a } from "./a";\nimport b from "./b";\n\nexport const slides = [a, b, c];\n`,
+    );
+    // Another page's code isn't loaded
+    writeFileSync(path.join(root, "other.ts"), `import { a } from "./a";\n`);
+
+    const list = `${key}:list0` as const;
+    await lists.removeItems({ areSlides: true, items: [0, 1].map((index) => ({ list, index })) });
+    expect(existsSync(path.join(root, "a.ts"))).toBe(true);
+    expect(existsSync(path.join(root, "b.ts"))).toBe(false);
   });
 });
 
@@ -451,15 +523,15 @@ export const A = Slide({
     expect(output).toContain(`Animate(label, { text: "B" }, { duration: 500 })`);
   });
 
-  it("keeps a duration that's a constant", async () => {
+  it.each(["FAST", "FAST * 2"])("keeps a duration that's calculated: %s", async (duration) => {
     const code = `import { Animate, Slide, Text } from "presenter";
 
 const FAST = 200;
 const label = Text("A");
-export const A = Slide({ objects: [label], animations: [Animate(label, { text: "B" }, FAST)] });
+export const A = Slide({ objects: [label], animations: [Animate(label, { text: "B" }, ${duration})] });
 `;
     expect(await setInterpolator(code, "retypeText")).toContain(
-      `Animate(label, { text: "B" }, { duration: FAST, interpolators: [retypeText] })`,
+      `Animate(label, { text: "B" }, { duration: ${duration}, interpolators: [retypeText] })`,
     );
   });
 
@@ -474,5 +546,33 @@ export const A = Slide({
 });
 `;
     await expect(setInterpolator(code, null)).rejects.toThrow("only be changed in the code");
+  });
+});
+
+describe("duplicating objects", () => {
+  it("connects a copied line to the copies of its objects, with their own changes", async () => {
+    const code = `import { Arrow, Rectangle, Slide } from "presenter";
+
+const box = Rectangle({ x: 10 });
+const other = Rectangle({ x: 500 });
+const arrow = Arrow({ from: box, to: other });
+
+export const A = Slide({ objects: [arrow, box, other] });
+`;
+    const modules = new SourceModules();
+    const module = await load(modules, "/project/slides.ts", code);
+    const output = new MagicString(code);
+    const start = code.indexOf("10");
+    const change = { type: "replace", module: module.key, start, end: start + 2, text: "60" };
+    const copies = new Duplicator(modules).duplicateValues(
+      { module, output, imports: new ImportEditor(module) },
+      [
+        { element: findElement(module, "arrow"), changes: [] },
+        { element: findElement(module, "box"), changes: [change as Change] },
+      ],
+    );
+    expect(copies).toEqual(["arrow2", "box2"]);
+    expect(output.toString()).toContain("const box2 = Rectangle({ x: 60 });");
+    expect(output.toString()).toContain("const arrow2 = Arrow({ from: box2, to: other });");
   });
 });

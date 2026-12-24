@@ -1,15 +1,23 @@
 import { Text } from "../../../objects/Text";
+import type { UnifiedCanvasContext } from "../../../renderer/browser-canvas/types/UnifiedCanvasContext";
 import { getTextBlock, TextBlock } from "../../../text/getTextBlock";
 import { getTextBox } from "../../../text/getTextBox";
-import { getTextBoxStyle, isTextBoxVisible } from "../../../text/getTextBoxStyle";
+import {
+  getTextBoxStyle,
+  getVerticalAlignmentFraction,
+  isTextBoxVisible,
+} from "../../../text/getTextBoxStyle";
 import { getTextContent } from "../../../text/getTextContent";
 import { getTextLines } from "../../../text/getTextLines";
 import { getTextStyleFromText } from "../../../text/getTextStyleFromText";
 import { getTextUnitMeasurements } from "../../../text/getTextUnitMeasurements";
 import { Alignment } from "../../../types/Alignment";
 import { Anchor } from "../../../types/Anchor";
+import { BoundingBox } from "../../../types/BoundingBox";
 import { Position } from "../../../types/Position";
 import { Size } from "../../../types/Size";
+import { VerticalAlignment } from "../../../types/VerticalAlignment";
+import { Affine, transformBox } from "../../../utils/layout/affine";
 import { getBoundingBox } from "../../../utils/layout/getBoundingBox";
 import { clampCornerRadius } from "../../../utils/objects/rectangle/clampCornerRadius";
 import { PowerPointObjectRenderer } from "../types/PowerPointObjectRenderer";
@@ -39,6 +47,21 @@ const ALIGNMENT_OFFSETS = {
   [Alignment.RIGHT]: 1,
 } as const;
 
+/** Moves boxes around phrases in text to where PowerPoint draws them, with smaller text. */
+export function getPptxPhraseBounds(
+  bounds: BoundingBox[],
+  text: Text,
+  ctx: UnifiedCanvasContext,
+): BoundingBox[] {
+  const { block, textOrigin } = getTextBox(text, ctx);
+  const x = textOrigin.x + block.size.width * ALIGNMENT_OFFSETS[text.alignment];
+  const y =
+    textOrigin.y + block.size.height * getVerticalAlignmentFraction(getVerticalAlignment(text));
+  const scale = PPTX_FONT_SCALE;
+  const transform: Affine = [scale, 0, 0, scale, x * (1 - scale), y * (1 - scale)];
+  return bounds.map((box) => transformBox(transform, box));
+}
+
 export const renderText: PowerPointObjectRenderer<Text> = (args) => {
   const { ctx, object: text, opacity, pixelsPerInch, slide, transform } = args;
   const targetOpacity = text.opacity * opacity;
@@ -46,13 +69,7 @@ export const renderText: PowerPointObjectRenderer<Text> = (args) => {
     return;
   }
 
-  const boxStyle = getTextBoxStyle(text);
-  if (
-    isTextBoxVisible(boxStyle) ||
-    boxStyle.height !== null ||
-    boxStyle.paddingX !== 0 ||
-    boxStyle.paddingY !== 0
-  ) {
+  if (isBoxed(text)) {
     renderTextBox(args);
     return;
   }
@@ -88,30 +105,50 @@ export const renderText: PowerPointObjectRenderer<Text> = (args) => {
   slide.addText(pptxText, {
     ...getPptxBounds(box, pixelsPerInch),
     margin: 0,
-    ...(isWrapped ? { valign: getVerticalAlignment(text) } : {}),
+    valign: getVerticalAlignment(text),
     // Text with a `maxWidth` already has line breaks where it wraps
     ...(!isWrapped && (text.maxWidth ?? null) !== null ? { wrap: false } : {}),
   });
 };
 
-/** Returns which edge of the text stays in place if PowerPoint wraps it onto more or fewer lines. */
-function getVerticalAlignment({ anchor, length, paragraphs }: Text): "bottom" | "middle" | "top" {
+/**
+ * Returns which part of the text stays in place, since PowerPoint's text is slightly smaller, and
+ * could wrap onto more or fewer lines.
+ */
+function getVerticalAlignment(text: Text): VerticalAlignment {
+  // Objects from libraries created before these were introduced might omit them
+  const { anchor, length, paragraphs = null, width = null } = text;
+  if (width === null && !isBoxed(text)) {
+    return VerticalAlignment.MIDDLE;
+  }
   // Text that's partially shown has fewer lines, but is in the same place as when it's all shown
-  if (length !== null || (paragraphs ?? null) !== null) {
-    return "top";
+  if (length !== null || paragraphs !== null) {
+    return VerticalAlignment.TOP;
+  }
+  if (isBoxed(text)) {
+    const { height, verticalAlignment } = getTextBoxStyle(text);
+    return height === null ? VerticalAlignment.MIDDLE : verticalAlignment;
   }
   switch (anchor) {
     case Anchor.LEFT:
     case Anchor.CENTER:
     case Anchor.RIGHT:
-      return "middle";
+      return VerticalAlignment.MIDDLE;
     case Anchor.BOTTOM_LEFT:
     case Anchor.BOTTOM:
     case Anchor.BOTTOM_RIGHT:
-      return "bottom";
+      return VerticalAlignment.BOTTOM;
     default:
-      return "top";
+      return VerticalAlignment.TOP;
   }
+}
+
+/** Whether text is in a box that it doesn't just fit. */
+function isBoxed(text: Text): boolean {
+  const style = getTextBoxStyle(text);
+  return (
+    isTextBoxVisible(style) || style.height !== null || style.paddingX !== 0 || style.paddingY !== 0
+  );
 }
 
 /**
@@ -145,11 +182,6 @@ const renderTextBox: PowerPointObjectRenderer<Text> = (args) => {
 
   // Text that's partly shown has fewer lines in PowerPoint, so it starts where it does on the slide
   const isPartlyShown = text.length !== null || (text.paragraphs ?? null) !== null;
-  const valign = isPartlyShown
-    ? "top"
-    : boxStyle.height === null
-      ? "middle"
-      : boxStyle.verticalAlignment;
   const marginTop = isPartlyShown ? textTop : paddingY;
 
   const isTextShown = text.length !== 0 && text.paragraphs !== 0;
@@ -171,7 +203,7 @@ const renderTextBox: PowerPointObjectRenderer<Text> = (args) => {
     ),
     // PowerPoint's margins go left, right, bottom, then top
     margin: [toPoints(marginLeft), toPoints(marginRight), toPoints(paddingY), toPoints(marginTop)],
-    valign,
+    valign: getVerticalAlignment(text),
     wrap: isWrapped,
   });
 };

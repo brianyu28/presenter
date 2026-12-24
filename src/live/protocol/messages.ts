@@ -151,6 +151,8 @@ export interface Presence {
   readonly presenter: boolean;
   readonly remotes: number;
   readonly viewers: number;
+  /** Whether an answer was refused because the room's log is full, and it still is. */
+  readonly isFull?: boolean;
 }
 
 /** A reaction, as the presenter and remotes receive it. */

@@ -26,7 +26,10 @@ export function setupBlankSpaceSelection(
     ({ button, clientX, clientY, ctrlKey, detail, shiftKey, target }) => {
       startedOnText = isText(target);
       isDragging =
-        button === 0 && !ctrlKey && (startedOnText || target === canvas || target === element);
+        button === 0 &&
+        !ctrlKey &&
+        // Clicks go through the canvas when there's a web view under it
+        (startedOnText || [canvas, canvas.parentElement, element].includes(target as HTMLElement));
       if (!isDragging) {
         return;
       }
@@ -45,7 +48,9 @@ export function setupBlankSpaceSelection(
     },
     { signal },
   );
-  window.addEventListener("mouseup", () => setUserSelect(element, ""), { signal });
+  const stop = () => setUserSelect(element, "");
+  window.addEventListener("mouseup", stop, { signal });
+  signal.addEventListener("abort", stop);
   window.addEventListener(
     "mousemove",
     ({ buttons, clientX, clientY, target }) => {
@@ -95,13 +100,14 @@ function findNearestText(content: HTMLElement, x: number, y: number): TextPositi
       continue;
     }
     nearestDistance = distance;
+    const text = getTextAt(lineToPage.transformPoint(closest));
     // The last child is what separates the line from the next one, rather than text
     nearest =
       pointer.x <= 0
         ? { node: line, offset: 0 }
-        : pointer.x >= width
-          ? { node: line, offset: line.childNodes.length - 1 }
-          : getTextAt(lineToPage.transformPoint(closest));
+        : pointer.x < width && line.contains(text?.node ?? null)
+          ? text
+          : { node: line, offset: line.childNodes.length - 1 };
   }
   return nearest;
 }

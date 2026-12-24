@@ -20,6 +20,9 @@ const STYLES = `
   -webkit-user-select: text;
   text-size-adjust: none;
   -webkit-text-size-adjust: none;
+  text-indent: 0;
+  text-transform: none;
+  word-spacing: 0;
 }
 .${LAYER_CLASS} ::selection {
   color: transparent;
@@ -34,6 +37,8 @@ export class TextLayer {
   private readonly layer = createSlideLayer();
   /** What each element in the layer shows, as JSON, to only change the ones that differ */
   private shown: string[] = [];
+  /** Lines to show once the slide isn't hidden, since text can't be measured until then */
+  private waiting: readonly SelectableLine[] | null = null;
 
   constructor(
     canvas: HTMLCanvasElement,
@@ -54,7 +59,8 @@ export class TextLayer {
     host.append(style);
     canvas.after(host);
 
-    signal.addEventListener("abort", fitSlideLayers([this.layer], size, container));
+    const showWaiting = () => this.waiting && this.show(this.waiting);
+    signal.addEventListener("abort", fitSlideLayers([this.layer], size, container, showWaiting));
     setupBlankSpaceSelection(element, canvas, content, signal);
     element.addEventListener("copy", (event) => this.copy(event), { signal });
   }
@@ -62,6 +68,11 @@ export class TextLayer {
   /** Shows a slide's text. Text that was already there stays selected. */
   show(lines: readonly SelectableLine[]): void {
     const { content } = this.layer;
+    const isHidden = content.offsetWidth === 0;
+    this.waiting = isHidden ? lines : null;
+    if (isHidden) {
+      return;
+    }
     const added: [HTMLElement, SelectableUnit][] = [];
     lines.forEach((line, index) => {
       const json = JSON.stringify([line.height, line.units, line.separator]);
@@ -94,9 +105,15 @@ export class TextLayer {
 
   /** Takes the text away, along with any selection in it. */
   clear(): void {
-    if (this.shown.length > 0) {
-      this.show([]);
+    if (this.shown.length === 0) {
+      return;
     }
+    // Otherwise, the browser could select the next slide's text instead
+    const selection = window.getSelection();
+    if (this.layer.content.contains(selection?.anchorNode ?? null)) {
+      selection?.removeAllRanges();
+    }
+    this.show([]);
   }
 
   /** Copies text without its style, which would paste it as invisible text. */
@@ -104,6 +121,7 @@ export class TextLayer {
     const { content } = this.layer;
     const selection = window.getSelection();
     if (
+      this.shown.length === 0 ||
       selection === null ||
       selection.isCollapsed ||
       isInteractiveElement(event.target) ||

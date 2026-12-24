@@ -206,7 +206,7 @@ export function createLivePopover(
                 current.tunnelStatus === "starting"
                   ? "Opening to internet…"
                   : current.tunnelStatus === "failed"
-                    ? "Open to internet (didn't start)"
+                    ? "Open to internet (not working)"
                     : "Open to internet",
             })
           : null,

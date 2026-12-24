@@ -259,7 +259,8 @@ export function createControlStrip(container: HTMLElement, actions: Actions): Co
       clearTimeout(hideTimer);
       hideTimer = null;
     }
-    element.dataset.visible = "false";
+    // Being replaced stays on the screen, since nothing else says that this window isn't live
+    element.dataset.visible = String(!replaced.hidden);
   }
 
   element.addEventListener("pointerenter", () => {
@@ -278,7 +279,10 @@ export function createControlStrip(container: HTMLElement, actions: Actions): Co
       previous.disabled = !state.hasPrevious;
       next.disabled = !state.hasNext;
       present.hidden = !state.canPresent || state.isFullscreen;
-      replaced.hidden = !state.isReplaced;
+      if (replaced.hidden === state.isReplaced) {
+        replaced.hidden = !state.isReplaced;
+        show();
+      }
       if (fullscreen !== null && drawnFullscreen !== state.isFullscreen) {
         drawnFullscreen = state.isFullscreen;
         const label = state.isFullscreen ? "Exit full screen (F)" : "Full screen (F)";

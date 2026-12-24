@@ -1,5 +1,11 @@
 import { ThreeObjectType } from "../../3d/objects/ThreeObjectType";
+import { isComputedObject } from "../../computed/defineObject";
+import { getLiveProps } from "../../live/values/resolveLiveValues";
+import { Chart } from "../../objects/Chart";
+import { Group } from "../../objects/Group";
 import type { Line } from "../../objects/Line";
+import type { Mask } from "../../objects/Mask";
+import { Table } from "../../objects/Table";
 import type { Text } from "../../objects/Text";
 import type { WebView } from "../../objects/WebView";
 import type {
@@ -102,7 +108,11 @@ export async function findDrawingProblems(
     }
     // An object could also come and go within a build
     slide.animations.forEach((animations, index) => {
-      const times = new Set(getAnimationTimings(animations).map(({ endTime }) => endTime));
+      const times = new Set(
+        getAnimationTimings(animations).flatMap(({ changeTime, endTime }) =>
+          Array.from({ length: 10 }, (_, i) => endTime - ((endTime - changeTime) * i) / 10),
+        ),
+      );
       for (const time of times) {
         if (check.findHidden().length > 0) {
           draw(index + 1, time);
@@ -129,6 +139,7 @@ function getHiddenMessages(objects: readonly SlideObject[]): string[] {
 /** Exports use the computer's own fonts, as well as any that `presenter.config.ts` loads. */
 function findMissingFonts(presentation: Presentation, report: Report): void {
   const { FontLibrary } = getSkiaCanvas();
+  const installed = new Set(FontLibrary.families.map((family) => family.toLowerCase()));
   const families = new Set(
     getPresentationObjects(presentation)
       .filter((object) => object.objectType === ObjectType.TEXT)
@@ -136,7 +147,7 @@ function findMissingFonts(presentation: Presentation, report: Report): void {
   );
   for (const family of families) {
     const names = family.split(",").map((name) => name.trim().replace(/^["']|["']$/g, ""));
-    if (!names.some((name) => GENERIC_FONT.test(name) || FontLibrary.has(name))) {
+    if (!names.some((name) => GENERIC_FONT.test(name) || installed.has(name.toLowerCase()))) {
       const message = `The font "${names[0]}" isn't installed, so exports use another one.`;
       report({ slideIndex: null, message });
     }
@@ -149,6 +160,8 @@ class SlideCheck {
   readonly shown = new Set<SlideObject>();
   /** Whether the current object is in a mask, or a group that moves, so it can go past the edges */
   private isScrolled = false;
+  /** What's drawing the current object, like a `Code` */
+  private computedObject: SlideObject | null = null;
   private readonly movingObjects: ReadonlySet<SlideObject>;
 
   constructor(
@@ -173,15 +186,19 @@ class SlideCheck {
   ): Record<string, BrowserCanvasObjectRenderer<any>> {
     // An object that couldn't be drawn could have left this set
     this.isScrolled = false;
+    this.computedObject = null;
     const watch =
       (render: BrowserCanvasObjectRenderer<any>): BrowserCanvasObjectRenderer<any> =>
       (args) => {
+        const { computedObject, isScrolled } = this;
+        if (isComputedObject(args.object)) {
+          this.computedObject = args.object;
+        }
+        this.isScrolled ||= this.movingObjects.has(args.originalObject);
         this.checkObject(args, isBuildDone);
-        const wasScrolled = this.isScrolled;
-        this.isScrolled ||=
-          args.object.objectType === ObjectType.MASK || this.movingObjects.has(args.originalObject);
+        this.isScrolled ||= args.object.objectType === ObjectType.MASK;
         render(args);
-        this.isScrolled = wasScrolled;
+        Object.assign(this, { computedObject, isScrolled });
       };
     // Renderers for computed objects are found by a symbol
     return Object.fromEntries(
@@ -189,10 +206,16 @@ class SlideCheck {
     );
   }
 
-  /** Returns the objects that haven't been visible yet. Unused parts of groups are left out. */
+  /**
+   * Returns the objects that haven't been visible yet. Unused parts of groups are left out, and so
+   * are objects that live values can show.
+   */
   findHidden(): SlideObject[] {
     return this.slide.objects.filter(
-      (object) => !this.shown.has(object) && !UNDRAWN_TYPES.has(object.objectType),
+      (object) =>
+        !this.shown.has(object) &&
+        !UNDRAWN_TYPES.has(object.objectType) &&
+        getLiveProps(object) === null,
     );
   }
 
@@ -202,8 +225,11 @@ class SlideCheck {
   ): void {
     const { buildIndex, ctx, object, opacity, originalObject, slideSize } = args;
     const { a, b, c, d, e, f } = ctx.context.getTransform();
-    const bounds = getObjectBounds(object, args, originalObject);
-    const box = bounds && transformBox([a, b, c, d, e, f], bounds);
+    const getBox = (measured: SlideObject, original?: SlideObject) => {
+      const bounds = getObjectBounds(measured, args, original);
+      return bounds && transformBox([a, b, c, d, e, f], bounds);
+    };
+    const box = getBox(object, originalObject);
     if (
       opacity * object.opacity === 0 ||
       isUndrawn(object) ||
@@ -221,20 +247,36 @@ class SlideCheck {
     if (object.objectType === ObjectType.WEB_VIEW && (object as WebView).poster === null) {
       this.report({ message: `${name} has no poster, so exports leave it blank.` });
     }
-    const isText = object.objectType === ObjectType.TEXT;
-    if (isText && box !== null && getPlainText(getTextContent(object as Text)).trim() !== "") {
-      const problems = [
-        [getDistancePastBox(object as Text, ctx), "past the bottom of its box"] as const,
-        ...(this.isScrolled ? [] : getDistancesPastSlide(box, slideSize)),
-      ];
-      for (const [distance, where] of problems) {
-        if (distance > TOLERANCE) {
-          this.report({ buildIndex, message: `${name} goes ${Math.round(distance)} px ${where}.` });
-        }
-      }
+    const isText =
+      object.objectType === ObjectType.TEXT &&
+      getPlainText(getTextContent(object as Text)).trim() !== "";
+    // Code is drawn in a mask, which can be larger than the code is
+    const isMasked = object.objectType === ObjectType.MASK && this.computedObject !== null;
+    if (box === null || !(isText || isMasked || WHOLE_TYPES.has(object.objectType))) {
+      return;
     }
+    const contentBox = isMasked ? getBox(Group((object as Mask).objects)) : box;
+    const problems = [
+      ...(isText
+        ? [[getDistancePastBox(object as Text, ctx), "past the bottom of its box"] as const]
+        : []),
+      ...(this.isScrolled || contentBox === null
+        ? []
+        : getDistancesPastSlide([box, contentBox], slideSize)),
+    ].filter(([distance]) => distance > TOLERANCE);
+    for (const [distance, where] of problems) {
+      const source = isMasked ? describeObject(this.computedObject!) : name;
+      this.report({ buildIndex, message: `${source} goes ${Math.round(distance)} px ${where}.` });
+    }
+    // What's in it is past the edge too
+    this.isScrolled ||= problems.length > 0;
   }
 }
+
+/** Objects that are checked as a whole, since their labels alone don't say where they end. */
+const WHOLE_TYPES: ReadonlySet<string> = new Set(
+  [Chart, Table].map(({ definition }) => definition.type),
+);
 
 /** Objects that are never drawn themselves. */
 const UNDRAWN_TYPES: ReadonlySet<string> = new Set([
@@ -257,15 +299,24 @@ function isOnSlide({ origin, size }: BoundingBox, slideSize: Size): boolean {
   );
 }
 
+/** Returns how far past each edge of the slide something goes, where it's in all of the boxes. */
 function getDistancesPastSlide(
-  { origin, size }: BoundingBox,
+  boxes: readonly BoundingBox[],
   slideSize: Size,
 ): [distance: number, where: string][] {
+  const getLeast = (getDistance: (box: BoundingBox) => number) =>
+    Math.min(...boxes.map(getDistance));
   return [
-    [-origin.x, "past the left of the slide"],
-    [-origin.y, "past the top of the slide"],
-    [origin.x + size.width - slideSize.width, "past the right of the slide"],
-    [origin.y + size.height - slideSize.height, "past the bottom of the slide"],
+    [getLeast(({ origin }) => -origin.x), "past the left of the slide"],
+    [getLeast(({ origin }) => -origin.y), "past the top of the slide"],
+    [
+      getLeast(({ origin, size }) => origin.x + size.width - slideSize.width),
+      "past the right of the slide",
+    ],
+    [
+      getLeast(({ origin, size }) => origin.y + size.height - slideSize.height),
+      "past the bottom of the slide",
+    ],
   ];
 }
 

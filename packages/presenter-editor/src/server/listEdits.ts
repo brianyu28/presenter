@@ -9,8 +9,11 @@ import {
   hasComment,
 } from "./comments";
 
-/** Returns items' code for another list, with the comments that go with them. */
-export function getItemsCode(code: string, items: Located[]): string {
+/**
+ * Returns items' code for another list, with the comments that go with them. If there are any, each
+ * item has a line of its own that ends in a comma, and there are line breaks around all of them.
+ */
+export function getItemsCode(code: string, items: Located[], indent = ""): string {
   const texts = items.map((item) => {
     const trailing = getTrailingComment(code, item);
     return {
@@ -21,8 +24,10 @@ export function getItemsCode(code: string, items: Located[]): string {
   if (texts.every(({ comment, text }) => comment === null && !hasComment(text))) {
     return texts.map(({ text }) => text).join(", ");
   }
-  // Comments need lines of their own
-  return `\n${texts.map(({ comment, text }) => `${text},${comment === null ? "" : ` ${comment}`}`).join("\n")}\n`;
+  const lines = texts.map(
+    ({ comment, text }) => `\n${indent}${text},${comment === null ? "" : ` ${comment}`}`,
+  );
+  return `${lines.join("")}\n`;
 }
 
 /** Adds items after one that's in a list, using a new line for each if the list does. */

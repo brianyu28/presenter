@@ -26,6 +26,8 @@ export interface Card {
   readonly title: string;
   /** Redraws after this viewer's answers change, like when they're restored, or its questions do. */
   update(): void;
+  /** Takes away a note about something that happened before. */
+  clearNote(): void;
   /** Shows that an answer was accepted. */
   received(): void;
   /** Shows that an answer was refused, or couldn't be sent. */
@@ -138,7 +140,9 @@ function choiceCard(context: CardContext, spec: Of<"choice">): Card {
   };
   const refresh = () => {
     draw();
-    if (latest() === null) {
+    if (context.isPending(spec.id)) {
+      setNote("Sending…");
+    } else if (latest() === null) {
       setNote(null);
     } else if (spec.allowMultiple) {
       setNote(`${sent(context.answers(spec.id).length)} Tap to send another.`, "success");
@@ -153,6 +157,7 @@ function choiceCard(context: CardContext, spec: Of<"choice">): Card {
     spec,
     title,
     update: refresh,
+    clearNote: refresh,
     received() {
       refresh();
       announce("Answer sent.");
@@ -372,6 +377,7 @@ function formCard(context: CardContext, spec: InputSpec, form: Form): Card {
       }
       draw();
     },
+    clearNote: answeredNote,
     received() {
       editing = false;
       if (spec.allowMultiple) {
@@ -818,6 +824,7 @@ function questionsCard(context: CardContext, spec: Of<"questions">): Card {
     spec,
     title,
     update: draw,
+    clearNote: () => setNote(null),
     received() {
       const answers = context.answers(spec.id);
       if (normalizeResponse(spec, input.value) === answers[answers.length - 1]) {

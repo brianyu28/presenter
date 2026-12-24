@@ -60,6 +60,8 @@ let audience: AudienceState | null = null;
 const answers = new Map<string, unknown[]>();
 /** Answers sent and not yet confirmed. */
 const pending = new Map<string, unknown[]>();
+/** Whether answers that weren't confirmed before disconnecting may need to be sent again. */
+let isResending = false;
 /** Cards for inputs, kept while they're closed, with anything typed into them. */
 const cards = new Map<string, Card>();
 /** Public lists of questions, by input. */
@@ -97,9 +99,10 @@ const socket = relay
         connection = next;
         status.set(next);
         if (next !== "connected") {
-          // Unconfirmed answers and votes may not have arrived; let viewers send them again
-          pending.clear();
+          // Unconfirmed answers and votes may not have arrived. Answers are sent again.
+          isResending = true;
           boards.forEach((board) => board.forgetVotes());
+          ownReactions.clear();
           cards.forEach((card) => card.update());
         }
         refusal = next === "waiting" || next === "refused" ? (error ?? ENDED) : null;
@@ -119,6 +122,10 @@ function receive(message: ServerMessage): void {
       render();
       return;
     case "mine":
+      if (isResending) {
+        isResending = false;
+        resend(message.responses);
+      }
       answers.clear();
       for (const [id, values] of Object.entries(message.responses)) {
         answers.set(id, values.slice());
@@ -160,6 +167,18 @@ function receive(message: ServerMessage): void {
       return;
     default:
       return;
+  }
+}
+
+/** Sends answers again that didn't arrive before disconnecting, given all of the ones that did. */
+function resend(responses: Readonly<Record<string, readonly unknown[]>>): void {
+  for (const [id, values] of pending) {
+    const arrived = (responses[id]?.length ?? 0) - (answers.get(id)?.length ?? 0);
+    const missing = values.slice(Math.max(0, arrived));
+    pending.set(id, missing);
+    for (const value of missing) {
+      socket?.send({ type: "respond", input: id, value });
+    }
   }
 }
 
@@ -369,6 +388,8 @@ function render(): void {
       children.push(card.element);
       if (!card.element.isConnected) {
         opened.push(card.title);
+        // It could be about when the question closed
+        card.clearNote();
       }
     }
   }

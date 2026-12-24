@@ -11,10 +11,10 @@ export function Sequence(steps: readonly SlideAnimation[]): UnitSlideAnimation[]
   let start = 0;
   return steps.flatMap((step) => {
     const timings = getAnimationTimings(step);
-    const animations = timings.map(({ animation, changeTime }): UnitSlideAnimation => {
+    const animations = timings.map(({ animation, changeTime, endTime }): UnitSlideAnimation => {
       if (animation.type === AnimationType.PAUSE) {
-        // Delays already include the pause, which only stays for its notes or shortcut
-        return { ...animation, duration: 0 };
+        // Delays already include the pause, which stays for when it ends and for its notes
+        return { ...animation, duration: start + endTime, block: false };
       }
       const delay = start + changeTime;
       return animation.type === AnimationType.ANIMATE

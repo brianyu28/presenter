@@ -2,7 +2,10 @@ import { SlideObject } from "../../types/SlideObject";
 
 /** Options for animating a list of objects. */
 export interface StaggerParams {
-  /** How long after each object starts the next one does, in milliseconds. */
+  /**
+   * How long after each object starts the next one does, in milliseconds. A negative one starts with
+   * the last object.
+   */
   readonly stagger?: number;
 }
 
@@ -21,17 +24,22 @@ export function animateEach<T extends SlideObject, P extends TimingParams, A>(
   params: (P & StaggerParams) | number,
   create: (object: T, params: P) => A,
 ): A | A[] {
+  if (target === undefined || (Array.isArray(target) && target.includes(undefined))) {
+    throw new Error("There's no object to animate. It could be past the end of a list.");
+  }
   const { stagger = 0, ...rest } = typeof params === "number" ? { duration: params } : params;
   const shared = rest as unknown as P;
   if (!Array.isArray(target)) {
     return create(target as T, shared);
   }
-  return (target as readonly T[]).map((object, index) =>
+  const objects: readonly T[] = stagger < 0 ? [...target].reverse() : target;
+  return objects.map((object, index) =>
     create(object, {
       ...shared,
-      delay: (shared.delay ?? 0) + index * stagger,
-      // What comes next waits for the whole list, and the list's notes are only said once
-      ...(index < target.length - 1 && { block: false }),
+      delay: (shared.delay ?? 0) + index * Math.abs(stagger),
+      // What comes next waits for the whole list
+      ...(index < objects.length - 1 && { block: false }),
+      // The list's notes are only said once
       ...(index > 0 && { notes: null }),
     }),
   );

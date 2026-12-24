@@ -93,6 +93,10 @@ function getPlacement(annotation: ChartAnnotation, options: AnnotationOptions): 
     }
     from = Math.min(...start, ...end);
     to = Math.max(...start, ...end);
+    if (!isPair(x)) {
+      // A line at a category goes up the middle of it
+      from = to = (from + to) / 2;
+    }
   } else if (y !== undefined) {
     const [start, end] = isPair(y) ? y : [y, y];
     from = Math.min(getY(start), getY(end));

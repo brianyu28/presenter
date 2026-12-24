@@ -517,6 +517,8 @@ function send(response: ServerResponse, status: number, contentType: string, bod
   response.writeHead(status, {
     "Content-Type": `${contentType}; charset=utf-8`,
     "Cache-Control": "no-store",
+    // Other websites could otherwise show the editor in a frame, and get clicks on it
+    "Content-Security-Policy": "frame-ancestors 'self'",
   });
   response.end(body);
 }

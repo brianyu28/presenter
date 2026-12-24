@@ -78,16 +78,15 @@ export function animateLine(
   return animate(line, props, proportion, interpolators);
 }
 
-/** Returns the anchors on the sides of two boxes that face each other. */
-function getFacingAnchors(from: BoundingBox, to: BoundingBox): [from: Anchor, to: Anchor] {
+/** Returns the anchors on the sides of two boxes that face each other, and the space between them. */
+function getFacingAnchors(from: BoundingBox, to: BoundingBox) {
   const spaces: [space: number, from: Anchor, to: Anchor][] = [
     [to.origin.x - from.origin.x - from.size.width, Anchor.RIGHT, Anchor.LEFT],
     [from.origin.x - to.origin.x - to.size.width, Anchor.LEFT, Anchor.RIGHT],
     [to.origin.y - from.origin.y - from.size.height, Anchor.BOTTOM, Anchor.TOP],
     [from.origin.y - to.origin.y - to.size.height, Anchor.TOP, Anchor.BOTTOM],
   ];
-  const [, ...anchors] = spaces.reduce((widest, side) => (side[0] > widest[0] ? side : widest));
-  return anchors;
+  return spaces.reduce((widest, side) => (side[0] > widest[0] ? side : widest));
 }
 
 function getPoint({ origin, size }: BoundingBox, anchor: Anchor): Position {
@@ -114,10 +113,13 @@ export function getLineEnds(
   fromBox: BoundingBox | null,
   toBox: BoundingBox | null,
 ): Pick<Line, "startX" | "startY" | "endX" | "endY"> {
-  const { startX, startY, endX, endY, fromAnchor, toAnchor, gap } = line;
+  const { startX, startY, endX, endY, fromAnchor, toAnchor } = line;
   const from = fromBox ?? BoundingBox({ origin: Position({ x: startX, y: startY }) });
   const to = toBox ?? BoundingBox({ origin: Position({ x: endX, y: endY }) });
-  const [fromSide, toSide] = getFacingAnchors(from, to);
+  const [space, fromSide, toSide] = getFacingAnchors(from, to);
+  // Boxes that are close together leave room for the line, so that it doesn't point backwards
+  const isAutomatic = fromAnchor === null && toAnchor === null;
+  const gap = isAutomatic ? Math.min(line.gap, Math.max(0, space) / 3) : line.gap;
   const start = fromBox && getAttachment(from, fromAnchor ?? fromSide, gap, to);
   const end = toBox && getAttachment(to, toAnchor ?? toSide, gap, from);
   return {

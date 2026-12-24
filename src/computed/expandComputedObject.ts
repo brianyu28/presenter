@@ -1,7 +1,9 @@
+import type { Text } from "../objects/Text";
 import { UnifiedCanvasContext } from "../renderer/browser-canvas/types/UnifiedCanvasContext";
 import type { UnifiedImage } from "../renderer/browser-canvas/types/UnifiedImage";
 import { getPhraseBounds } from "../text/getPhraseBounds";
 import { getTextBox } from "../text/getTextBox";
+import type { BoundingBox } from "../types/BoundingBox";
 import { Size } from "../types/Size";
 import { SlideObject } from "../types/SlideObject";
 import { Affine, IDENTITY, transformBox } from "../utils/layout/affine";
@@ -16,6 +18,11 @@ export interface ExpandOptions {
   /** The image files that have loaded, for measuring images. */
   readonly imageById: Readonly<Record<string, UnifiedImage>>;
   readonly slideSize: Size;
+  /**
+   * Whether to measure objects as if they aren't rotated or skewed, for laying them out, so that
+   * rotating one doesn't move the others.
+   */
+  readonly ignoresRotation?: boolean;
   /** Returns how an object on the slide is now, or `undefined` for objects that aren't on it. */
   readonly getCurrentObject: <T extends SlideObject>(object: T) => T | undefined;
   /**
@@ -24,6 +31,8 @@ export interface ExpandOptions {
    */
   readonly getTransform?:
     ((object: SlideObject, relativeTo: SlideObject) => Affine | null) | undefined;
+  /** Moves the boxes around a phrase to where the text is drawn, if that isn't where it's measured. */
+  readonly movePhraseBounds?: (bounds: BoundingBox[], text: Text) => BoundingBox[];
 }
 
 interface Expansion {
@@ -89,10 +98,16 @@ export function expandComputedObject(
       })),
     measureText: (text) => getTextBox(text, options.ctx).bounds.size,
     boundsOf: (other) =>
-      getObjectBounds(getState(other), { ...options, getCurrentObject: getState }, other),
+      getObjectBounds(
+        getState(other),
+        { ...options, getCurrentObject: getState, ignoresRotation: true },
+        other,
+      ),
     boundsOfPhrase: (text, target = null) => {
       isReusable = false;
-      const bounds = getPhraseBounds(getState(text), target, options.ctx);
+      const state = getState(text);
+      const measured = getPhraseBounds(state, target, options.ctx);
+      const bounds = options.movePhraseBounds?.(measured, state) ?? measured;
       const transform =
         options.getTransform === undefined ? IDENTITY : options.getTransform(text, originalObject);
       return transform === null ? [] : bounds.map((box) => transformBox(transform, box));

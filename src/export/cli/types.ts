@@ -23,7 +23,7 @@ export interface Project {
 
 /** Something to render in a browser, for anything that Node.js can't render. */
 export type BrowserTask =
-  | { readonly type: "scenes" }
+  | { readonly type: "scenes"; readonly resolution: number }
   | {
       readonly type: "frames";
       readonly animationHoldFrames: number;

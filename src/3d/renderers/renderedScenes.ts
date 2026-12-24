@@ -47,8 +47,10 @@ const sceneStateByObject = new WeakMap<ThreeScene, SceneState>();
  * are freed, since a scene can use tens of megabytes on the GPU.
  */
 const MAX_KEPT_SLIDES = 3;
+/** A slide that was drawn this recently, in ms, is still shown, like in one of many presentations */
+const SHOWN_DURATION = 1000;
 /** The scenes on the slides that were drawn last, with the latest slide last */
-const scenesBySlide = new Map<Slide, Set<SceneState["original"]>>();
+const scenesBySlide = new Map<Slide, { scenes: Set<SceneState["original"]>; drawnAt: number }>();
 
 let threeModules: ThreeModules | null = null;
 
@@ -86,17 +88,22 @@ export function getSceneState(THREE: typeof Three, originalScene: ThreeScene): S
 
 /** Frees the scenes on slides that haven't been drawn lately, once one on another slide is drawn. */
 export function keepScene(slide: Slide, { original }: SceneState): void {
-  const scenes = scenesBySlide.get(slide) ?? new Set();
+  const scenes = scenesBySlide.get(slide)?.scenes ?? new Set();
+  const now = performance.now();
   scenesBySlide.delete(slide);
-  scenesBySlide.set(slide, scenes.add(original));
+  scenesBySlide.set(slide, { scenes: scenes.add(original), drawnAt: now });
   const [oldest] = scenesBySlide;
-  if (oldest === undefined || scenesBySlide.size <= MAX_KEPT_SLIDES) {
+  if (
+    oldest === undefined ||
+    scenesBySlide.size <= MAX_KEPT_SLIDES ||
+    now - oldest[1].drawnAt < SHOWN_DURATION
+  ) {
     return;
   }
   scenesBySlide.delete(oldest[0]);
-  const kept = new Set(Array.from(scenesBySlide.values()).flatMap((refs) => [...refs]));
+  const kept = new Set(Array.from(scenesBySlide.values()).flatMap(({ scenes }) => [...scenes]));
   const keptMeshes = new Set(Array.from(kept).flatMap((ref) => ref.deref()?.meshes ?? []));
-  for (const ref of oldest[1]) {
+  for (const ref of oldest[1].scenes) {
     const scene = ref.deref();
     if (scene !== undefined && !kept.has(ref)) {
       sceneStateByObject.delete(scene);

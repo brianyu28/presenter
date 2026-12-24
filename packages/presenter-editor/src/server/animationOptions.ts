@@ -56,18 +56,11 @@ export function setAnimationOption(
     output.update(property.start, property.end, `${key}: ${text}`);
     return;
   }
-  const value = withoutTypes(options);
-  const { end, start } = value;
-  if (isNumberCode(modules, module, value)) {
-    // Options can be only a duration, like `FadeIn(title, 800)`
-    const duration = module.code.slice(start, end);
-    output.update(
-      options.start,
-      options.end,
-      key === "duration" ? text : `{ duration: ${duration}, ${key}: ${text} }`,
-    );
+  if (addToDuration({ module, output }, modules, options, key, text)) {
     return;
   }
+  const value = withoutTypes(options);
+  const { end, start } = value;
   addProperties(output, module, {
     type: "add-properties",
     module: module.key,
@@ -77,6 +70,29 @@ export function setAnimationOption(
     path: [],
     properties: [{ key, text }],
   });
+}
+
+/**
+ * Adds to options that are only a duration, like `FadeIn(title, 800)`. Returns whether they were.
+ */
+export function addToDuration(
+  { module, output }: Pick<Draft, "module" | "output">,
+  modules: SourceModules,
+  options: Located,
+  key: string,
+  text: string,
+): boolean {
+  const value = withoutTypes(options);
+  if (!isNumberCode(modules, module, value)) {
+    return false;
+  }
+  const duration = module.code.slice(value.start, value.end);
+  output.update(
+    options.start,
+    options.end,
+    key === "duration" ? text : `{ duration: ${duration}, ${key}: ${text} }`,
+  );
+  return true;
 }
 
 /** Takes out an option that an animation has, along with its options if there aren't any others. */
@@ -99,8 +115,11 @@ export function removeAnimationOption(
   }
 }
 
-/** Whether code is a number, or a constant that is one. */
+/** Whether code is a number, a calculation, or a constant that is a number. */
 function isNumberCode(modules: SourceModules, module: SourceModule, node: Located): boolean {
+  if (node.type === "BinaryExpression") {
+    return /^[-+*/%]/.test(node.operator);
+  }
   if (node.type !== "Identifier") {
     return typeof getStaticValue(node) === "number";
   }

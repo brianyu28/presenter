@@ -1,6 +1,11 @@
 import { Group } from "../../../objects/Group";
+import { getObjectBounds } from "../../../utils/layout/getObjectBounds";
+import { isOverlapping } from "../../../utils/layout/isOverlapping";
 import { getGroupLayout } from "../../../utils/objects/group/groupLayout";
-import { PowerPointObjectRenderer } from "../types/PowerPointObjectRenderer";
+import {
+  PowerPointObjectRenderer,
+  PowerPointObjectRendererArgs,
+} from "../types/PowerPointObjectRenderer";
 import { getTransformedPosition } from "../utils/getTransformedPosition";
 
 export const renderGroup: PowerPointObjectRenderer<Group> = (args) => {
@@ -17,7 +22,10 @@ export const renderGroup: PowerPointObjectRenderer<Group> = (args) => {
   if (scale === 0 || group.scale * scaleY === 0) {
     return;
   }
-  if (rotation !== 0 || skewX !== 0 || skewY !== 0 || scaleX !== scaleY || scale < 0) {
+  const isTransformed =
+    rotation !== 0 || skewX !== 0 || skewY !== 0 || scaleX !== scaleY || scale < 0;
+  // Fading each object would show the ones behind it, where they overlap
+  if (isTransformed || (group.opacity < 1 && hasOverlap(group, args))) {
     renderAsImage(originalObject, transform, opacity);
     return;
   }
@@ -34,3 +42,13 @@ export const renderGroup: PowerPointObjectRenderer<Group> = (args) => {
     renderObject(child, childTransform, targetOpacity);
   }
 };
+
+/** Whether any of the objects in a group are on top of each other. */
+function hasOverlap({ objects }: Group, args: PowerPointObjectRendererArgs<Group>): boolean {
+  const boxes = objects.map((child) =>
+    getObjectBounds(args.getCurrentObject(child) ?? child, args, child),
+  );
+  return boxes.some((box, i) =>
+    boxes.slice(0, i).some((other) => box !== null && other !== null && isOverlapping(box, other)),
+  );
+}

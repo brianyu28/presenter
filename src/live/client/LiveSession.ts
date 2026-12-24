@@ -94,6 +94,7 @@ export class LiveSession {
   private presence = NO_PRESENCE;
   private credential: LiveCredential | null;
   private tunnelStatus: LiveSessionStatus["tunnelStatus"] = "off";
+  private tunnelUrl: string | null = null;
   private isLive: boolean;
 
   /** Inputs the remote opened or closed, overriding the slide. */
@@ -255,6 +256,7 @@ export class LiveSession {
         throw new Error(result.error ?? "The tunnel didn't start.");
       }
       this.tunnelStatus = "on";
+      this.tunnelUrl = result.url;
     } catch (error) {
       console.error("Live: couldn't start a tunnel:", error);
       this.tunnelStatus = "failed";
@@ -403,6 +405,9 @@ export class LiveSession {
         return;
       case "address":
         this.publicUrl = message.publicUrl;
+        if (this.tunnelStatus === "on" && this.publicUrl !== this.tunnelUrl) {
+          this.tunnelStatus = "failed";
+        }
         liveStore.setAudienceUrl(this.getAudienceUrl());
         this.update();
         this.host.onChange();

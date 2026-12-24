@@ -6,7 +6,7 @@ import { createAudiencePanel } from "../../../controller/audiencePanel";
 import { createClock } from "../../../controller/clock";
 import { ControllerState, slideTitle } from "../../../controller/ControllerState";
 import { createNotes } from "../../../controller/notes";
-import { sampleDataBanner } from "../../../controller/widgets";
+import { fullBanner, sampleDataBanner } from "../../../controller/widgets";
 import { Child, h, icon, replace } from "../../../ui/dom";
 import { openSheet } from "../../../ui/sheet";
 import { update } from "../../../ui/update";
@@ -180,6 +180,7 @@ function drawBanners(): void {
   if (state.remote?.sampleData) {
     children.push(sampleDataBanner(state));
   }
+  children.push(fullBanner(state));
   if (state.isConnected && state.presence !== null && !state.presence.presenter) {
     children.push(
       h(

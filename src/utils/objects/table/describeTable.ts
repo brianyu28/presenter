@@ -1,8 +1,8 @@
 import { Text } from "../../../objects/Text";
+import { getPlainText } from "../../../text/getPlainText";
 import { getTextContent } from "../../../text/getTextContent";
 import { ObjectType } from "../../../types/ObjectType";
 import { SlideObject } from "../../../types/SlideObject";
-import { TextParagraph } from "../../../types/TextParagraph";
 import { getColumnWriter, getTableColumns, getTableRows, isObjectCell } from "./tableLayout";
 import { TableCell, TableProps } from "./types";
 
@@ -42,21 +42,11 @@ function describeCell(
     return "";
   }
   if (isObjectCell(cell)) {
-    return cell.description ?? (isText(cell) ? getPlainText(cell) : "");
+    return cell.description ?? (isText(cell) ? getPlainText(getTextContent(cell)) : "");
   }
   return typeof cell === "string" ? cell : write(cell, null);
 }
 
 function isText(object: SlideObject): object is Text {
   return object.objectType === ObjectType.TEXT;
-}
-
-function getPlainText(text: Text): string {
-  const content = getTextContent(text);
-  return typeof content === "string"
-    ? content
-    : content
-        .flatMap((line) => (Array.isArray(line) ? line : (line as TextParagraph).units))
-        .map((unit) => (typeof unit === "string" ? unit : unit.text))
-        .join("");
 }

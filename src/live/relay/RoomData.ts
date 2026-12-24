@@ -71,6 +71,7 @@ export class RoomData {
   private singleInputs = new Set<string>();
   private loading: Promise<void> | null = null;
   private lastCompact = -Infinity;
+  private wasFull = false;
 
   constructor(
     private readonly name: string,
@@ -184,19 +185,23 @@ export class RoomData {
     return true;
   }
 
+  /** Whether the log was too full for an entry, and nothing has made room since. */
+  get isFull(): boolean {
+    return this.wasFull && this.log.entries.length >= this.maxEntries;
+  }
+
   /** Whether the log can take another entry, after making room if it's full and that can help. */
   async hasRoom(): Promise<boolean> {
-    if (this.log.entries.length < this.maxEntries) {
-      return true;
-    }
-    // Looking reads the whole log, which would be slow to do for every message
+    const isFull = () => this.log.entries.length >= this.maxEntries;
     const now = this.now();
-    if (now - this.lastCompact < COMPACT_INTERVAL) {
-      return false;
+    this.wasFull = isFull();
+    // Looking reads the whole log, which would be slow to do for every message
+    if (this.wasFull && now - this.lastCompact >= COMPACT_INTERVAL) {
+      this.lastCompact = now;
+      await this.compact();
+      this.wasFull = isFull();
     }
-    this.lastCompact = now;
-    await this.compact();
-    return this.log.entries.length < this.maxEntries;
+    return !this.wasFull;
   }
 
   /** Takes back a log that the relay lost, returning whether it did, since that only works once. */

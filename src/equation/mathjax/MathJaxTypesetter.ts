@@ -119,11 +119,13 @@ function getConverter(): Promise<Converter> {
 
       const adaptor = liteAdaptor();
       RegisterHTMLHandler(adaptor);
-      const document = mathjax.document("", {
-        InputJax: new TeX({ packages: TEX_PACKAGES }),
-        // Without a font cache, each glyph is a path of its own rather than a reference to one
-        OutputJax: new SVG({ fontData: MathJaxNewcmFont, fontCache: "none" }),
-      });
+      // Without a font cache, each glyph is a path of its own rather than a reference to one
+      const OutputJax = new SVG({ fontData: MathJaxNewcmFont, fontCache: "none" });
+      // Each equation has its own TeX, so that commands it defines aren't in the ones after it
+      const typeset = (latex: string, display: boolean) =>
+        mathjax
+          .document("", { InputJax: new TeX({ packages: TEX_PACKAGES }), OutputJax })
+          .convert(latex, { display });
 
       type Element = Parameters<typeof adaptor.childNodes>[0];
       const reader = adaptor as unknown as SvgReader<Element>;
@@ -136,9 +138,9 @@ function getConverter(): Promise<Converter> {
       };
 
       converter = {
-        convert: (latex, display) => toLayout(document.convert(latex, { display })),
+        convert: (latex, display) => toLayout(typeset(latex, display)),
         convertAfterLoading: async (latex, display) =>
-          toLayout(await mathjax.handleRetriesFor(() => document.convert(latex, { display }))),
+          toLayout(await mathjax.handleRetriesFor(() => typeset(latex, display))),
       };
       return converter;
     },

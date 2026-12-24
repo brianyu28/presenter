@@ -112,6 +112,8 @@ const MAX_NAME_LENGTH = 40;
 const BROADCAST_DELAY = 250;
 /** How many questions a viewer can have waiting for an answer, on one input. */
 const MAX_WAITING_QUESTIONS = 20;
+/** How many answers a viewer can give to one input that takes several, so nobody fills the log. */
+const MAX_ANSWERS = 100;
 /** The longest log a presenter can give back, in characters of JSON. */
 const MAX_RESTORE_SIZE = 32 * 1024 * 1024;
 /** Reactions come in bursts, so their totals are stored at most this often. */
@@ -538,6 +540,7 @@ export class LiveRoom {
         }
         await this.append({ kind: "clear", input });
         await this.data.compact();
+        this.schedulePresence();
         this.data.reactions.clear(input);
         await this.saveReactions();
         this.broadcast(
@@ -672,7 +675,12 @@ export class LiveRoom {
             return;
           }
         }
-        if (!(await this.data.hasRoom())) {
+        const answers = this.data.log.responsesBy(participant)[input.id] ?? [];
+        if (input.allowMultiple && answers.length >= MAX_ANSWERS) {
+          refuse("too-many-messages", "You've given as many answers as this question takes.");
+          return;
+        }
+        if (!(await this.hasRoom())) {
           refuse("log-full", "This presentation can't take more answers.");
           return;
         }
@@ -700,7 +708,7 @@ export class LiveRoom {
           return;
         }
         if (this.data.log.hasVoted(entry, participant) !== up) {
-          if (!(await this.data.hasRoom())) {
+          if (!(await this.hasRoom())) {
             refuse("log-full", "This presentation can't take more votes.");
             return;
           }
@@ -743,6 +751,16 @@ export class LiveRoom {
       default:
         return;
     }
+  }
+
+  /** Whether there's room for another entry, telling the presenter if that has changed. */
+  private async hasRoom(): Promise<boolean> {
+    const { isFull } = this.data;
+    const hasRoom = await this.data.hasRoom();
+    if (hasRoom === isFull) {
+      this.schedulePresence();
+    }
+    return hasRoom;
   }
 
   /** Adds an entry to the log and sends it to the presenter and remotes. */
@@ -897,6 +915,7 @@ export class LiveRoom {
       presenter: this.hasPresenter(),
       remotes: this.count("remote"),
       viewers: this.count("viewer"),
+      ...(this.data.isFull && { isFull: true }),
     };
   }
 

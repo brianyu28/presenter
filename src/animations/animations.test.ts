@@ -31,6 +31,12 @@ test("a list staggers its animations, and what follows a blocking one waits for 
     ...[50, 150, 250].map((start) => [start, start + 500]),
     ...[750, 750, 750].map((start) => [start, start + 200]),
   ]);
+
+  const reversed = FadeIn(boxes, { stagger: -100, block: true });
+  expect(reversed.map(({ object }) => object)).toEqual([...boxes].reverse());
+  expect(getSpans([reversed, FadeIn(Line(), 10)]).map(([start]) => start)).toEqual([
+    0, 100, 200, 700,
+  ]);
 });
 
 test("a sequence plays each step after the last, alongside the rest of the build", () => {

@@ -369,7 +369,7 @@ class Tracer {
     }
     if (binding.type === "constant") {
       const constant = {
-        name: binding.name,
+        name: binding.name === "default" ? node.name : binding.name,
         isShared: binding.isExported || ref.constant?.isShared === true || binding.useCount > 1,
         // Constants can use other constants, but what matters is the code that isn't one itself
         user: ref.constant?.user ?? {
@@ -489,10 +489,12 @@ class Tracer {
   }
 
   private getExpression({ hasFallback, isProperty, module, node, shorthand }: Ref): Expression {
-    const { end, start } = node;
+    const { start } = node;
+    // Code like `positions[0]!` still needs its `!` after something is added to it
+    const end = node.end + (module.code[node.end] === "!" ? 1 : 0);
     const text = module.code.slice(start, end);
     const isRemovable = isProperty && !hasFallback;
-    const numberCode = getNumberCode(module, node);
+    const numberCode = getNumberCode(module, { ...node, end });
     const base = { start, end, text, shorthand, isRemovable, numberCode };
     const staticValue = getStaticValue(node);
     const value = staticValue === undefined ? getStaticRecord(node) : staticValue;

@@ -14,6 +14,7 @@ import { Project } from "./types";
 export async function getObjectRenderers(
   project: Project,
   browserPath: string | null,
+  resolution: number = 1,
 ): Promise<Record<string, BrowserCanvasObjectRenderer<any>>> {
   const imageBySceneKey: Record<string, UnifiedImage> = {};
 
@@ -21,7 +22,8 @@ export async function getObjectRenderers(
     const { loadImage } = getSkiaCanvas();
     await renderInBrowser(project, {
       browserPath,
-      task: { type: "scenes" },
+      // Smaller exports shrink the images, which looks better than drawing small ones
+      task: { type: "scenes", resolution: Math.max(1, resolution) },
       onImage: async (sceneKey, data) => {
         const image = (await loadImage(data)) as unknown as HTMLImageElement;
         imageBySceneKey[sceneKey] = { type: ImageType.Node, image };

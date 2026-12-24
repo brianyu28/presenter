@@ -36,7 +36,7 @@ export class DeckControls {
     const isFullBody = isFullBodyPresentation(element);
     const keyTarget = isFullBody ? window : container;
     const showNavigator = isFullBody ? () => openNavigatorWindow(presentation) : null;
-    this.fullscreenElement = isFullBody ? document.documentElement : container;
+    this.fullscreenElement = isFullBody ? document.documentElement : element;
 
     setupKeyEventListeners(
       presentation,

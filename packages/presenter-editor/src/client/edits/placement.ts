@@ -1,3 +1,5 @@
+import type { SlideObject } from "presenter";
+
 import { getMovement } from "../canvas/handles";
 import type { Bounds } from "../canvas/hitTesting";
 
@@ -37,9 +39,10 @@ export function getAvailableArea(
 export function offsetPosition(
   object: Record<string, unknown>,
   offset: number,
+  movingObjects: SlideObject[] = [],
 ): Record<string, number> {
   return Object.fromEntries(
-    Object.entries(getMovement(object)).map(([key, getValue]) => [
+    Object.entries(getMovement(object, movingObjects)).map(([key, getValue]) => [
       key,
       getValue(offset, offset, false),
     ]),

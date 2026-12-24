@@ -64,6 +64,22 @@ export function sampleDataBanner(state: ControllerState): HTMLElement {
   );
 }
 
+/** Says that answers are being turned away, if they are. */
+export function fullBanner({ presence }: ControllerState): HTMLElement | null {
+  return presence?.isFull
+    ? h(
+        "div",
+        { class: "banner warning", role: "status" },
+        h(
+          "p",
+          null,
+          h("strong", null, "This presentation can't take more responses. "),
+          "To make room, clear some, or raise maxResponses in the presentation.",
+        ),
+      )
+    : null;
+}
+
 /** A link in a read-only field that selects it all when focused, with a button to copy it. */
 export function copyField(text: string, label: string): HTMLElement {
   const field = h("input", {

@@ -13,6 +13,7 @@ import { SlideObject } from "../../../../types/SlideObject";
 import { TextUnit } from "../../../../types/TextUnit";
 import { Affine, multiply, transformBox } from "../../../../utils/layout/affine";
 import { getObjectBounds } from "../../../../utils/layout/getObjectBounds";
+import { isOverlapping } from "../../../../utils/layout/isOverlapping";
 import {
   BrowserCanvasObjectRenderer,
   BrowserCanvasObjectRendererArgs,
@@ -173,17 +174,6 @@ function getLineHeight({
 }) {
   const top = Math.max(0, ...measurements.map(({ top }) => top));
   return { top, height: top + Math.max(0, ...measurements.map(({ bottom }) => bottom)) };
-}
-
-/** Whether boxes share more than a sliver. A box with no width, like a blank line's, can too. */
-function isOverlapping(first: BoundingBox, second: BoundingBox): boolean {
-  const sliver = 1;
-  return (
-    first.origin.x < second.origin.x + second.size.width - sliver &&
-    first.origin.x + first.size.width > second.origin.x + sliver &&
-    first.origin.y < second.origin.y + second.size.height - sliver &&
-    first.origin.y + first.size.height > second.origin.y + sliver
-  );
 }
 
 function intersect(first: BoundingBox, second: BoundingBox): BoundingBox {

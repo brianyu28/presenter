@@ -55,7 +55,8 @@ export const renderImage: PowerPointObjectRenderer<Image> = ({
   slide.addImage({
     ...getPptxBounds(bounds, pixelsPerInch),
     ...(isDataUrl ? { data: path } : { path }),
-    ...(image.description === null ? {} : { altText: removeInvalidCharacters(image.description) }),
+    // Without this, it's the image's path on this computer
+    altText: removeInvalidCharacters(image.description ?? "Image"),
     transparency: (1 - targetOpacity) * 100,
   });
 };

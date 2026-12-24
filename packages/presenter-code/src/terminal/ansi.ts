@@ -35,9 +35,10 @@ export function parseAnsi(
   state: AnsiState = { color: null, isDim: false },
 ): StyledChar[][] {
   const lines: StyledChar[][] = [[]];
-  // An escape code, an OSC sequence, a line break, a tab, or any one character
+  // An escape code, an OSC sequence like a link, a character set, a line break, a tab, or any one character
   // eslint-disable-next-line no-control-regex
-  const pattern = /\x1b\[([0-9;?]*)([A-Za-z])|\x1b\][^\x07]*(?:\x07|\x1b\\)|\r\n|\r|\t|[^]/gu;
+  const pattern =
+    /\x1b\[([0-9;?]*)([A-Za-z])|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[()].|\r\n|\r|\t|[^]/gu;
   for (const match of text.matchAll(pattern)) {
     const [whole, params, command] = match;
     if (command !== undefined) {

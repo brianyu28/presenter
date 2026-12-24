@@ -27,7 +27,7 @@ export function getAnimationTimings(slideAnimation: SlideAnimation): AnimationTi
     const timing = { animation, startTime, changeTime, endTime };
     // What comes after a pause or an animation that blocks waits for it to end
     if (
-      animation.type === AnimationType.PAUSE ||
+      (animation.type === AnimationType.PAUSE && animation.block !== false) ||
       (animation.type === AnimationType.ANIMATE && animation.block)
     ) {
       startTime = endTime;

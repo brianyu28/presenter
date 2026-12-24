@@ -1,9 +1,10 @@
-import { existsSync } from "fs";
+import { existsSync, readFileSync } from "fs";
 import path from "path";
 
 import { Located } from "./ast";
 import { findBinding, findExportName, getName } from "./bindings";
 import { ComponentCatalog } from "./ComponentCatalog";
+import { findFiles, isCodeFile } from "./fileSystem";
 import { getImportPath } from "./ImportEditor";
 import { insertAfterItem } from "./listEdits";
 import { getPascalCase, getUnusedName } from "./names";
@@ -49,6 +50,22 @@ export class SlideFiles {
     }
     const exportName = findExportName(slideModule, binding.name);
     return exportName === null ? null : { module: slideModule, exportName };
+  }
+
+  /**
+   * Whether any of a presentation's code besides one file imports a slide's file, including code
+   * that hasn't been loaded, like for another page.
+   */
+  isImported(slideFile: string, exceptIn: string): boolean {
+    const target = getImportedPath(slideFile);
+    return findFiles(this.files.root).some(
+      (file) =>
+        isCodeFile(file) &&
+        file !== exceptIn &&
+        Array.from(readFileSync(file, "utf8").matchAll(/["'`](\.[^"'`\n]*)["'`]/g)).some(
+          ([, source]) => getImportedPath(path.resolve(file, "..", source!)) === target,
+        ),
+    );
   }
 
   /** Works out how to write a new slide based on how a presentation's other slides are written. */
@@ -102,6 +119,11 @@ export class SlideFiles {
   getDisplayPath(file: string): string {
     return path.relative(this.files.root, file);
   }
+}
+
+/** Returns a file's path without what imports can leave out of it. */
+function getImportedPath(file: string): string {
+  return file.replace(/([/\\]index)?(\.[cm]?[jt]sx?)?$/, "");
 }
 
 /** Returns a file that doesn't exist yet, and whose name nothing in a module uses. */

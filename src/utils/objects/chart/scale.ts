@@ -54,6 +54,9 @@ export interface AxisOptions {
 /** Steps can be off by a rounding error, like 0.1 + 0.2. */
 const TOLERANCE = 1e-9;
 
+/** An axis whose own step would have more labels than this only has some of them. */
+const MAX_STEPS = 200;
+
 /** Returns the smallest round step, like 1, 2, 5, 10 or 20, that goes into `span` up to `count` times. */
 export function getRoundStep(span: number, count: number): number {
   if (!(span > 0)) {
@@ -96,7 +99,7 @@ function getLinearRange(options: AxisOptions): AxisRange {
   const roundStep = getRoundStep(max - min, steps);
   const step =
     options.step !== null && options.step > 0
-      ? options.step
+      ? options.step * Math.ceil((max - min) / options.step / MAX_STEPS)
       : extent.isWhole
         ? Math.max(1, roundStep)
         : roundStep;
@@ -107,7 +110,7 @@ function getLinearRange(options: AxisOptions): AxisRange {
 
   const values: number[] = [];
   const last = Math.floor(max / step + TOLERANCE);
-  for (let i = Math.ceil(min / step - TOLERANCE); i <= last && values.length < 200; i++) {
+  for (let i = Math.ceil(min / step - TOLERANCE); i <= last; i++) {
     // Not -0, which would be written with a minus sign
     values.push(i === 0 ? 0 : i * step);
   }
@@ -136,7 +139,10 @@ function getLogRange(options: AxisOptions): AxisRange {
   const extent = options.extent ?? EMPTY_EXTENT;
   const low = Number.isFinite(extent.lowPositive) ? extent.lowPositive : 1;
   const high = Math.max(low, extent.high);
-  const isLong = Math.log10(high / low) > 2.5;
+  const isValid = (value: number | null): value is number => value !== null && value > 0;
+  const from = isValid(options.min) ? options.min : low;
+  const to = isValid(options.max) ? options.max : high;
+  const isLong = Math.log10(to / from) > 2.5;
   // On a short axis, 2 and 5 are steps between powers of ten
   const multiples = isLong ? [1] : [1, 2, 5];
   const floorTo = (value: number) => {
@@ -147,7 +153,6 @@ function getLogRange(options: AxisOptions): AxisRange {
     const power = 10 ** Math.floor(Math.log10(value) + TOLERANCE);
     return power * ([...multiples, 10].find((m) => m * power >= value * (1 - TOLERANCE)) ?? 10);
   };
-  const isValid = (value: number | null): value is number => value !== null && value > 0;
   // Bars that end on a step would have no height if the axis started there
   const start = floorTo(options.hasZero ? low * 0.999 : low);
   const min = isValid(options.min) ? options.min : start;

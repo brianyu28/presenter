@@ -99,8 +99,9 @@ export class Keyboard {
     Enter: ({ target }) => !(target instanceof HTMLButtonElement) && this.goToSlideStart(),
     ArrowLeft: () => this.editor.navigation.step(-1),
     ArrowRight: () => this.editor.navigation.step(1),
-    Backspace: ({ target }) => this.remove(target),
-    Delete: ({ target }) => this.remove(target),
+    // Only once while held down, since each slide or animation removed shows another one
+    Backspace: ({ repeat, target }) => !repeat && this.remove(target),
+    Delete: ({ repeat, target }) => !repeat && this.remove(target),
     Escape: () => this.cancel(),
     "1": () => this.editor.sidePanel.toggleTab("code"),
     "2": () => this.editor.sidePanel.toggleTab("properties"),

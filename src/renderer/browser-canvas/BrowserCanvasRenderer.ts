@@ -73,6 +73,8 @@ export class BrowserCanvasRenderer {
   private readonly playback = new Playback(this);
   private live: LiveConnection | null = null;
   private controls: DeckControls | null = null;
+  /** How far into the current build it's shown, in milliseconds, or `null` once it has finished. */
+  private buildTime: number | null = null;
   /** Text over the canvas that people can select, unless `textSelection` is off. */
   private textLayer: TextLayer | null = null;
   /** The deck's side of its navigator windows, for decks that fill their page. */
@@ -187,6 +189,9 @@ export class BrowserCanvasRenderer {
       this.screenResolution.follow(canvas, presentation.size, () => this.refresh(), signal);
     }
     if (this.props.textSelection !== false) {
+      // The slide's text is copied from the text layer, rather than from this too
+      accessibleDescriptionElement.style.setProperty("-webkit-user-select", "none");
+      accessibleDescriptionElement.style.setProperty("user-select", "none");
       this.textLayer = new TextLayer(canvas, element, container, presentation.size, signal);
     }
 
@@ -352,6 +357,7 @@ export class BrowserCanvasRenderer {
     }
     this.state.slideIndex = slideIndex;
     this.state.buildIndex = buildIndex;
+    this.buildTime = buildTime;
 
     // Store state in local storage
     if (isNewBuild) {
@@ -363,7 +369,7 @@ export class BrowserCanvasRenderer {
     }
 
     this.textLayer?.clear();
-    this.drawPresented(canvas, buildTime);
+    this.drawPresented(canvas);
 
     if (isNewBuild) {
       this.updateDescription();
@@ -421,11 +427,12 @@ export class BrowserCanvasRenderer {
       return;
     }
 
-    this.drawPresented(canvas, null);
+    this.drawPresented(canvas);
   }
 
   /** Draws the current build where it's presented. */
-  private drawPresented(canvas: HTMLCanvasElement, buildTime: number | null): void {
+  private drawPresented(canvas: HTMLCanvasElement): void {
+    const { buildTime } = this;
     const { buildIndex, slideIndex } = this.state;
     const { still, moving } = this.screenResolution;
     const resolution = this.props.renderResolution ?? (buildTime === null ? still : moving);

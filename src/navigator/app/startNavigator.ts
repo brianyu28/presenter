@@ -3,7 +3,7 @@ import { createClock } from "../../controller/clock";
 import { ControllerState } from "../../controller/ControllerState";
 import controlStyles from "../../controller/controls.css?inline";
 import { createNotes } from "../../controller/notes";
-import { sampleDataBanner } from "../../controller/widgets";
+import { fullBanner, sampleDataBanner } from "../../controller/widgets";
 import type { LiveSessionStatus } from "../../live/client/LiveSession";
 import { BuildPosition } from "../../live/protocol/channels";
 import { ServerMessage } from "../../live/protocol/messages";
@@ -11,7 +11,8 @@ import { liveStore } from "../../live/values/liveStore";
 import { Presentation } from "../../types/Presentation";
 import { ShortcutState } from "../../types/ShortcutState";
 import baseStyles from "../../ui/base.css?inline";
-import { Child, h, icon, load, replace, save } from "../../ui/dom";
+import { Child, h, icon, load, save } from "../../ui/dom";
+import { update } from "../../ui/update";
 import { setupKeyEventListeners } from "../../utils/presentation/setupKeyEventListeners";
 import {
   getDeckUrl,
@@ -297,7 +298,7 @@ export function startNavigator(host: NavigatorHost): NavigatorView {
   }
 
   function drawBanners(): void {
-    replace(
+    update(
       banners,
       state.connection === "closed"
         ? h(
@@ -317,6 +318,7 @@ export function startNavigator(host: NavigatorHost): NavigatorView {
           )
         : null,
       session !== null && state.remote?.sampleData ? sampleDataBanner(state) : null,
+      session !== null ? fullBanner(state) : null,
     );
   }
 
@@ -346,6 +348,7 @@ export function startNavigator(host: NavigatorHost): NavigatorView {
           notes.set(state.remote?.notes ?? null);
           return;
         case "connection":
+        case "presence":
           drawBanners();
           return;
         default:

@@ -1,6 +1,7 @@
 import { ComputedObject, ComputedObjectContext, defineObject } from "../computed/defineObject";
 import { blend, getPresence, matchParts, Weighted } from "../computed/weighted";
 import { getWrittenDecimals } from "../text/formatNumber";
+import { getLineBreakIndices } from "../text/getLineBreakIndices";
 import { Alignment } from "../types/Alignment";
 import { Anchor, DEFAULT_ANCHOR } from "../types/Anchor";
 import { Color, DEFAULT_COLOR } from "../types/Color";
@@ -325,7 +326,7 @@ function drawTable(table: TableProps, ctx: Context): SlideObject[] {
 
   function drawText(
     text: string,
-    column: TableSpan,
+    column: MatchedSpan<LaidOutColumn>,
     /** The column's width when it isn't changing, so that text doesn't wrap partway to it. */
     restingWidth: number,
     alignment: Alignment,
@@ -341,7 +342,9 @@ function drawTable(table: TableProps, ctx: Context): SlideObject[] {
     const label = createCellText(table, text, { ...style, alignment });
     // Only text that needs to wrap is given a width, so that exports keep the rest on one line
     const textWidth = Math.max(1, restingWidth - 2 * padding.x);
-    const isWrapped = text.includes(" ") && ctx.measureText(label).width > textWidth + 0.5;
+    // A number that's counting, or text that's growing, can be too wide for a moment without spaces
+    const canWrap = column.latest.breaksWords || getLineBreakIndices(text).length > 0;
+    const isWrapped = canWrap && ctx.measureText(label).width > textWidth + 0.5;
     const [fraction, anchor] = ANCHORS[alignment];
     const placed: Text = {
       ...label,

@@ -228,9 +228,11 @@ function findExport(
       return source && findExport(modules, source, exported.localName!, visited);
     }
     if (exported.localName === null) {
-      return exported.node !== null && isFunction(exported.node)
-        ? { type: "function", fn: exported.node }
-        : UNKNOWN;
+      // Like `export default Slide(…)`, which is only used where it's imported
+      const node = withoutTypes(exported.node as Located);
+      return isFunction(node)
+        ? { type: "function", fn: node }
+        : { type: "constant", module, name, node, accesses: [], isExported: true, useCount: 1 };
     }
     const binding = findInScope(modules, module, program, exported.localName) ?? UNKNOWN;
     return binding.type === "constant" ? { ...binding, isExported: true } : binding;
@@ -299,7 +301,7 @@ export function getExports(module: SourceModule): Export[] {
 export function findExportName(module: SourceModule, localName: string): string | null {
   return (
     getExports(module).find(
-      (exported) => exported.source === null && exported.localName === localName,
+      ({ localName: ownName, name, source }) => source === null && (ownName ?? name) === localName,
     )?.name ?? null
   );
 }

@@ -139,13 +139,18 @@ export class SlideReader {
       const state = this.getCurrentObject(other);
       return state && { ...state, ...fullScales.get(other) };
     };
-    const bounds = getObjectBounds(
-      getCurrentObject(object) ?? resolveLiveProps(object),
-      { ...this.args, getCurrentObject },
-      object,
-    );
-    const transform = this.getTransform(object, line, getCurrentObject);
-    return bounds && transform && transformBox(transform, bounds);
+    try {
+      const bounds = getObjectBounds(
+        getCurrentObject(object) ?? resolveLiveProps(object),
+        { ...this.args, getCurrentObject },
+        object,
+      );
+      const transform = this.getTransform(object, line, getCurrentObject);
+      return bounds && transform && transformBox(transform, bounds);
+    } catch {
+      // Drawing the object reports what went wrong
+      return null;
+    }
   }
 
   /** Returns what an object is in, from the innermost to the outermost. */

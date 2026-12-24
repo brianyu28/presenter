@@ -54,9 +54,7 @@ export class SourceEditor {
       this.typedFile?.file === file && Date.now() - this.typedFile.time < TYPING_STEP_TIME;
     const edit: FileEdit = { file, before, after };
     writeEdits([edit]);
-    const previousEdits = (isAmending && this.undoStack.pop()) || [];
-    this.undoStack.push(combineEdits(previousEdits, [edit]));
-    this.redoStack.length = 0;
+    this.addStep([edit], isAmending);
     const state = this.getState(true);
     this.typedFile = { file, time: Date.now() };
     return state;
@@ -71,11 +69,20 @@ export class SourceEditor {
     const edits = await this.format(newEdits);
     if (edits.length > 0) {
       writeEdits(edits);
-      const previousEdits = (isAmending && this.undoStack.pop()) || [];
-      this.undoStack.push(combineEdits(previousEdits, edits));
-      this.redoStack.length = 0;
+      this.addStep(edits, isAmending);
     }
     return this.getState(edits.length > 0);
+  }
+
+  /** Adds a step that can be undone, or adds to the last one if nothing else has changed since. */
+  private addStep(edits: FileEdit[], isAmending: boolean): void {
+    const last = this.undoStack.at(-1) ?? [];
+    const canAmend = edits.every(({ before, file }) =>
+      last.every((edit) => edit.file !== file || edit.after === before),
+    );
+    const previousEdits = (isAmending && canAmend && this.undoStack.pop()) || [];
+    this.undoStack.push(combineEdits(previousEdits, edits));
+    this.redoStack.length = 0;
   }
 
   /** Keeps track of changes that something else has made to files, so that they can be undone. */
@@ -216,10 +223,10 @@ export class SourceEditor {
   }
 
   redo(): HistoryState {
-    const edits = this.redoStack.at(-1);
+    // Like when undoing, a step that can't be redone anymore is dropped
+    const edits = this.redoStack.pop();
     if (edits !== undefined) {
       writeEdits(edits);
-      this.redoStack.pop();
       this.undoStack.push(edits);
     }
     return this.getState(edits !== undefined);
