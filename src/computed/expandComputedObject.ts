@@ -8,6 +8,7 @@ import { Size } from "../types/Size";
 import { SlideObject } from "../types/SlideObject";
 import { Affine, IDENTITY, transformBox } from "../utils/layout/affine";
 import { getObjectBounds } from "../utils/layout/getObjectBounds";
+import { variableStore, VariableValues } from "../variables/variableStore";
 import { ComputedObject, ComputedObjectContext, getObjectDefinition } from "./defineObject";
 import { getDrawingVersion } from "./drawingVersion";
 import { getSettledObject, getSides, separateTransitions } from "./transitions";
@@ -40,6 +41,8 @@ interface Expansion {
   readonly state: SlideObject;
   /** Objects on the slide that `draw` looked at, and how they were */
   readonly dependencies: ReadonlyMap<SlideObject, SlideObject>;
+  /** Variables that `draw` looked at itself, and what they were */
+  readonly variables: VariableValues;
   readonly objects: SlideObject[];
   readonly version: number;
 }
@@ -125,11 +128,14 @@ export function expandComputedObject(
     },
   };
 
-  const objects = getObjectDefinition(object).draw(props, ctx);
+  const { value: objects, reads: variables } = variableStore.track(() =>
+    getObjectDefinition(object).draw(props, ctx),
+  );
   if (isReusable) {
     expansions.set(originalObject, {
       state: object,
       dependencies,
+      variables,
       objects,
       version: getDrawingVersion(),
     });
@@ -142,7 +148,11 @@ function isUnchanged(
   object: SlideObject,
   { getCurrentObject }: ExpandOptions,
 ): boolean {
-  if (expansion.version !== getDrawingVersion() || !isShallowEqual(expansion.state, object)) {
+  if (
+    expansion.version !== getDrawingVersion() ||
+    !isShallowEqual(expansion.state, object) ||
+    !variableStore.areCurrent(expansion.variables)
+  ) {
     return false;
   }
   for (const [dependency, state] of expansion.dependencies) {

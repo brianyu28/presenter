@@ -53,6 +53,11 @@ export class LiveConnection {
     this.session?.update();
   }
 
+  /** Shows remotes what's changed on the current build. */
+  updatePreview(): void {
+    this.session?.updatePreview();
+  }
+
   /** Forgets where to go back to from the join slide, once another slide is showing. */
   leaveJoinSlide(): void {
     this.beforeJoinSlide = null;

@@ -318,7 +318,7 @@ export class Dragging {
     const { messages, propertyEdits, selection, source } = this.editor;
     const { object } = selection.main!;
     if (drag.properties.length === 0) {
-      messages.showNote("This object doesn’t have a position, so it can’t be dragged.");
+      messages.showNote("This object’s position isn’t set by numbers, so it can’t be dragged.");
       return false;
     }
     if (drag.properties.some((property) => !source.traces.has(property.object))) {

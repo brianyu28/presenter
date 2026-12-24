@@ -1,5 +1,6 @@
-import { LiveProps } from "../live/values/LiveValue";
+import { Live, LiveProps } from "../live/values/LiveValue";
 import { animateEach, StaggerParams } from "../utils/animate/animateEach";
+import type { Variable, VariableState } from "../variables/Variable";
 import { AnimationType } from "./AnimationType";
 import { BaseUnitSlideAnimation } from "./BaseUnitSlideAnimation";
 import { DEFAULT_EASING } from "./Easing";
@@ -32,8 +33,13 @@ export type AnimationParams<T extends SlideObject> = Partial<Omit<Animate<T>, "o
 
 /**
  * Changes an object, or each object in a list, over time. Changes speed up and slow down smoothly,
- * unless there's another `easing`.
+ * unless there's another `easing`. A `Variable` changes in the same way, with its `value`.
  */
+export function Animate<T>(
+  variable: Variable<T>,
+  props: { readonly value: Live<NoInfer<T>> },
+  animationParams?: AnimationParams<VariableState<T>> | number,
+): Animate<VariableState<T>>;
 export function Animate<T extends SlideObject>(
   object: T,
   props: LiveProps<Omit<T, "objectType">>,

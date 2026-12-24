@@ -2,12 +2,15 @@ import { getDrawingVersion } from "../../computed/drawingVersion";
 import { liveStore } from "../../live/values/liveStore";
 import { Slide } from "../../types/Slide";
 import { SlideTransition } from "../../types/SlideTransition";
+import { variableStore, VariableValues } from "../../variables/variableStore";
 import { createMatchSlide, MeasureOptions } from "./createMatchSlide";
 
 interface MadeSlide {
   readonly from: Slide;
   readonly transition: SlideTransition;
   readonly version: string;
+  /** Variables that the transition depends on, like for where an object is */
+  readonly variables: VariableValues;
   readonly slide: Slide;
 }
 
@@ -24,10 +27,17 @@ export function getTransitionSlide(
   // Objects can measure differently once fonts or images load or live values change
   const version = `${getDrawingVersion()}:${liveStore.version}`;
   const made = madeSlides.get(to);
-  if (made?.from === from && made.transition === transition && made.version === version) {
+  if (
+    made?.from === from &&
+    made.transition === transition &&
+    made.version === version &&
+    variableStore.areCurrent(made.variables)
+  ) {
     return made.slide;
   }
-  const slide = createMatchSlide(from, to, transition, options);
-  madeSlides.set(to, { from, transition, version, slide });
+  const { value: slide, reads: variables } = variableStore.track(() =>
+    createMatchSlide(from, to, transition, options),
+  );
+  madeSlides.set(to, { from, transition, version, variables, slide });
   return slide;
 }

@@ -4,8 +4,8 @@ import { setupKeyEventListeners } from "./setupKeyEventListeners";
 
 describe("setupKeyEventListeners", () => {
   test.each([
-    { keys: ["g", "3", "Enter"], expected: [[2, 0]] },
-    { keys: ["g", "A", "Shift", "Enter"], expected: [[1, 0]] },
+    { keys: ["g", "3", "Enter"], expected: [[2, 0, false]] },
+    { keys: ["g", "A", "Shift", "Enter"], expected: [[1, 0, false]] },
     { keys: ["g", "Enter"], expected: [] },
     { keys: ["g", "4", "Enter"], expected: [] },
   ])("typing $keys jumps to $expected", ({ keys, expected }) => {

@@ -11,7 +11,9 @@ interface Callbacks {
   /** Called when the deck closes, or when none is open. */
   readonly onClosed: () => void;
   /** Called with what the deck says while it's open. */
-  readonly onMessage: (message: Extract<DeckEvent, { kind: "server" | "session" }>) => void;
+  readonly onMessage: (
+    message: Extract<DeckEvent, { kind: "server" | "session" | "variables" }>,
+  ) => void;
 }
 
 /**

@@ -67,13 +67,16 @@ export interface Project {
 
 /**
  * Returns what kind of value an option has, which says how it can be edited. An option that could
- * also be a live value, from the audience, is edited as the kind of value that it otherwise is.
+ * also be a live value, from the audience or a variable, is edited as the kind of value that it otherwise is.
  */
 export function getOptionType(ts: TypeScript, project: Project, fullType: ts.Type): OptionType {
   const { checker, constants } = project;
   const types = (fullType.isUnion() ? fullType.types : [fullType]).filter(
-    ({ symbol }) => symbol?.name !== "LiveValue",
+    ({ symbol }) => symbol?.name !== "LiveValue" && symbol?.name !== "Variable",
   );
+  if (types.length === 0) {
+    return { kind: "other" };
+  }
   const [type = fullType] = types.length === 1 ? types : [];
   const { BooleanLike, NumberLike, StringLike } = ts.TypeFlags;
   if (checker.isArrayType(type)) {

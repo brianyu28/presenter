@@ -24,6 +24,7 @@ import {
   ServerMessage,
 } from "../protocol/messages";
 import { liveStore } from "../values/liveStore";
+import { isLiveChangeRunning, LIVE_CHANGE_DURATION } from "../values/resolveLiveValues";
 import { ResolvedLiveConfig } from "./LiveOptions";
 import {
   getPageUrl,
@@ -278,6 +279,11 @@ export class LiveSession {
     }
     this.tunnelStatus = "off";
     this.host.onChange();
+  }
+
+  /** Sends remotes new pictures of the current and next builds, soon. */
+  updatePreview(): void {
+    this.schedulePreview();
   }
 
   /** Tells the relay what's showing, after a build settles or inputs change. */
@@ -537,10 +543,11 @@ export class LiveSession {
       }
       clearTimeout(this.previewTimer);
     }
-    // Live values can change often, so their previews are sent at most every few seconds
+    // Live values can change often, so their previews are sent once they've finished changing, at
+    // most every few seconds
     const delay = isPositionChange
       ? PREVIEW_DELAY
-      : Math.max(PREVIEW_DELAY, this.lastPreview + PREVIEW_REFRESH - Date.now());
+      : Math.max(LIVE_CHANGE_DURATION, this.lastPreview + PREVIEW_REFRESH - Date.now());
     this.previewTimer = setTimeout(() => {
       this.previewTimer = null;
       this.lastPreview = Date.now();
@@ -552,6 +559,9 @@ export class LiveSession {
         next: next === null ? null : this.host.renderImage(next, PREVIEW_WIDTH),
       };
       this.publish(CHANNELS.preview, "remotes", preview, true);
+      if (isLiveChangeRunning() || this.host.variables.isChanging) {
+        this.schedulePreview();
+      }
     }, delay);
   }
 

@@ -15,6 +15,7 @@ type SharedRendererArgs = Pick<
   | "createPath2D"
   | "getCurrentObject"
   | "getTransform"
+  | "handlers"
   | "imageById"
   | "loadMissingImage"
   | "renderScale"
@@ -63,7 +64,7 @@ export function createObjectRenderer({
     }
 
     try {
-      objectRenderer({
+      const args: BrowserCanvasObjectRendererArgs<SlideObject> = {
         ...sharedArgs,
         ctx,
         // One that the slide already has, like an item in a grid, isn't made anew
@@ -78,7 +79,11 @@ export function createObjectRenderer({
             childContext,
             drawnBy ?? (isComputed ? originalObject : undefined),
           ),
-      });
+      };
+      if (object.onClick || object.onDrag) {
+        sharedArgs.handlers?.add(args);
+      }
+      objectRenderer(args);
     } catch (error) {
       // Report the innermost object that failed, rather than the groups that contain it. Objects that
       // a computed object drew are made anew each time, so it's reported instead, to be left out.

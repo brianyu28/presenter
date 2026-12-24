@@ -1,3 +1,4 @@
+import { variableStore, VariableValues } from "../../variables/variableStore";
 import { LiveResponse } from "../protocol/log";
 import { ReactionEvent } from "../protocol/messages";
 
@@ -10,8 +11,8 @@ import { ReactionEvent } from "../protocol/messages";
 export const LIVE_VALUE = Symbol.for("presenter.liveValue") as unknown as "~presenter.liveValue";
 
 /**
- * A value that comes from the live audience, like how many people chose each option, and changes
- * while a slide is showing. Any property of any object can be a live value; Presenter.js reads it
+ * A value that can change while a slide is showing, like a `Variable`, or how many people in a live
+ * audience chose each option. Any property of any object can be a live value; Presenter.js reads it
  * each time it draws, and animates from the old value to the new one when it changes.
  */
 export interface LiveValue<T> {
@@ -65,15 +66,19 @@ export const liveValueRegistry = ((globalThis as Record<symbol, unknown>)[
 
 /**
  * Makes a live value from a function that reads it. The function runs once each time the data
- * changes, so what it returns should depend only on the data.
+ * changes, or a variable that it gets does, so what it returns should depend only on those.
  */
 export function LiveValue<T>(read: (data: LiveData) => T): LiveValue<T> {
   liveValueRegistry.exists = true;
   // Slides are drawn many times between changes to the data, so each value is computed once for all
-  let last: { readonly data: LiveData; readonly value: T } | null = null;
+  let last: {
+    readonly data: LiveData;
+    readonly value: T;
+    readonly reads: VariableValues;
+  } | null = null;
   const readOnce = (data: LiveData): T => {
-    if (last?.data !== data) {
-      last = { data, value: read(data) };
+    if (last?.data !== data || !variableStore.areCurrent(last.reads)) {
+      last = { data, ...variableStore.track(() => read(data)) };
     }
     return last.value;
   };
@@ -89,12 +94,17 @@ export function LiveValue<T>(read: (data: LiveData) => T): LiveValue<T> {
  * mixed in too.
  */
 LiveValue.combine = function combine<const T extends readonly unknown[], U>(
-  values: { readonly [K in keyof T]: Live<T[K]> },
-  transform: (...values: T) => U,
+  values: T,
+  transform: (...values: CurrentValues<T>) => U,
 ): LiveValue<U> {
   return LiveValue((data) =>
-    transform(...(values.map((value) => readLive(value, data)) as unknown as T)),
+    transform(...(values.map((value) => readLive(value, data)) as CurrentValues<T>)),
   );
+};
+
+/** What each value in a list is once it's read. */
+type CurrentValues<T extends readonly unknown[]> = {
+  -readonly [K in keyof T]: T[K] extends LiveValue<infer V> ? V : T[K];
 };
 
 export function isLiveValue(value: unknown): value is LiveValue<unknown> {

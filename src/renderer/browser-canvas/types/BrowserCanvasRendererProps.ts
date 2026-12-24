@@ -35,4 +35,9 @@ export interface BrowserCanvasRendererProps {
    * is animating, and only once it has appeared. Defaults to `true`.
    */
   readonly textSelection?: boolean;
+
+  /**
+   * Whether objects with an `onClick` or `onDrag` can be clicked and dragged. Defaults to `true`.
+   */
+  readonly interactive?: boolean;
 }

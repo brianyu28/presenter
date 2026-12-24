@@ -2,6 +2,7 @@ import type { ExpandOptions } from "../../../computed/expandComputedObject";
 import { Size } from "../../../types/Size";
 import { Slide } from "../../../types/Slide";
 import { SlideObject } from "../../../types/SlideObject";
+import type { HandlerLayer } from "../utils/handlers/HandlerLayer";
 import type { WebViewLayers } from "../utils/webViews/WebViewLayers";
 import { UnifiedCanvasContext } from "./UnifiedCanvasContext";
 import { UnifiedImage } from "./UnifiedImage";
@@ -30,6 +31,8 @@ export interface BrowserCanvasObjectRendererArgs<T extends SlideObject> {
   readonly loadMissingImage?: ((path: string) => void) | undefined;
   /** Shows web views live. Exports, which only have pictures of slides, don't have this. */
   readonly webViews?: Pick<WebViewLayers, "show"> | undefined;
+  /** Puts something to click over objects that have handlers, only where they're presented. */
+  readonly handlers?: Pick<HandlerLayer, "add"> | undefined;
   readonly createPath2D: (path?: string) => UnifiedPath2D;
   /**
    * Returns the current animated state for an original slide object reference.

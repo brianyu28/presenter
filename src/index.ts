@@ -64,6 +64,7 @@ export {
 } from "./objects/Table";
 export { Text } from "./objects/Text";
 export { TextHighlight, type TextHighlightProps } from "./objects/TextHighlight";
+export { VariableSlider, type VariableSliderProps } from "./objects/VariableSlider";
 export { WebView, type WebViewContext, type WebViewMount } from "./objects/WebView";
 export { BrowserCanvasRenderer } from "./renderer/browser-canvas/BrowserCanvasRenderer";
 export type { BrowserCanvasRendererProps } from "./renderer/browser-canvas/types/BrowserCanvasRendererProps";
@@ -93,6 +94,7 @@ export { FontStyle } from "./types/FontStyle";
 export { FontWeight } from "./types/FontWeight";
 export type { Interpolator } from "./types/Interpolator";
 export type { NumberFormat, TextFormat } from "./types/NumberFormat";
+export type { ObjectEvent, ObjectEventHandler } from "./types/ObjectEvent";
 export type { LoadingStatus, ObjectLoader } from "./types/ObjectLoader";
 export { ObjectType } from "./types/ObjectType";
 export { Pause, type PauseParams } from "./types/Pause";
@@ -109,7 +111,6 @@ export type { TextContent } from "./types/TextContent";
 export { TextParagraph } from "./types/TextParagraph";
 export { TextUnit } from "./types/TextUnit";
 export { Update, type UpdateParams } from "./types/Update";
-export { Variable, type VariableProps } from "./types/Variable";
 export { VerticalAlignment } from "./types/VerticalAlignment";
 export type { StaggerParams } from "./utils/animate/animateEach";
 export { getAnimationParts } from "./utils/animate/getAnimationParts";
@@ -135,3 +136,4 @@ export {
   type SlideTiming,
 } from "./utils/timeline/slideTiming";
 export { getSlideTransitionDuration } from "./utils/transition/getSlideTransition";
+export { Variable, type VariableOptions } from "./variables/Variable";

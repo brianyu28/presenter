@@ -3,7 +3,9 @@ import type { LiveSession } from "../live/client/LiveSession";
 import { BuildPosition, CHANNELS, CommandChannel, RemoteChannel } from "../live/protocol/channels";
 import { ClientMessage, ServerMessage } from "../live/protocol/messages";
 import { liveStore } from "../live/values/liveStore";
+import { warnOnce } from "../utils/core/warnOnce";
 import { getSpeakerNotes } from "../utils/slide/getSpeakerNotes";
+import { variableStore } from "../variables/variableStore";
 import { getDeckId } from "./deckId";
 import { DeckEvent, DeckMessage, getNavigatorChannelName, NavigatorMessage } from "./link";
 
@@ -28,6 +30,7 @@ export class NavigatorBridge {
   private hasNavigator = false;
   /** What was last sent on each channel, so that only changes are sent. */
   private readonly sent = new Map<string, string>();
+  private sentVariablesVersion: number | null = null;
 
   constructor(host: DeckHost, deckId: string = getDeckId()) {
     this.host = host;
@@ -76,6 +79,20 @@ export class NavigatorBridge {
     }
   }
 
+  /** Tells navigators what variables were set to by hand, after any are. */
+  updateVariables(): void {
+    const { variables } = this.host;
+    if (!this.hasNavigator || variables.version === this.sentVariablesVersion) {
+      return;
+    }
+    this.sentVariablesVersion = variables.version;
+    try {
+      this.post({ kind: "variables", values: variables.share() });
+    } catch {
+      warnOnce("The navigator can only follow variables that hold plain data, not functions.");
+    }
+  }
+
   /** Passes on what the relay said about responses, presence and reactions. */
   forward(message: ServerMessage): void {
     if (this.hasNavigator && FORWARDED.has(message.type)) {
@@ -103,6 +120,15 @@ export class NavigatorBridge {
       case "client":
         this.handleClientMessage(message.message);
         return;
+      case "variable":
+        [...variableStore.initialValues.keys()][message.index]?.set(
+          message.value,
+          message.duration,
+        );
+        return;
+      case "reset-variables":
+        this.host.variables.reset();
+        return;
       case "action":
         if (message.action.type === "live") {
           this.live?.setLive(message.action.on === true);
@@ -122,6 +148,7 @@ export class NavigatorBridge {
   /** Sends a navigator that just joined everything it needs. */
   private welcome(): void {
     this.sent.clear();
+    this.sentVariablesVersion = null;
     this.post({ kind: "welcome" });
     const tell = (message: ServerMessage) => this.post({ kind: "server", message });
     tell({ type: "message", channel: CHANNELS.deck, data: getDeckChannel(this.host.presentation) });
@@ -130,6 +157,7 @@ export class NavigatorBridge {
       tell({ type: "reaction-totals", totals: liveStore.getReactionTotals() });
       tell({ type: "presence", presence: this.live.getStatus().presence });
     }
+    this.updateVariables();
     this.update();
   }
 

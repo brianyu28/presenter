@@ -345,6 +345,69 @@ button.nav-frame {
 
 /* Every slide */
 
+/* Variables, under the stage */
+
+.nav-variables {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px 24px;
+  max-height: 40vh;
+  padding: 10px 16px 12px;
+  overflow-y: auto;
+  background: var(--surface);
+  border-top: 1px solid var(--border);
+}
+
+.nav-variables[hidden] {
+  display: none;
+}
+
+.nav-variables > .tool {
+  margin-left: auto;
+}
+
+.variable {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.variable-body {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+}
+
+.variable-body .switch {
+  margin: 0 0 0 -4px;
+}
+
+.variable-body input[type="range"] {
+  width: 160px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.variable-body .field {
+  width: 96px;
+  min-height: 28px;
+  padding: 2px 8px;
+  font-size: 14px;
+}
+
+.variable-value {
+  max-width: 240px;
+  overflow: hidden;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .nav-strip-panel {
   flex: none;
   background: var(--surface);

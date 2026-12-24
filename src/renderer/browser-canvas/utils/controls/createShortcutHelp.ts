@@ -1,3 +1,4 @@
+import { variableStore } from "../../../../variables/variableStore";
 import { CONTROLS_ATTRIBUTE } from "./createControlStrip";
 
 export interface ShortcutHelp {
@@ -95,6 +96,9 @@ export function createShortcutHelp(container: HTMLElement, options: Options): Sh
     ];
     if (options.hasNavigator) {
       rows.push([keys("`"), "Navigator, with notes and the next slide"]);
+    }
+    if (variableStore.initialValues.size > 0) {
+      rows.push([keys("R"), "Put back everything that was changed by hand"]);
     }
     if (options.isLive()) {
       rows.push([keys("Q"), "Code for the audience to join"]);

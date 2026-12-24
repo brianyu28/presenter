@@ -70,7 +70,13 @@ export type CommandChannel =
   /** With `skip`, past the slide's remaining builds. */
   | { readonly action: "next"; readonly skip?: boolean }
   | { readonly action: "previous"; readonly skip?: boolean }
-  | { readonly action: "goto"; readonly slide: number; readonly build: number }
+  /** `returning` goes back to where it was, which doesn't start the presentation over. */
+  | {
+      readonly action: "goto";
+      readonly slide: number;
+      readonly build: number;
+      readonly returning?: boolean;
+    }
   /** Opens or closes an input, overriding the slide until the slide changes. */
   | { readonly action: "input"; readonly id: string; readonly open: boolean }
   | { readonly action: "sample-data"; readonly on: boolean }

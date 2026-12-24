@@ -19,6 +19,9 @@ import { getObjectLoaders, prepareObjects } from "../../utils/presentation/prepa
 import { warnAboutPresentation } from "../../utils/presentation/warnAboutPresentation";
 import { loadPresentationState } from "../../utils/storage/loadPresentationState";
 import { storePresentationState } from "../../utils/storage/storePresentationState";
+import { atMoment } from "../../variables/getVariableMoment";
+import { VariableSession } from "../../variables/VariableSession";
+import { variableStore } from "../../variables/variableStore";
 import { DeckControls } from "./DeckControls";
 import { LiveConnection } from "./LiveConnection";
 import { Playback } from "./Playback";
@@ -37,6 +40,7 @@ import { createCanvasElement } from "./utils/createCanvasElement";
 import { createPath2D } from "./utils/createPath2D";
 import { DEFAULT_OBJECT_RENDERERS } from "./utils/defaultObjectRenderers";
 import { drawSlide } from "./utils/drawSlide";
+import { HandlerLayer } from "./utils/handlers/HandlerLayer";
 import { loadPresentationFonts } from "./utils/loadPresentationFonts";
 import { loadPresentationImages } from "./utils/loadPresentationImages";
 import { RenderObjectError } from "./utils/RenderObjectError";
@@ -44,7 +48,7 @@ import { resetCanvas } from "./utils/resetCanvas";
 import { ScreenResolution } from "./utils/ScreenResolution";
 import { TextLayer } from "./utils/textSelection/TextLayer";
 import { TextRecorder } from "./utils/textSelection/TextRecorder";
-import { mountVariableControls } from "./utils/variables/mountVariableControls";
+import type { WebViewActions } from "./utils/webViews/LiveWebView";
 import { WebViewLayers } from "./utils/webViews/WebViewLayers";
 
 /** Longest time to wait for images and fonts before starting a presentation, in milliseconds. */
@@ -71,12 +75,16 @@ export class BrowserCanvasRenderer {
   readonly screenResolution = new ScreenResolution();
 
   private readonly playback = new Playback(this);
+  /** The values that variables were set to by hand. */
+  variables: VariableSession;
   private live: LiveConnection | null = null;
   private controls: DeckControls | null = null;
   /** How far into the current build it's shown, in milliseconds, or `null` once it has finished. */
   private buildTime: number | null = null;
   /** Text over the canvas that people can select, unless `textSelection` is off. */
   private textLayer: TextLayer | null = null;
+  /** What's clicked and dragged over the canvas, unless `interactive` is off. */
+  private handlerLayer: HandlerLayer | null = null;
   /** The deck's side of its navigator windows, for decks that fill their page. */
   private bridge: NavigatorBridge | null = null;
   /** The navigator, when this page is one. */
@@ -99,6 +107,7 @@ export class BrowserCanvasRenderer {
       ...rest,
     };
     this.state = createBrowserCanvasRendererState();
+    this.variables = this.createVariableSession();
   }
 
   /** Starts the presentation, or restarts it if it has already started. */
@@ -108,6 +117,7 @@ export class BrowserCanvasRenderer {
     this.destroy();
     this.abortController = new AbortController();
     const { signal } = this.abortController;
+    this.variables = this.createVariableSession();
 
     this.hideCursor();
     warnAboutPresentation(presentation);
@@ -151,6 +161,7 @@ export class BrowserCanvasRenderer {
     watchLiveValues(
       () => this.refresh(),
       () => this.state.currentAnimationId === null && this.updateDescription(),
+      this.variables,
       signal,
     );
 
@@ -165,6 +176,7 @@ export class BrowserCanvasRenderer {
       return;
     }
 
+    variableStore.sessions.add(this.variables);
     const container = createPresentationContainer(presentation, element, signal);
     const webViews = this.createWebViews(canvas, isFullBody ? null : container);
     this.state = {
@@ -179,19 +191,20 @@ export class BrowserCanvasRenderer {
     element.replaceChildren();
     container.appendChild(accessibleDescriptionElement);
     container.appendChild(canvas);
-    mountVariableControls({
-      container,
-      onCommit: () => this.reloadAfterVariableChange(),
-    });
     element.appendChild(container);
     webViews.attach(container);
     if (this.props.renderResolution === undefined) {
       this.screenResolution.follow(canvas, presentation.size, () => this.refresh(), signal);
     }
+    if (this.props.interactive !== false) {
+      const actions = {
+        ...this.createActions(isFullBody ? null : container),
+        isPlaying: () => this.state.currentAnimationId !== null,
+        getVersion: () => this.variables.version,
+      };
+      this.handlerLayer = new HandlerLayer(canvas, container, presentation.size, actions, signal);
+    }
     if (this.props.textSelection !== false) {
-      // The slide's text is copied from the text layer, rather than from this too
-      accessibleDescriptionElement.style.setProperty("-webkit-user-select", "none");
-      accessibleDescriptionElement.style.setProperty("user-select", "none");
       this.textLayer = new TextLayer(canvas, element, container, presentation.size, signal);
     }
 
@@ -203,6 +216,7 @@ export class BrowserCanvasRenderer {
     });
     this.controls = new DeckControls(this, this.playback, this.live, container, signal);
     void this.live.start(host, signal);
+    this.variables.subscribe(() => this.live?.updatePreview());
 
     const loadedState = loadPresentationState(presentation, this.props.cacheDurationMinutes);
     if (loadedState !== null) {
@@ -224,8 +238,16 @@ export class BrowserCanvasRenderer {
     this.navigatorView = startNavigator({
       presentation,
       shortcutState: this.state.shortcutState,
+      variables: this.variables,
       draw: (canvas, position) => this.drawPreview(canvas, position),
     });
+  }
+
+  private createVariableSession(): VariableSession {
+    return new VariableSession(
+      this.props.presentation,
+      () => this.navigatorView?.position ?? this.playback.position,
+    );
   }
 
   /** Draws a build into a preview at the size it's shown, or the end of the deck for `null`. */
@@ -249,14 +271,20 @@ export class BrowserCanvasRenderer {
     this.renderCanvas(canvas, position.slide, position.build, null, 1, resolution);
   }
 
-  /** Makes the layers for web views, which can change slides like the keyboard does. */
   private createWebViews(
     canvas: HTMLCanvasElement | null,
-    /** What listens for keys, or `null` if the whole page does */
     keyTarget: HTMLElement | null,
   ): WebViewLayers {
+    return new WebViewLayers(canvas, this.props.presentation, this.createActions(keyTarget));
+  }
+
+  /** What web views and clicked objects can do, like changing slides as the keyboard does. */
+  private createActions(
+    /** What listens for keys, or `null` if the whole page does */
+    keyTarget: HTMLElement | null,
+  ): WebViewActions {
     const { presentation } = this.props;
-    return new WebViewLayers(canvas, presentation, {
+    return {
       focus: () => (keyTarget ?? window).focus({ preventScroll: true }),
       next: () => this.next(),
       previous: () => this.previous(),
@@ -266,11 +294,11 @@ export class BrowserCanvasRenderer {
             ? slide
             : presentation.slides.findIndex(({ title }) => title === slide);
         if (presentation.slides[slideIndex] === undefined) {
-          console.warn(`A WebView can't go to slide "${slide}", which isn't in the presentation.`);
+          console.warn(`Can't go to slide "${slide}", which isn't in the presentation.`);
         }
         this.playback.goTo({ slide: slideIndex, build });
       },
-    });
+    };
   }
 
   /** Commands from a navigator or phone remote, and what they need to know about the deck. */
@@ -282,13 +310,10 @@ export class BrowserCanvasRenderer {
       next: (position) => this.playback.getNext(position),
       goNext: (skipBuilds) => this.next(skipBuilds),
       goPrevious: (skipBuilds) => this.previous(skipBuilds),
-      goTo: (position) => this.playback.goTo(position),
+      goTo: (position, isReturning) => this.playback.goTo(position, isReturning),
+      variables: this.variables,
       inputsAt: ({ slide, build }) => {
-        const target = presentation.slides[slide];
-        if (target === undefined) {
-          return [];
-        }
-        const objectState = getObjectState({ slide: target, buildIndex: build, buildTime: null });
+        const objectState = this.getObjectState(slide, build);
         return Array.from(objectState.values()).filter(isLiveInput);
       },
       isJoinScreenShown: () => this.live?.isJoinScreenShown ?? false,
@@ -312,23 +337,13 @@ export class BrowserCanvasRenderer {
     this.controls?.destroy();
     this.controls = null;
     this.textLayer = null;
+    this.handlerLayer = null;
+    variableStore.sessions.delete(this.variables);
     this.missingImages.clear();
     this.state.webViews?.destroy();
     this.state.container?.remove();
     this.state = createBrowserCanvasRendererState();
     this.props.element.style.cursor = "";
-  }
-
-  private reloadAfterVariableChange(): void {
-    const { presentation } = this.props;
-
-    this.playback.cancelAnimation();
-    storePresentationState({
-      title: presentation.title,
-      slideIndex: this.state.slideIndex,
-      buildIndex: this.state.buildIndex,
-    });
-    window.location.reload();
   }
 
   /**
@@ -384,12 +399,29 @@ export class BrowserCanvasRenderer {
     const { accessibleDescriptionElement, buildIndex, slideIndex } = this.state;
     const slide = this.props.presentation.slides[slideIndex];
     if (accessibleDescriptionElement !== null && slide !== undefined) {
-      const objectState = getObjectState({ slide, buildIndex, buildTime: null });
+      const objectState = this.getObjectState(slideIndex, buildIndex);
       updateAccessibleDescription(
         accessibleDescriptionElement,
         getAccessibleDescription(slide, objectState),
       );
     }
+  }
+
+  /** Returns how the objects on a slide are once a build finishes. */
+  private getObjectState(
+    slideIndex: number,
+    buildIndex: number,
+  ): ReturnType<typeof getObjectState> {
+    const { presentation } = this.props;
+    const slide = presentation.slides[slideIndex];
+    return slide === undefined
+      ? new Map()
+      : atMoment(
+          presentation,
+          { slideIndex, buildIndex },
+          () => getObjectState({ slide, buildIndex, buildTime: null }),
+          this.variables,
+        );
   }
 
   /** Redraws the current build once more can be drawn, e.g. after a font or image finishes loading. */
@@ -416,6 +448,7 @@ export class BrowserCanvasRenderer {
   /** Redraws the current build, e.g. as live values change. */
   private refresh(): void {
     const { canvas, currentAnimationId } = this.state;
+    this.bridge?.updateVariables();
 
     if (this.navigatorView !== null) {
       this.navigatorView.redraw();
@@ -437,6 +470,12 @@ export class BrowserCanvasRenderer {
     const { still, moving } = this.screenResolution;
     const resolution = this.props.renderResolution ?? (buildTime === null ? still : moving);
     this.renderCanvas(canvas, slideIndex, buildIndex, buildTime, this.props.scale, resolution);
+    atMoment(
+      this.props.presentation,
+      { slideIndex, buildIndex, buildTime },
+      () => variableStore.notify(this.variables),
+      this.variables,
+    );
   }
 
   /** Draws a build, or a moment of the animation to it, on any canvas. */
@@ -470,6 +509,7 @@ export class BrowserCanvasRenderer {
     // Exports draw slides without presenting them, so they don't have web views
     const webViews = this.state.webViews ?? undefined;
     const isPresented = canvas === this.state.canvas;
+    const handlers = (isPresented && this.handlerLayer) || undefined;
 
     // Objects that can't be rendered, which are left out rather than losing the rest of the slide
     const skippedObjects = new Set<SlideObject>();
@@ -483,6 +523,7 @@ export class BrowserCanvasRenderer {
       resetCanvas(canvas, canvasSize);
       if (isPresented) {
         webViews?.startFrame({ slideIndex, buildIndex });
+        handlers?.startFrame();
       }
       textRecorder = textLayer && new TextRecorder(canvas, BoundingBox({ size }));
       try {
@@ -498,6 +539,8 @@ export class BrowserCanvasRenderer {
           buildIndex,
           buildTime,
           createPath2D,
+          handlers,
+          handSetValues: this.variables,
           imageById: this.state.imageById,
           loadMissingImage: (path) => this.loadMissingImage(path),
           objectRenderers: textRecorder?.watch(objectRenderers) ?? objectRenderers,
@@ -520,6 +563,7 @@ export class BrowserCanvasRenderer {
     }
     if (isPresented) {
       webViews?.endFrame();
+      handlers?.endFrame();
     }
     textLayer?.show(textRecorder?.lines ?? []);
   }

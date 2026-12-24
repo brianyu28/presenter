@@ -139,6 +139,8 @@ export const ICONS = {
   reset: "M4 12a8 8 0 1 0 2.5-5.8M4 4v4.5h4.5",
   copy: "M9 9h10v10H9zM5 15V5h10",
   edit: "M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4",
+  sliders:
+    "M4 8h9M17 8h3M4 16h3M11 16h9M13 8a2 2 0 1 0 4 0 2 2 0 0 0-4 0zM7 16a2 2 0 1 0 4 0 2 2 0 0 0-4 0z",
   slides: "M3 4h18v11H3zM3 20h4M10 20h4M17 20h4",
   chart: "M5 20V11M12 20V4M19 20v-7",
   open: "M14 4h6v6M20 4l-9 9M18 14v6H4V6h6",

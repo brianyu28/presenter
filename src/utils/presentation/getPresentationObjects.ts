@@ -6,7 +6,10 @@ import { resolveLiveProps } from "../../live/values/resolveLiveValues";
 import { AnimationType } from "../../types/AnimationType";
 import { Presentation } from "../../types/Presentation";
 import { Size } from "../../types/Size";
+import { SlideAnimation } from "../../types/SlideAnimation";
 import { SlideObject } from "../../types/SlideObject";
+import { atMoment } from "../../variables/getVariableMoment";
+import { isVariable } from "../../variables/Variable";
 import { getAnimationParts } from "../animate/getAnimationParts";
 import { updateObjectStateWithAnimation } from "../animate/updateObjectStateWithAnimation";
 import { getObjectChildren } from "./getObjectChildren";
@@ -32,7 +35,7 @@ export function getPresentationObjects(presentation: Presentation): readonly Sli
     return previous.objects;
   }
 
-  const objects = Array.from(findObjects(presentation));
+  const objects = findObjects(presentation);
   if (objects.some(isComputedObject)) {
     invalidateDrawings();
   }
@@ -44,25 +47,44 @@ function getVersion(): string {
   return `${getDrawingVersion()}:${liveStore.version}`;
 }
 
-function* findObjects({ size, slides }: Presentation): Generator<SlideObject> {
-  for (const slide of slides) {
+function findObjects(presentation: Presentation): SlideObject[] {
+  const { size, slides } = presentation;
+  return slides.flatMap((slide, slideIndex) => {
     const objectState = getInitialObjectState(slide);
-    for (const [original, object] of objectState) {
-      yield* findInObject(original, object, objectState, size);
-    }
-
-    for (const animation of getAnimationParts(slide.animations)) {
-      if (animation.type === AnimationType.PAUSE) {
-        continue;
+    // Variables are what they are once each build finishes
+    const findAt = (buildIndex: number, find: () => Generator<SlideObject>) =>
+      atMoment(presentation, { slideIndex, buildIndex }, () => Array.from(find()));
+    const findAll = function* () {
+      for (const [original, object] of objectState) {
+        yield* findInObject(original, object, objectState, size);
       }
+    };
 
-      updateObjectStateWithAnimation(objectState, animation);
-      const currentObject = objectState.get(animation.object);
-      if (currentObject !== undefined) {
-        yield* findInObject(animation.object, currentObject, objectState, size);
+    const findInBuild = function* (build: SlideAnimation) {
+      let changesVariables = false;
+      for (const animation of getAnimationParts(build)) {
+        if (animation.type === AnimationType.PAUSE) {
+          continue;
+        }
+
+        updateObjectStateWithAnimation(objectState, animation);
+        const currentObject = objectState.get(animation.object);
+        if (currentObject !== undefined) {
+          yield* findInObject(animation.object, currentObject, objectState, size);
+        }
+        changesVariables ||= isVariable(animation.object);
       }
-    }
-  }
+      if (changesVariables) {
+        // Any object could follow them
+        yield* findAll();
+      }
+    };
+
+    return [
+      ...findAt(0, findAll),
+      ...slide.animations.flatMap((build, index) => findAt(index + 1, () => findInBuild(build))),
+    ];
+  });
 }
 
 /** Yields an object, and for a computed object, everything that it draws. */

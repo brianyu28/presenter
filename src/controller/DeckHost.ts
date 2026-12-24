@@ -6,6 +6,7 @@ import {
   DeckChannel,
 } from "../live/protocol/channels";
 import { Presentation } from "../types/Presentation";
+import type { VariableSession } from "../variables/VariableSession";
 
 /** What controlling a deck needs from the renderer that's presenting it. */
 export interface DeckHost {
@@ -15,7 +16,10 @@ export interface DeckHost {
   next(position: BuildPosition): BuildPosition | null;
   goNext(skipBuilds: boolean): void;
   goPrevious(skipBuilds: boolean): void;
-  goTo(position: BuildPosition): void;
+  /** Goes to a build, which starts the presentation over if it's the first, unless returning. */
+  goTo(position: BuildPosition, isReturning?: boolean): void;
+  /** The values that variables were set to by hand. */
+  readonly variables: VariableSession;
   /** Returns a slide's input objects as they are at a build. */
   inputsAt(position: BuildPosition): readonly LiveInput[];
   isJoinScreenShown(): boolean;
@@ -46,7 +50,7 @@ export function runDeckCommand(host: DeckHost, command: CommandChannel): void {
       return;
     case "goto":
       if (Number.isInteger(command.slide) && Number.isInteger(command.build)) {
-        host.goTo({ slide: command.slide, build: command.build });
+        host.goTo({ slide: command.slide, build: command.build }, command.returning === true);
       }
       return;
     case "join-screen":

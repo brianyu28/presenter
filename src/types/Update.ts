@@ -1,5 +1,6 @@
-import { LiveProps } from "../live/values/LiveValue";
+import { Live, LiveProps } from "../live/values/LiveValue";
 import { animateEach, StaggerParams } from "../utils/animate/animateEach";
+import type { Variable, VariableState } from "../variables/Variable";
 import { AnimationType } from "./AnimationType";
 import { BaseUnitSlideAnimation } from "./BaseUnitSlideAnimation";
 import { SlideObject } from "./SlideObject";
@@ -14,7 +15,12 @@ export interface Update<T extends SlideObject> extends BaseUnitSlideAnimation {
 
 export type UpdateParams<T extends SlideObject> = Partial<Omit<Update<T>, "object" | "props">>;
 
-/** Changes an object, or each object in a list, all at once. */
+/** Changes an object or a `Variable`, or each object in a list, all at once. */
+export function Update<T>(
+  variable: Variable<T>,
+  props: { readonly value: Live<NoInfer<T>> },
+  updateParams?: UpdateParams<VariableState<T>>,
+): Update<VariableState<T>>;
 export function Update<T extends SlideObject>(
   object: T,
   props: LiveProps<Omit<T, "objectType">>,

@@ -64,10 +64,16 @@ export class Playback {
     }
   }
 
-  /** Goes straight to a build, if the slide exists. */
-  goTo({ slide, build }: BuildPosition): void {
+  /**
+   * Goes straight to a build, if the slide exists. Going to the start of the presentation starts it
+   * over, unless it's only returning to where it was.
+   */
+  goTo({ slide, build }: BuildPosition, isReturning: boolean = false): void {
     const target = this.renderer.props.presentation.slides[slide];
     if (target !== undefined) {
+      if (slide === 0 && build <= 0 && !isReturning) {
+        this.renderer.variables.reset(undefined, 0);
+      }
       this.renderer.renderSlide(slide, Math.max(0, Math.min(build, target.animations.length)));
     }
   }
@@ -110,7 +116,8 @@ export class Playback {
     duration: number,
     onEnd?: () => void,
   ): void {
-    const { screenResolution } = this.renderer;
+    const { screenResolution, variables } = this.renderer;
+    variables.forgetAfter({ slide: slideIndex, build: buildIndex });
     screenResolution.startAnimation();
     const startTime = performance.now();
     const animate = (currentTime: number) => {

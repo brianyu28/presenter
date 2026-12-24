@@ -13,7 +13,10 @@ import { ShortcutState } from "../../types/ShortcutState";
 import baseStyles from "../../ui/base.css?inline";
 import { Child, h, icon, load, save } from "../../ui/dom";
 import { update } from "../../ui/update";
+import { hasModifierKey } from "../../utils/dom/hasModifierKey";
+import { isInteractiveElement } from "../../utils/dom/isInteractiveElement";
 import { setupKeyEventListeners } from "../../utils/presentation/setupKeyEventListeners";
+import type { VariableSession } from "../../variables/VariableSession";
 import {
   getDeckUrl,
   getNavigatorChannelName,
@@ -27,16 +30,21 @@ import { createLivePopover } from "./livePopover";
 import navigatorStyles from "./navigator.css?inline";
 import { createPreviews, Layout } from "./previews";
 import { createSlideStrip } from "./slideStrip";
+import { createVariablesPanel } from "./variablesPanel";
 
 /** What the navigator needs from the renderer on its page. */
 export interface NavigatorHost {
   readonly presentation: Presentation;
   readonly shortcutState: ShortcutState;
+  /** The values that variables were set to by hand, which follow the deck's. */
+  readonly variables: VariableSession;
   /** Draws a build into a canvas at the size it's shown, or the end of the deck for `null`. */
   draw(canvas: HTMLCanvasElement, position: BuildPosition | null): void;
 }
 
 export interface NavigatorView {
+  /** The build that the deck is showing. */
+  readonly position: BuildPosition;
   /** Draws the slides again, like after live values or late images change them. */
   redraw(): void;
   destroy(): void;
@@ -114,7 +122,7 @@ export function startNavigator(host: NavigatorHost): NavigatorView {
   const layoutButtons = layouts.map(([value, label]) =>
     h("button", { type: "button", onclick: () => setLayout(value) }, label),
   );
-  const tool = (name: "slides" | "chart", label: string, ...extra: Child[]) =>
+  const tool = (name: "slides" | "sliders" | "chart", label: string, ...extra: Child[]) =>
     h(
       "button",
       { class: "tool", type: "button", "aria-pressed": "false" },
@@ -124,6 +132,7 @@ export function startNavigator(host: NavigatorHost): NavigatorView {
     );
   const slidesToggle = tool("slides", "Slides");
   slidesToggle.title = "All slides";
+  const variablesToggle = tool("sliders", "Variables");
   const badge = h("span", { class: "badge", hidden: true });
   const audienceToggle = tool("chart", "Audience", badge);
   audienceToggle.hidden = true;
@@ -139,6 +148,7 @@ export function startNavigator(host: NavigatorHost): NavigatorView {
       { class: "nav-tools" },
       h("div", { class: "segmented", role: "group", "aria-label": "Layout" }, layoutButtons),
       slidesToggle,
+      variablesToggle,
       audienceToggle,
       live.chip,
     ),
@@ -262,7 +272,35 @@ export function startNavigator(host: NavigatorHost): NavigatorView {
   };
   slidesToggle.addEventListener("click", () => setStripOpen(!strip.isOpen), { signal });
 
-  const root = h("div", { class: "navigator" }, top, banners, body, strip.element, live.element);
+  // Controls for the presentation's variables, if any have names
+
+  const variables = createVariablesPanel(host, (request) => link.send(request));
+  const variablesKey = settingKey(`variables:${deckKey}`);
+  const setVariablesOpen = (isOpen: boolean) => {
+    if (variables !== null) {
+      variables.element.hidden = !isOpen;
+    }
+    variablesToggle.setAttribute("aria-pressed", String(isOpen));
+    save(variablesKey, isOpen ? "open" : "closed");
+  };
+  variablesToggle.hidden = variables === null;
+  variablesToggle.addEventListener(
+    "click",
+    () => setVariablesOpen(variables?.element.hidden === true),
+    { signal },
+  );
+  cleanups.push(() => variables?.destroy());
+
+  const root = h(
+    "div",
+    { class: "navigator" },
+    top,
+    banners,
+    body,
+    variables?.element,
+    strip.element,
+    live.element,
+  );
   document.body.appendChild(root);
   document.title = presentation.title ? `${presentation.title} · Navigator` : "Navigator";
 
@@ -343,6 +381,7 @@ export function startNavigator(host: NavigatorHost): NavigatorView {
         case "remote":
           drawTop();
           previews.update();
+          variables?.update();
           drawBanners();
           strip.update();
           notes.set(state.remote?.notes ?? null);
@@ -366,10 +405,10 @@ export function startNavigator(host: NavigatorHost): NavigatorView {
     {
       onNext: (skip) => state.command({ action: "next", skip }),
       onPrevious: (skip) => state.command({ action: "previous", skip }),
-      onRenderSlide: (slide, build) => {
+      onRenderSlide: (slide, build, returning) => {
         const at = state.position ?? { slide: 0, build: 0 };
         host.shortcutState.previousPosition = { slideIndex: at.slide, buildIndex: at.build };
-        state.command({ action: "goto", slide: slide ?? at.slide, build });
+        state.command({ action: "goto", slide: slide ?? at.slide, build, returning });
       },
       onShowNavigator: () => window.close(),
     },
@@ -385,6 +424,21 @@ export function startNavigator(host: NavigatorHost): NavigatorView {
         live.setOpen(false);
       } else if (strip.isOpen) {
         setStripOpen(false);
+      }
+    },
+    { signal },
+  );
+
+  window.addEventListener(
+    "keyup",
+    (event) => {
+      if (
+        event.key.toLowerCase() === "r" &&
+        !hasModifierKey(event) &&
+        !isInteractiveElement(event.target) &&
+        host.shortcutState.textCommand === null
+      ) {
+        link.send({ kind: "reset-variables" });
       }
     },
     { signal },
@@ -425,6 +479,9 @@ export function startNavigator(host: NavigatorHost): NavigatorView {
   if (load(slidesKey) === "open") {
     setStripOpen(true);
   }
+  if (load(variablesKey) === "open") {
+    setVariablesOpen(true);
+  }
 
   const link = new DeckLink(
     typeof BroadcastChannel === "undefined"
@@ -444,6 +501,8 @@ export function startNavigator(host: NavigatorHost): NavigatorView {
       onMessage: (message) => {
         if (message.kind === "session") {
           setSession(message.session);
+        } else if (message.kind === "variables") {
+          host.variables.receive(message.values);
         } else {
           followLiveData(message.message);
           state.receive(message.message);
@@ -454,8 +513,12 @@ export function startNavigator(host: NavigatorHost): NavigatorView {
   cleanups.push(() => link.close());
 
   return {
+    get position() {
+      return state.position ?? { slide: 0, build: 0 };
+    },
     redraw: () => {
       previews.draw();
+      variables?.update();
       strip.redraw();
     },
     destroy: () => {

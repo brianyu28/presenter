@@ -25,6 +25,9 @@ export function createAccessibleDescriptionElement(presentationTitle: string): H
     overflow: "hidden",
     clipPath: "inset(50%)",
     whiteSpace: "nowrap",
+    // Selecting everything on the page would copy it
+    userSelect: "none",
+    webkitUserSelect: "none",
   });
 
   return element;
@@ -34,11 +37,20 @@ export function getAccessibleDescription(
   slide: Slide,
   objectState: Map<SlideObject, SlideObject>,
 ): string {
-  const descriptions = slide.description ? [slide.description] : [];
+  const descriptions = describeObjects(slide.objects, (object) => objectState.get(object));
+  return [...(slide.description ? [slide.description] : []), ...descriptions].join("\n");
+}
+
+/** Describes objects, and what's in them, leaving out any that can't be seen. */
+export function describeObjects(
+  objects: readonly SlideObject[],
+  getCurrentObject: (object: SlideObject) => SlideObject | undefined,
+): string[] {
+  const descriptions: string[] = [];
   const describedObjects = new Set<SlideObject>();
 
   function addObjectDescriptions(object: SlideObject, parentOpacity: number): void {
-    const currentObject = objectState.get(object);
+    const currentObject = getCurrentObject(object);
     if (currentObject === undefined || describedObjects.has(object)) {
       return;
     }
@@ -62,11 +74,10 @@ export function getAccessibleDescription(
     }
   }
 
-  for (const object of slide.objects) {
+  for (const object of objects) {
     addObjectDescriptions(object, 1);
   }
-
-  return descriptions.join("\n");
+  return descriptions;
 }
 
 function isVisible(object: SlideObject, opacity: number): boolean {

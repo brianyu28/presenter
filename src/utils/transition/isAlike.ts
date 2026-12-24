@@ -5,7 +5,9 @@ import { SlideObject } from "../../types/SlideObject";
 import { isSlideObject } from "./copyObjects";
 
 /** Properties that don't change how an object looks. */
-export const UNSEEN_KEYS: ReadonlySet<string> = new Set(["key", "description"]);
+export const UNSEEN_KEYS: ReadonlySet<string> = new Set([
+  ...["description", "key", "onClick", "onDrag"],
+]);
 
 /** Whether an object on the old slide was matched with one on the new slide. */
 export type IsMatched = (from: SlideObject, to: SlideObject) => boolean;

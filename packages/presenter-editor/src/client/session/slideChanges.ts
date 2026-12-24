@@ -1,5 +1,12 @@
 import type { Presentation, Slide } from "presenter";
 
+/** Where Presenter.js keeps how a live value is read, in any copy of it. */
+const LIVE_VALUE = Symbol.for("presenter.liveValue");
+
+function isLiveValue(value: unknown): boolean {
+  return typeof value === "object" && value !== null && LIVE_VALUE in value;
+}
+
 /** Enough about a slide to tell what's changed later on. */
 export interface SlideSummary {
   readonly title: string;
@@ -18,9 +25,15 @@ export function getSlideSummary({ animations, title }: Slide): SlideSummary {
 
 /** Returns everything about each slide, to find ones that are different later on. */
 export function getSlideStates({ slides }: Presentation): string[] {
+  const describe = (_: string, value: unknown) => {
+    if (isLiveValue(value)) {
+      throw new Error("What's in a live value, or a variable, isn't in the slide itself.");
+    }
+    return value;
+  };
   return slides.map((slide) => {
     try {
-      return JSON.stringify(slide);
+      return JSON.stringify(slide, describe);
     } catch {
       // Slides could have anything in them, even something that refers to itself
       return "";

@@ -27,6 +27,7 @@ export type Handle = "nw" | "n" | "ne" | "e" | "se" | "s" | "sw" | "w" | "start"
 export type GetValue = (x: number, y: number, isProportional: boolean) => number;
 
 const POSITION_KEYS = ["x", "y", "startX", "startY", "endX", "endY"];
+const SIZE_KEYS = ["width", "height", "maxWidth", "radius", "fontSize", "scale"] as const;
 /** The smallest size that something can be dragged to, compared to its original size. */
 const MINIMUM_SCALE = 0.02;
 
@@ -65,7 +66,17 @@ export function getResize(
   size: { readonly width: number; readonly height: number },
   isCentered = false,
 ): Record<string, GetValue> {
-  const getters = getEdgeResize(slideObject, handle, size, isCentered);
+  // What follows a variable or live data isn't a number to add to, so dragging leaves it alone
+  const values = slideObject as unknown as Record<string, unknown>;
+  const isLive = (key: string) => typeof values[key] === "object" && values[key] !== null;
+  if (SIZE_KEYS.some(isLive)) {
+    return {};
+  }
+  const getters = Object.fromEntries(
+    Object.entries(getEdgeResize(slideObject, handle, size, isCentered)).filter(
+      ([key]) => !isLive(key),
+    ),
+  );
   // Growing on both sides takes twice as much as the pointer moves
   return isCentered && handle !== "start" && handle !== "end"
     ? Object.fromEntries(

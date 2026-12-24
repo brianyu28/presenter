@@ -8,7 +8,12 @@ import { resolvePresentationShortcutCommand } from "./resolvePresentationShortcu
 interface Callbacks {
   readonly onNext: (skipIntermediateBuilds: boolean) => void;
   readonly onPrevious: (skipIntermediateBuilds: boolean) => void;
-  readonly onRenderSlide: (slideIndex: number | null, buildIndex: number) => void;
+  /** `isReturning` is whether it's going back to where it was before the last shortcut. */
+  readonly onRenderSlide: (
+    slideIndex: number | null,
+    buildIndex: number,
+    isReturning: boolean,
+  ) => void;
   readonly onShowNavigator: () => void;
 }
 
@@ -29,6 +34,17 @@ export function setupKeyEventListeners(
 ) {
   shortcutState.shortcuts = getPresentationShortcuts(presentation);
   const listenerOptions = signal === undefined ? undefined : { signal };
+
+  /** Goes to the build that a command refers to, and returns whether there is one. */
+  const runCommand = (command: string): boolean => {
+    const slideCount = presentation.slides.length;
+    const target = resolvePresentationShortcutCommand(shortcutState, command, slideCount);
+    if (target !== null) {
+      const isReturning = target === shortcutState.previousPosition;
+      onRenderSlide(target.slideIndex, target.buildIndex, isReturning);
+    }
+    return target !== null;
+  };
 
   if (focusOnPointerDown) {
     if (!element.hasAttribute("tabindex")) {
@@ -83,18 +99,10 @@ export function setupKeyEventListeners(
 
       const altCommand = getAltShortcutCommand(keyEvent);
       if (altCommand !== null) {
-        const shortcutConfig = resolvePresentationShortcutCommand(
-          shortcutState,
-          altCommand,
-          presentation.slides.length,
-        );
         shortcutState.textCommand = null;
-
-        if (shortcutConfig !== null) {
+        if (runCommand(altCommand)) {
           keyEvent.preventDefault();
-          onRenderSlide(shortcutConfig.slideIndex, shortcutConfig.buildIndex);
         }
-
         return;
       }
 
@@ -104,16 +112,7 @@ export function setupKeyEventListeners(
         if (keyEvent.code === "Enter") {
           const command = shortcutState.textCommand;
           shortcutState.textCommand = null;
-
-          const shortcutConfig = resolvePresentationShortcutCommand(
-            shortcutState,
-            command,
-            presentation.slides.length,
-          );
-          if (shortcutConfig !== null) {
-            onRenderSlide(shortcutConfig.slideIndex, shortcutConfig.buildIndex);
-          }
-
+          runCommand(command);
           return;
         } else if (keyEvent.code === "Backspace") {
           // Backspace to delete last character

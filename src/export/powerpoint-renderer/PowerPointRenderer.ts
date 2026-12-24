@@ -17,6 +17,7 @@ import { SlideReader } from "../../utils/presentation/SlideReader";
 import { warnAboutPresentation } from "../../utils/presentation/warnAboutPresentation";
 import { getKeySlideBuildIndices } from "../../utils/slide/getKeySlideBuildIndices";
 import { getSpeakerNotesForBuildRange } from "../../utils/slide/getSpeakerNotes";
+import { atMoment } from "../../variables/getVariableMoment";
 import { createCanvasElement } from "../utils/createCanvasElement";
 import { createPath2D } from "../utils/createPath2D";
 import { loadPowerPoint } from "../utils/exportPackages";
@@ -102,7 +103,9 @@ export class PowerPointRenderer {
 
       const keyBuildIndices = getKeySlideBuildIndices(slide);
       for (const buildIndex of keyBuildIndices) {
-        this.addSlide(powerpoint, context, slideIndex, buildIndex);
+        atMoment(presentation, { slideIndex, buildIndex }, () =>
+          this.addSlide(powerpoint, context, slideIndex, buildIndex),
+        );
       }
     }
 

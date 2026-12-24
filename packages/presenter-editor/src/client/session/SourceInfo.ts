@@ -351,7 +351,12 @@ export class SourceInfo {
     const component = frame && this.infos.get(frame.site)?.callee.split(".").at(-1);
     // A component's main object is usually a group, so other parts need their own names
     const part = frame?.result && frame.result !== "group" ? ` ${frame.result}` : "";
-    const name = component ? component + part : object.objectType;
-    return getLabel(name, this.getShownContent(this.getCurrentState(object)));
+    // Variables have no type, but often have a name
+    const { name: variableName = "Variable" } = object as { name?: string };
+    const name = component ? component + part : (object.objectType ?? variableName);
+    // Text can follow live data or a variable, which it's drawn with
+    const drawn = this.editor.session?.runtime.drawings.get(object)?.args.object;
+    const state = (drawn as Record<string, unknown> | undefined) ?? this.getCurrentState(object);
+    return getLabel(name, this.getShownContent(state));
   }
 }

@@ -1,6 +1,7 @@
 import type { LiveSessionStatus } from "../live/client/LiveSession";
 import type { ClientMessage, ServerMessage } from "../live/protocol/messages";
 import { Presentation } from "../types/Presentation";
+import type { SharedValue } from "../variables/VariableSession";
 import { getDeckId } from "./deckId";
 
 /**
@@ -23,7 +24,9 @@ export type DeckEvent =
   /** What the deck would tell a phone remote: channels, responses, presence and reactions. */
   | { readonly kind: "server"; readonly message: ServerMessage }
   /** The deck's live talk, or `null` if it isn't live. */
-  | { readonly kind: "session"; readonly session: LiveSessionStatus | null };
+  | { readonly kind: "session"; readonly session: LiveSessionStatus | null }
+  /** The values that variables were set to by hand, on every slide. */
+  | { readonly kind: "variables"; readonly values: readonly SharedValue[] };
 
 /**
  * Messages from a deck to its navigators, over a `BroadcastChannel`. The same deck can be open in
@@ -36,7 +39,15 @@ export type NavigatorRequest =
   | { readonly kind: "join" }
   /** What a phone remote would send the relay: commands, and reviews of responses. */
   | { readonly kind: "client"; readonly message: ClientMessage }
-  | { readonly kind: "action"; readonly action: SessionAction };
+  | { readonly kind: "action"; readonly action: SessionAction }
+  /** Sets a variable, by its place in the order that they're made. */
+  | {
+      readonly kind: "variable";
+      readonly index: number;
+      readonly value: unknown;
+      readonly duration?: number | undefined;
+    }
+  | { readonly kind: "reset-variables" };
 
 /** Messages from a navigator, to the deck with an id, or to any deck when it's looking for one. */
 export type NavigatorMessage =

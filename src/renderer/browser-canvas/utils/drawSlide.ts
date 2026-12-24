@@ -3,12 +3,14 @@ import { getRgbStringForColor } from "../../../utils/color/getRgbStringForColor"
 import { SlideReader } from "../../../utils/presentation/SlideReader";
 import { getSlideTransition } from "../../../utils/transition/getSlideTransition";
 import { getTransitionSlide } from "../../../utils/transition/getTransitionSlide";
+import { atMoment, HandSetValues } from "../../../variables/getVariableMoment";
 import { UnifiedCanvasContext } from "../types/UnifiedCanvasContext";
 import { createObjectRenderer, ObjectRendererOptions } from "./createObjectRenderer";
 
 interface Args extends Pick<
   ObjectRendererOptions,
   | "createPath2D"
+  | "handlers"
   | "imageById"
   | "loadMissingImage"
   | "objectRenderers"
@@ -30,13 +32,20 @@ interface Args extends Pick<
 
   /** Size of the slide's contents, which are centered on its background */
   readonly scale?: number;
+
+  /** Values that variables were set to by hand. Exports only have what builds set them to. */
+  readonly handSetValues?: HandSetValues | undefined;
 }
 
 /**
  * Draws a slide's background and objects. Used for presenting and for every canvas-based export.
  * Throws a `RenderObjectError` if an object can't be rendered.
  */
-export function drawSlide({
+export function drawSlide({ handSetValues, ...args }: Args): void {
+  atMoment(args.presentation, args, () => drawSlideObjects(args), handSetValues);
+}
+
+function drawSlideObjects({
   ctx,
   presentation,
   slideIndex,
@@ -45,7 +54,7 @@ export function drawSlide({
   resolution = 1,
   scale = 1,
   ...options
-}: Args): void {
+}: Omit<Args, "handSetValues">): void {
   const { backgroundColor, size } = presentation;
   const slide = presentation.slides[slideIndex];
   if (slide === undefined) {

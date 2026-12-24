@@ -6,7 +6,7 @@ const MAX_DECIMALS = 10;
 const SIGNIFICANT_DIGITS = 13;
 /** The most decimal places written for a number that has an end, like 3.14159. */
 const MAX_EXACT_DECIMALS = 6;
-/** How many are written for one that doesn't, like the 0.333 for a third. */
+/** How many are written for one that doesn't, like the 0.333 for a third, as `Intl` does too. */
 const ROUNDED_DECIMALS = 3;
 
 /** Returns the number of decimal places a number has, up to 10. */
@@ -49,8 +49,14 @@ export function formatNumber(
   const rounding: Intl.NumberFormatOptions = {};
   if (isRoundedByDecimals(options)) {
     // Percentages are written as a hundred times the number, which has two fewer decimal places
-    const shift = options.style === "percent" ? 2 : 0;
-    rounding.maximumFractionDigits = Math.max(0, (decimals ?? getWrittenDecimals(value)) - shift);
+    const isPercent = options.style === "percent";
+    const places = Math.max(0, (decimals ?? getWrittenDecimals(value)) - (isPercent ? 2 : 0));
+    const minimum = options.minimumFractionDigits;
+    // With only a minimum, there are never more places than `Intl` would write
+    rounding.maximumFractionDigits =
+      minimum === undefined
+        ? places
+        : Math.max(minimum, Math.min(places, isPercent ? 0 : ROUNDED_DECIMALS));
   }
   return `${prefix}${getFormatter(locale, { ...options, ...rounding }).format(value)}${suffix}`;
 }
@@ -59,7 +65,6 @@ function isRoundedByDecimals(options: Intl.NumberFormatOptions): boolean {
   return (
     options.style !== "currency" &&
     options.notation !== "compact" &&
-    options.minimumFractionDigits === undefined &&
     options.maximumFractionDigits === undefined &&
     options.minimumSignificantDigits === undefined &&
     options.maximumSignificantDigits === undefined

@@ -51,11 +51,11 @@ export class DeckControls {
           this.strip?.hide();
           renderer.previous(skipIntermediateBuilds);
         },
-        onRenderSlide: (slideIndex, buildIndex) => {
+        onRenderSlide: (slideIndex, buildIndex, isReturning) => {
           // Remember this slide/build so that a shortcut can go back to it
           const { slide, build } = playback.position;
           shortcutState.previousPosition = { slideIndex: slide, buildIndex: build };
-          renderer.renderSlide(slideIndex ?? slide, buildIndex);
+          playback.goTo({ slide: slideIndex ?? slide, build: buildIndex }, isReturning);
         },
         onShowNavigator: () => showNavigator?.(),
       },
@@ -141,8 +141,8 @@ export class DeckControls {
   }
 
   /**
-   * Keys beyond changing slides: `?` lists the shortcuts, F goes full screen, and Q shows the
-   * audience page's QR code over the slides, for joining a live talk.
+   * Keys beyond changing slides: `?` lists the shortcuts, F goes full screen, R puts variables back,
+   * and Q shows the audience page's QR code over the slides, for joining a live talk.
    */
   private setupKeys(target: HTMLElement | Window, signal: AbortSignal): void {
     target.addEventListener(
@@ -164,6 +164,10 @@ export class DeckControls {
             if (isFullscreenSupported()) {
               void toggleFullscreen(this.fullscreenElement);
             }
+            return;
+          case "r":
+          case "R":
+            this.renderer.variables.reset();
             return;
           case "q":
           case "Q":

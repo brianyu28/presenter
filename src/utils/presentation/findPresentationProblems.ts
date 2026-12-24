@@ -8,6 +8,7 @@ import { ObjectType } from "../../types/ObjectType";
 import { Presentation } from "../../types/Presentation";
 import { Slide } from "../../types/Slide";
 import { SlideObject } from "../../types/SlideObject";
+import { isVariable } from "../../variables/Variable";
 import { getAnimationParts } from "../animate/getAnimationParts";
 import { getSlideBuildsDuration } from "../timeline/slideTiming";
 import { getSlideTransitionDuration } from "../transition/getSlideTransition";
@@ -85,7 +86,7 @@ function* findMissingObjects({ slides }: Presentation): Generator<PresentationPr
     }
     for (const [index, animations] of slide.animations.entries()) {
       for (const animation of getAnimationParts(animations)) {
-        if (animation.type === AnimationType.PAUSE) {
+        if (animation.type === AnimationType.PAUSE || isVariable(animation.object)) {
           continue;
         }
         const { object, props } = animation;

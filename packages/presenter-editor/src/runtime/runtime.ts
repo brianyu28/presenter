@@ -147,8 +147,15 @@ export class Runtime {
         (args: DrawArgs) => this.drawObject(draw, args),
       ]),
     );
-    // The editor has its own ways to change slides and select text, so these would be in the way
-    renderer.props = { ...renderer.props, objectRenderers, controls: false, textSelection: false };
+    // The editor has its own ways to change slides and select objects and text, so these would be in
+    // the way
+    renderer.props = {
+      ...renderer.props,
+      objectRenderers,
+      controls: false,
+      interactive: false,
+      textSelection: false,
+    };
 
     const renderCanvas = renderer.renderCanvas.bind(renderer);
     renderer.renderCanvas = (canvas, ...args) => {
