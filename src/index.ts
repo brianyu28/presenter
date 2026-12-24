@@ -14,7 +14,7 @@ export {
   type Transition,
 } from "./computed/defineObject";
 export { progressBetween } from "./computed/progressBetween";
-export type { Weighted } from "./computed/weighted";
+export { blend, getPresence, matchParts, type Weighted } from "./computed/weighted";
 export type { LiveOptions } from "./live/client/LiveOptions";
 export {
   isLiveValue,
@@ -136,4 +136,4 @@ export {
   type SlideTiming,
 } from "./utils/timeline/slideTiming";
 export { getSlideTransitionDuration } from "./utils/transition/getSlideTransition";
-export { Variable, type VariableOptions } from "./variables/Variable";
+export { Variable, type VariableOptions, type VariableState } from "./variables/Variable";

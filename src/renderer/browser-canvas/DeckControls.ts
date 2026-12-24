@@ -115,8 +115,8 @@ export class DeckControls {
     this.strip?.update({
       slide: position.slide,
       slideCount: this.renderer.props.presentation.slides.length,
-      hasPrevious: position.slide > 0 || position.build > 0,
-      hasNext: this.playback.getNext(position) !== null,
+      hasPrevious: this.renderer.hasPrevious(),
+      hasNext: this.renderer.hasNext(),
       isFullscreen: getFullscreenElement() !== null,
       canPresent: hasExtendedScreen(),
       isReplaced: this.live.isReplaced,

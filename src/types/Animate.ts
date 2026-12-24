@@ -33,13 +33,19 @@ export type AnimationParams<T extends SlideObject> = Partial<Omit<Animate<T>, "o
 
 /**
  * Changes an object, or each object in a list, over time. Changes speed up and slow down smoothly,
- * unless there's another `easing`. A `Variable` changes in the same way, with its `value`.
+ * unless there's another `easing`. A `Variable`, or a list of them, changes in the same way, with its
+ * `value`.
  */
 export function Animate<T>(
   variable: Variable<T>,
   props: { readonly value: Live<NoInfer<T>> },
   animationParams?: AnimationParams<VariableState<T>> | number,
 ): Animate<VariableState<T>>;
+export function Animate<T>(
+  variables: readonly Variable<T>[],
+  props: { readonly value: Live<NoInfer<T>> },
+  animationParams?: (AnimationParams<VariableState<T>> & StaggerParams) | number,
+): Animate<VariableState<T>>[];
 export function Animate<T extends SlideObject>(
   object: T,
   props: LiveProps<Omit<T, "objectType">>,

@@ -296,7 +296,8 @@ export class BrowserCanvasRenderer {
         if (presentation.slides[slideIndex] === undefined) {
           console.warn(`Can't go to slide "${slide}", which isn't in the presentation.`);
         }
-        this.playback.goTo({ slide: slideIndex, build });
+        // Following a link to the start keeps variables as they are, unlike starting over
+        this.playback.goTo({ slide: slideIndex, build }, true);
       },
     };
   }
@@ -448,8 +449,6 @@ export class BrowserCanvasRenderer {
   /** Redraws the current build, e.g. as live values change. */
   private refresh(): void {
     const { canvas, currentAnimationId } = this.state;
-    this.bridge?.updateVariables();
-
     if (this.navigatorView !== null) {
       this.navigatorView.redraw();
       return;
@@ -576,6 +575,17 @@ export class BrowserCanvasRenderer {
   previous(skipIntermediateBuilds: boolean = false): void {
     this.hideCursor();
     this.playback.previous(skipIntermediateBuilds);
+  }
+
+  /** Whether there's anything after the build that's showing. */
+  hasNext(): boolean {
+    return this.playback.getNext(this.playback.position) !== null;
+  }
+
+  /** Whether there's anything before the build that's showing. */
+  hasPrevious(): boolean {
+    const { slide, build } = this.playback.position;
+    return slide > 0 || build > 0;
   }
 
   private hideCursor(): void {

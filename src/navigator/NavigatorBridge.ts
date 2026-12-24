@@ -30,7 +30,6 @@ export class NavigatorBridge {
   private hasNavigator = false;
   /** What was last sent on each channel, so that only changes are sent. */
   private readonly sent = new Map<string, string>();
-  private sentVariablesVersion: number | null = null;
 
   constructor(host: DeckHost, deckId: string = getDeckId()) {
     this.host = host;
@@ -40,6 +39,7 @@ export class NavigatorBridge {
     }
     this.channel = new BroadcastChannel(getNavigatorChannelName(host.presentation));
     this.channel.addEventListener("message", (event) => this.receive(event.data));
+    host.variables.subscribe(() => this.updateVariables());
     window.addEventListener("pagehide", this.onPageHide);
     window.addEventListener("pageshow", this.onPageShow);
     this.post({ kind: "ready" });
@@ -80,12 +80,11 @@ export class NavigatorBridge {
   }
 
   /** Tells navigators what variables were set to by hand, after any are. */
-  updateVariables(): void {
+  private updateVariables(): void {
     const { variables } = this.host;
-    if (!this.hasNavigator || variables.version === this.sentVariablesVersion) {
+    if (!this.hasNavigator) {
       return;
     }
-    this.sentVariablesVersion = variables.version;
     try {
       this.post({ kind: "variables", values: variables.share() });
     } catch {
@@ -148,7 +147,6 @@ export class NavigatorBridge {
   /** Sends a navigator that just joined everything it needs. */
   private welcome(): void {
     this.sent.clear();
-    this.sentVariablesVersion = null;
     this.post({ kind: "welcome" });
     const tell = (message: ServerMessage) => this.post({ kind: "server", message });
     tell({ type: "message", channel: CHANNELS.deck, data: getDeckChannel(this.host.presentation) });

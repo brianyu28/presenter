@@ -19,7 +19,7 @@ import { getGroupLayout, type HeldGroup } from "../objects/group/groupLayout";
 import { HeldPosition } from "../objects/line/connectedLines";
 import { getObjectKind } from "../objects/objectKinds";
 import { getHiddenStarts } from "../presentation/getHiddenStarts";
-import { getObjectChildren } from "../presentation/getObjectChildren";
+import { getObjectChildren, getReferenceKeys } from "../presentation/getObjectChildren";
 import { getUnresolvedObjectState } from "../presentation/getObjectState";
 import { SlideReader } from "../presentation/SlideReader";
 import { copyObjects, ObjectCopy, replaceObjectsInCopy } from "./copyObjects";
@@ -296,13 +296,20 @@ class MatchBuilder {
       // Text with a value shows that instead
       ignored.add("text");
     }
-    const isMatched = (a: SlideObject, b: SlideObject) => this.matches.toByFrom.get(a) === b;
+    const isMatched = (a: unknown, b: unknown) => this.matches.toByFrom.get(a as SlideObject) === b;
+    // It matters which object it's attached to, even if they look alike, since they're in different
+    // places
+    const referenceKeys = new Set(["parent", ...getReferenceKeys(to)]);
+    const isSame = (key: string) => {
+      const [a, b] = [from[key], (to as ObjectCopy)[key]];
+      return referenceKeys.has(key)
+        ? (a ?? null) === (b ?? null) || (a != null && isMatched(a, b))
+        : areValuesAlike(a, b, isMatched);
+    };
     const keys = [...new Set([...Object.keys(from), ...Object.keys(to)])].filter(
       (key) => key !== "objectType" && !UNSEEN_KEYS.has(key) && !ignored.has(key),
     );
-    const changedKeys = keys.filter(
-      (key) => !areValuesAlike(from[key], (to as ObjectCopy)[key], isMatched),
-    );
+    const changedKeys = keys.filter((key) => !isSame(key));
     // An object's position is measured from what it's attached to, so it's all different if that is
     const isAttachedElsewhere = ["parent", "from", "to"].some((key) => changedKeys.includes(key));
     return isAttachedElsewhere

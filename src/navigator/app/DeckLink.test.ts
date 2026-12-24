@@ -1,5 +1,6 @@
 import { DeckHost } from "../../controller/DeckHost";
 import { Presentation } from "../../types/Presentation";
+import type { VariableSession } from "../../variables/VariableSession";
 import { NavigatorBridge } from "../NavigatorBridge";
 import { DeckLink } from "./DeckLink";
 
@@ -36,6 +37,10 @@ function openDeck(id: string) {
       position: () => ({ slide, build: 0 }),
       next: () => null,
       inputsAt: () => [],
+      variables: {
+        share: () => [],
+        subscribe: () => () => {},
+      } as Partial<VariableSession> as VariableSession,
       goNext: () => {
         slide++;
         bridge.update();

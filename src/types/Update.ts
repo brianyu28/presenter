@@ -15,12 +15,17 @@ export interface Update<T extends SlideObject> extends BaseUnitSlideAnimation {
 
 export type UpdateParams<T extends SlideObject> = Partial<Omit<Update<T>, "object" | "props">>;
 
-/** Changes an object or a `Variable`, or each object in a list, all at once. */
+/** Changes an object or a `Variable`, or each one in a list, all at once. */
 export function Update<T>(
   variable: Variable<T>,
   props: { readonly value: Live<NoInfer<T>> },
   updateParams?: UpdateParams<VariableState<T>>,
 ): Update<VariableState<T>>;
+export function Update<T>(
+  variables: readonly Variable<T>[],
+  props: { readonly value: Live<NoInfer<T>> },
+  updateParams?: UpdateParams<VariableState<T>> & StaggerParams,
+): Update<VariableState<T>>[];
 export function Update<T extends SlideObject>(
   object: T,
   props: LiveProps<Omit<T, "objectType">>,

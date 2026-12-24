@@ -31,7 +31,7 @@ const DRAG_DISTANCE = 3;
  * variable with a larger `step`, it goes farther, up to a limit.
  */
 const NUDGE_DISTANCE = 4;
-const MAX_NUDGES = 100;
+const MAX_NUDGES = 500;
 const NUDGES: Readonly<Record<string, readonly [x: number, y: number]>> = {
   ArrowLeft: [-1, 0],
   ArrowRight: [1, 0],

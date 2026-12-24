@@ -1,3 +1,4 @@
+import { CLICK_BUTTONS } from "../handlers/HandlerLayer";
 import { WEB_VIEW_ATTRIBUTE } from "../webViews/LiveWebView";
 import { CONTROLS_ATTRIBUTE } from "./createControlStrip";
 
@@ -37,7 +38,7 @@ export function setupTouchNavigation(
   };
 
   const active = new Set<number>();
-  let start: { id: number; x: number; y: number; time: number } | null = null;
+  let start: { id: number; x: number; y: number; time: number; canTap: boolean } | null = null;
 
   container.addEventListener(
     "pointerdown",
@@ -50,9 +51,12 @@ export function setupTouchNavigation(
       const target = event.target as Element | null;
       // A second finger is a pinch, not a tap, and once zoomed in, dragging moves around the slide
       const isZoomed = (window.visualViewport?.scale ?? 1) > 1.01;
+      const canTap = target?.closest(OWN_TAPS) === null;
+      const canSwipe = canTap || target?.closest(CLICK_BUTTONS) != null;
+      const { clientX: x, clientY: y, pointerId: id, timeStamp: time } = event;
       start =
-        active.size === 1 && !isZoomed && !isTextSelected() && target?.closest(OWN_TAPS) === null
-          ? { id: event.pointerId, x: event.clientX, y: event.clientY, time: event.timeStamp }
+        active.size === 1 && !isZoomed && !isTextSelected() && canSwipe
+          ? { id, x, y, time, canTap }
           : null;
     },
     { signal },
@@ -63,7 +67,7 @@ export function setupTouchNavigation(
     if (start === null || event.pointerId !== start.id) {
       return;
     }
-    const { x, y, time } = start;
+    const { canTap, x, y, time } = start;
     start = null;
     if (isCancelled || isTextSelected()) {
       return;
@@ -73,6 +77,7 @@ export function setupTouchNavigation(
     if (Math.abs(dx) >= SWIPE_DISTANCE && Math.abs(dx) > Math.abs(dy) * 1.5) {
       (dx < 0 ? onNext : onPrevious)();
     } else if (
+      canTap &&
       Math.abs(dx) <= TAP_SLOP &&
       Math.abs(dy) <= TAP_SLOP &&
       event.timeStamp - time <= TAP_DURATION

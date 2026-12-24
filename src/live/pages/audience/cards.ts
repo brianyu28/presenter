@@ -377,7 +377,14 @@ function formCard(context: CardContext, spec: InputSpec, form: Form): Card {
       }
       draw();
     },
-    clearNote: answeredNote,
+    clearNote() {
+      // An answer that's typed but not sent yet shouldn't look like it was
+      if (fields !== null && "value" in check()) {
+        setNote(null);
+      } else {
+        answeredNote();
+      }
+    },
     received() {
       editing = false;
       if (spec.allowMultiple) {

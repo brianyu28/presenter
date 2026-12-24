@@ -48,8 +48,9 @@ export const TextHighlight = /* @__PURE__ */ defineObject<TextHighlightProps>({
           paddingX: paddingX ?? ctx.stateOf(text).fontSize * 0.1,
         };
       } catch (error) {
-        // If the text changes along with the phrase, only one of the phrases is in it at a time
-        if (ctx.transition("match") !== null) {
+        // The text can change while this moves to another phrase or fades, and then only has the
+        // phrase for part of that time
+        if (ctx.transition("match") !== null || ctx.transition("opacity") !== null) {
           return { boxes: [], paddingX: 0 };
         }
         throw error;

@@ -21,8 +21,8 @@ export interface Variable<T> extends LiveValue<T>, VariableOptions {
   get(): T;
 
   /**
-   * Changes the value by hand, until a build changes it. Numbers stay between `min` and `max`, on a
-   * `step`.
+   * Changes the value by hand, until a build changes it. Before the presentation starts, this
+   * changes what it starts as. Numbers stay between `min` and `max`, on a `step`.
    *
    * @param duration How long the change takes, in milliseconds. By default, it's 400, or 0 while an
    *   object is dragged.
@@ -59,14 +59,21 @@ export function Variable<T>(initialValue: T, options: VariableOptions = {}): Var
     ...options,
     ...LiveValue(() => variableStore.read(variable) as T),
     get: () => variableStore.read(variable) as T,
-    set: (value, duration = variableStore.changeDuration) =>
-      variableStore.sessions.forEach((session) => {
-        const newValue =
-          typeof value === "function"
-            ? (value as (current: T) => T)(session.getValue(variable) as T)
-            : value;
-        session.set(variable, constrain(newValue, options), duration);
-      }),
+    set: (value, duration = variableStore.changeDuration) => {
+      const { initialValues, sessions } = variableStore;
+      const getNewValue = (current: unknown) =>
+        constrain(
+          typeof value === "function" ? (value as (current: T) => T)(current as T) : value,
+          options,
+        );
+      if (sessions.size === 0) {
+        // Nothing is presenting yet, like while images load, so it starts out as this instead
+        initialValues.set(variable, getNewValue(initialValues.get(variable)));
+      }
+      sessions.forEach((session) =>
+        session.set(variable, getNewValue(session.getValue(variable)), duration),
+      );
+    },
     reset: () => variableStore.sessions.forEach((session) => session.reset([variable])),
     subscribe: (listener) => variableStore.subscribe(variable, listener),
   };

@@ -20,7 +20,8 @@ export function getReferencedObjects(object: SlideObject): SlideObject[] {
   return getReferenceKeys(object).flatMap((key) => getSlideObjects(properties[key]));
 }
 
-function getReferenceKeys(object: Partial<SlideObject>): readonly string[] {
+/** Returns the properties that an object keeps the objects that it depends on in. */
+export function getReferenceKeys(object: Partial<SlideObject>): readonly string[] {
   if (isComputedObject(object)) {
     return getObjectDefinition(object).references ?? [];
   }

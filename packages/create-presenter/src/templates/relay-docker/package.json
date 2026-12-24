@@ -8,6 +8,6 @@
     "start": "presenter relay --data ./data"
   },
   "dependencies": {
-    "presenter": "^0.17.0"
+    "presenter": "^0.18.0"
   }
 }

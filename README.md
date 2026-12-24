@@ -1,6 +1,6 @@
 # Presenter.js
 
-Presenter.js is a presentation tool for programmatically building animated visual slides.
+Presenter.js is a presentation tool for programmatically building animated slides.
 
 [View Documentation](https://presenter.js.org)
 
@@ -76,10 +76,6 @@ layout: title
 
 Markdown slides support custom themes and layouts.
 
-## Code and Terminals
-
-[`presenter-code`](https://github.com/brianyu28/presenter/tree/main/packages/presenter-code) adds syntax-highlighted code and terminals that can be typed, changed, and focused on.
-
 ## Exporting
 
 Presentations can be exported as a PDF, PowerPoint file, images, video frames, a video, or speaker notes. From a presentation's directory, run one of:
@@ -113,18 +109,6 @@ export default {
 ```
 
 3D scenes are drawn using Chrome, which needs to be installed. If it isn't found, set `CHROME_PATH` to its location. For more control over an export, use the renderers from `presenter/export` in a script of your own.
-
-### Videos and frames
-
-`frames` saves an image of every frame, and `video` saves them as an MP4 with the presentation's soundtrack. Videos require [ffmpeg](https://ffmpeg.org), or set `FFMPEG_PATH` to its location.
-
-Slides with a `duration`, or presentations with a `soundtrack`, play in real time. Otherwise, `--hold` sets how many frames to stay on each build.
-
-```bash
-npx presenter export video --width 1920 --fps 29.97
-npx presenter export frames --slides 2,5-7
-npx presenter export video --from 1:30 --to 2:00
-```
 
 ## Development
 

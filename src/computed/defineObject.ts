@@ -36,13 +36,13 @@ export interface ComputedObjectContext<P> {
    * is. Returns `null` when it isn't changing. Works for every property, whether or not it's
    * listed in `discrete`.
    */
-  transition<K extends keyof P>(key: K): Transition<P[K]> | null;
+  transition<K extends keyof (P & SlideObject)>(key: K): Transition<(P & SlideObject)[K]> | null;
 
   /**
    * Returns the layouts that the object is between while any of `keys` change, like 70% of the one
    * before and 30% of the one after, or its only layout if none are. Blending them by weight keeps
-   * things moving smoothly, even if animations that overlap change different keys. List `keys` in
-   * `discrete` too if they include numbers.
+   * things moving smoothly, even if animations that overlap change different keys, which `blend`,
+   * `matchParts` and `getPresence` help with. List `keys` in `discrete` too if they include numbers.
    */
   layouts<T>(keys: readonly (keyof P)[], getLayout: (props: P) => T): readonly Weighted<T>[];
 

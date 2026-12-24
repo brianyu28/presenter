@@ -16,6 +16,9 @@ const MIN_BUTTON_SIZE = 24;
 
 const LAYER_CLASS = "presenter-handlers";
 
+/** Buttons that are only clicked, so that swipes from them can still change slides. */
+export const CLICK_BUTTONS = `.${LAYER_CLASS} > button:not([data-drags])`;
+
 const STYLES = `
 .${LAYER_CLASS} > button {
   position: absolute;
