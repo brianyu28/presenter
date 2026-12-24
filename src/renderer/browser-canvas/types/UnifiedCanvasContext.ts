@@ -1,3 +1,5 @@
+import type { Position } from "../../../types/Position";
+
 export const CanvasContextType = {
   Browser: "browser",
   Node: "node",
@@ -9,6 +11,8 @@ export type CanvasContextType = (typeof CanvasContextType)[keyof typeof CanvasCo
 export interface LayerPlacement {
   readonly ctx: UnifiedCanvasContext;
   readonly opacity: number;
+  /** Where the layer's top left corner goes, in canvas pixels. */
+  readonly origin: Position;
 }
 
 export interface BrowserCanvasContext {
@@ -19,8 +23,8 @@ export interface BrowserCanvasContext {
   readonly isPreview?: boolean | undefined;
 
   /**
-   * How many more separate layers can be drawn in this frame, since each one takes time. There's no
-   * limit if omitted.
+   * How many more separate layers can be drawn in this frame, since they take time. One that covers
+   * part of the slide counts as part of a layer. There's no limit if omitted.
    */
   readonly layerBudget?: { remaining: number } | undefined;
 

@@ -15,6 +15,7 @@ import type {
 import type { UnifiedCanvasContext } from "../../renderer/browser-canvas/types/UnifiedCanvasContext";
 import { DEFAULT_OBJECT_RENDERERS } from "../../renderer/browser-canvas/utils/defaultObjectRenderers";
 import { drawSlide } from "../../renderer/browser-canvas/utils/drawSlide";
+import { getSlideTransform } from "../../renderer/browser-canvas/utils/getSlideTransform";
 import { RenderObjectError } from "../../renderer/browser-canvas/utils/RenderObjectError";
 import { getPlainText } from "../../text/getPlainText";
 import { getStyledUnits } from "../../text/getStyledUnits";
@@ -224,10 +225,11 @@ class SlideCheck {
     isBuildDone: boolean,
   ): void {
     const { buildIndex, ctx, object, opacity, originalObject, slideSize } = args;
-    const { a, b, c, d, e, f } = ctx.context.getTransform();
+    const transform = getSlideTransform(ctx, slideSize);
+    const [a, b, c, d] = transform;
     const getBox = (measured: SlideObject, original?: SlideObject) => {
       const bounds = getObjectBounds(measured, args, original);
-      return bounds && transformBox([a, b, c, d, e, f], bounds);
+      return bounds && transformBox(transform, bounds);
     };
     const box = getBox(object, originalObject);
     if (

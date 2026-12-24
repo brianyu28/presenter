@@ -184,10 +184,17 @@ export class Runtime {
     }
 
     const object = args.originalObject;
-    const { context } = args.ctx;
+    let { ctx } = args;
+    let transform: DOMMatrix = ctx.context.getTransform();
+    // Objects that fade together are drawn on a smaller canvas first. Before Presenter.js had
+    // `origin`, it was as big as the slide.
+    for (; ctx.layerOf !== undefined; ctx = ctx.layerOf.ctx) {
+      const { x, y } = (ctx.layerOf as Partial<typeof ctx.layerOf>).origin ?? { x: 0, y: 0 };
+      transform = new DOMMatrix().translate(x, y).multiply(transform);
+    }
     // The canvas can have more or fewer pixels than the slide
-    const scale = args.slideSize.width / context.canvas.width;
-    const transform = new DOMMatrix().scale(scale).multiply(context.getTransform());
+    const scale = args.slideSize.width / ctx.context.canvas.width;
+    transform = new DOMMatrix().scale(scale).multiply(transform);
     const parent = this.activeObjects.at(-1) ?? null;
     this.drawings.set(object, { args, draw, parent, transform });
     this.activeObjects.push(object);

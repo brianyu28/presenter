@@ -7,13 +7,14 @@ import { getTextScriptVariant } from "../../../text/getTextScriptVariant";
 import { getTextStyleFromText } from "../../../text/getTextStyleFromText";
 import { setContextWithTextStyle } from "../../../text/setContextWithTextStyle";
 import { Anchor } from "../../../types/Anchor";
+import { getDrawnBox } from "../../../utils/layout/getDrawnBox";
 import { BrowserCanvasObjectRenderer } from "../types/BrowserCanvasObjectRenderer";
 import { UnifiedCanvasContext } from "../types/UnifiedCanvasContext";
 import { drawWithOpacity } from "../utils/drawWithOpacity";
 import { renderRectangle } from "./renderRectangle";
 
 export const renderText: BrowserCanvasObjectRenderer<Text> = (args) => {
-  const { ctx, object: text, opacity } = args;
+  const { ctx, object: text, opacity, originalObject } = args;
   const targetOpacity = text.opacity * opacity;
   if (targetOpacity === 0) {
     return;
@@ -26,7 +27,8 @@ export const renderText: BrowserCanvasObjectRenderer<Text> = (args) => {
   }
 
   // The box and text share an opacity, so that the box doesn't show through partly transparent text
-  drawWithOpacity(ctx, targetOpacity, (ctx, opacity) => {
+  const getBox = () => getDrawnBox([originalObject], args);
+  drawWithOpacity(ctx, targetOpacity, getBox, (ctx, opacity) => {
     const { backgroundColor, borderColor, borderWidth, cornerRadius } = box.style;
     renderRectangle({
       ...args,

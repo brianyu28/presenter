@@ -84,6 +84,8 @@ function cutHole(ctx: UnifiedCanvasContext, path: Path2D, opacity: number): void
     context.fillStyle = "#000000";
     context.fill(path);
     context.restore();
+    transform.e += target.layerOf?.origin.x ?? 0;
+    transform.f += target.layerOf?.origin.y ?? 0;
   }
 }
 

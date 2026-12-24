@@ -1,4 +1,5 @@
 import { Arrow } from "../../../objects/Arrow";
+import { getDrawnBox } from "../../../utils/layout/getDrawnBox";
 import { getArrowPoints } from "../../../utils/objects/arrow/getArrowPoints";
 import { BrowserCanvasObjectRenderer } from "../types/BrowserCanvasObjectRenderer";
 import { drawStroke } from "../utils/drawStroke";
@@ -6,12 +7,8 @@ import { drawWithOpacity } from "../utils/drawWithOpacity";
 import { fillPath } from "../utils/fillPath";
 import { getPathFromPositions } from "../utils/getPathFromPoints";
 
-export const renderArrow: BrowserCanvasObjectRenderer<Arrow> = ({
-  ctx,
-  object: arrow,
-  opacity,
-  createPath2D,
-}) => {
+export const renderArrow: BrowserCanvasObjectRenderer<Arrow> = (args) => {
+  const { ctx, object: arrow, opacity, originalObject, createPath2D } = args;
   const targetOpacity = arrow.opacity * opacity;
   if (targetOpacity === 0 || arrow.drawn === 0) {
     return;
@@ -21,7 +18,8 @@ export const renderArrow: BrowserCanvasObjectRenderer<Arrow> = ({
 
   // The arrowhead overlaps the end of the line, so apply the color's transparency to both together
   const color = { ...arrow.color, alpha: 1 };
-  drawWithOpacity(ctx, targetOpacity * arrow.color.alpha, (ctx, opacity) => {
+  const getBox = () => getDrawnBox([originalObject], args);
+  drawWithOpacity(ctx, targetOpacity * arrow.color.alpha, getBox, (ctx, opacity) => {
     // Dashes are placed along the whole arrow, so that they stay in place as it's drawn
     const isDashed = arrow.dashLength > 0;
     const { path: arrowPath, length: arrowLength } = getPathFromPositions(

@@ -4,6 +4,7 @@ import { ComputedObject, getObjectDefinition, isComputedObject } from "../../com
 import { expandComputedObject, ExpandOptions } from "../../computed/expandComputedObject";
 import { animateComputedObject } from "../../computed/transitions";
 import type { Equation } from "../../equation/Equation";
+import type { Arrow } from "../../objects/Arrow";
 import type { Circle } from "../../objects/Circle";
 import type { Image } from "../../objects/Image";
 import type { Line } from "../../objects/Line";
@@ -13,6 +14,7 @@ import type { SVG } from "../../objects/SVG";
 import type { Text } from "../../objects/Text";
 import type { WebView } from "../../objects/WebView";
 import { animateText } from "../../text/animateText";
+import { getStyledUnits } from "../../text/getStyledUnits";
 import { getTextBox } from "../../text/getTextBox";
 import { Animate } from "../../types/Animate";
 import { BoundingBox } from "../../types/BoundingBox";
@@ -38,6 +40,9 @@ interface ObjectKind {
     options: ExpandOptions,
     originalObject: SlideObject,
   ) => BoundingBox | null;
+
+  /** Returns the furthest that it can be drawn past its box. Left out if that isn't known. */
+  readonly getOverflow?: (object: any, options: ExpandOptions) => number;
 
   /** Returns how it is partway through an animation, if it does more than blend each property. */
   readonly animate?: (
@@ -81,6 +86,8 @@ const LINE: ObjectKind = {
   animate: animateLine,
   contentKeys: ["from", "to", "fromAnchor", "toAnchor"],
 };
+const getNoOverflow = () => 0;
+const getStrokeOverflow = ({ strokeWidth }: Rectangle | Circle) => strokeWidth;
 const UNDRAWN: ObjectKind = { getBounds: () => null };
 const THREE_OBJECT: ObjectKind = { ...UNDRAWN, isContainer: true };
 
@@ -101,10 +108,14 @@ const COMPUTED_OBJECT: ObjectKind = {
 
 /** Every built-in kind of object. How each one is drawn is in `DEFAULT_OBJECT_RENDERERS`. */
 const OBJECT_KINDS: Readonly<Record<ObjectType | ThreeObjectType, ObjectKind>> = {
-  [ObjectType.ARROW]: LINE,
+  [ObjectType.ARROW]: {
+    ...LINE,
+    getOverflow: ({ arrowheadSize, width }: Arrow) => arrowheadSize + 2 * width,
+  },
   [ObjectType.CIRCLE]: {
     getBounds: ({ x, y, anchor, radius }: Circle) =>
       getBoundingBox(Position({ x, y }), anchor, Size({ width: radius * 2, height: radius * 2 })),
+    getOverflow: getStrokeOverflow,
   },
   [ObjectType.EQUATION]: {
     getBounds: getEquationBounds,
@@ -121,24 +132,37 @@ const OBJECT_KINDS: Readonly<Record<ObjectType | ThreeObjectType, ObjectKind>> =
       const size = getImageSize(image, imageById);
       return size && getBoundingBox(Position({ x: image.x, y: image.y }), image.anchor, size);
     },
+    getOverflow: getNoOverflow,
     animate: animateImage,
     // The size that an image leaves out comes from its file
     contentKeys: ["width", "height"],
   },
-  [ObjectType.LINE]: LINE,
+  [ObjectType.LINE]: { ...LINE, getOverflow: ({ width }: Line) => width },
   [ObjectType.LIVE_INPUT]: UNDRAWN,
-  [ObjectType.MASK]: { ...BOX, isContainer: true },
+  [ObjectType.MASK]: { ...BOX, getOverflow: getNoOverflow, isContainer: true },
   [ObjectType.PATH]: BOX,
   [ObjectType.POLYGON]: {
     getBounds: ({ points }: Polygon) =>
       getUnion(points.map((origin) => ({ origin, size: Size({ width: 0, height: 0 }) }))),
+    // Sharp corners can reach this far
+    getOverflow: ({ strokeWidth }: Polygon) => strokeWidth * 5,
   },
-  [ObjectType.RECTANGLE]: BOX,
+  [ObjectType.RECTANGLE]: { ...BOX, getOverflow: getStrokeOverflow },
   [ObjectType.SLIDE_OBJECT]: UNDRAWN,
   [ObjectType.SPOTLIGHT]: BOX,
-  [ObjectType.SVG]: { ...BOX, getImage: ({ svg }: SVG) => svg },
+  [ObjectType.SVG]: { ...BOX, getImage: ({ svg }: SVG) => svg, getOverflow: getNoOverflow },
   [ObjectType.TEXT]: {
     getBounds: (text: Text, { ctx }) => getTextBox(text, ctx).bounds,
+    // Letters can reach past their lines, and lines past a box that's too small for them
+    getOverflow: (text: Text, { ctx }) => {
+      const { block, bounds, style } = getTextBox(text, ctx);
+      return (
+        Math.max(0, ...getStyledUnits(text).map(({ fontSize }) => fontSize)) +
+        Math.max(0, block.size.width - bounds.size.width) +
+        Math.max(0, block.size.height - bounds.size.height) +
+        style.borderWidth
+      );
+    },
     animate: animateText,
     contentKeys: ["text", "value", "format", "length", "paragraphs"],
   },
@@ -164,6 +188,7 @@ const OBJECT_KINDS: Readonly<Record<ObjectType | ThreeObjectType, ObjectKind>> =
   [ThreeObjectType.PRESENTER_GROUP]: THREE_OBJECT,
   [ThreeObjectType.SCENE]: {
     ...BOX,
+    getOverflow: getNoOverflow,
     getLoad: (scene: ThreeScene) => ({
       loader: scene.renderer,
       load: () => scene.renderer.load(scene),

@@ -7,12 +7,8 @@ import { getBoundingBox } from "../../../utils/layout/getBoundingBox";
 import { BrowserCanvasObjectRenderer } from "../types/BrowserCanvasObjectRenderer";
 import { drawObjectsWithOpacity } from "../utils/drawObjectsWithOpacity";
 
-export const renderMask: BrowserCanvasObjectRenderer<Mask> = ({
-  ctx,
-  object: mask,
-  opacity,
-  renderObject,
-}) => {
+export const renderMask: BrowserCanvasObjectRenderer<Mask> = (args) => {
+  const { ctx, object: mask, opacity } = args;
   ctx.context.save();
 
   const bbox = getBoundingBox(
@@ -32,7 +28,7 @@ export const renderMask: BrowserCanvasObjectRenderer<Mask> = ({
 
   ctx.context.clip();
 
-  drawObjectsWithOpacity(mask.objects, opacity * mask.opacity, ctx, renderObject);
+  drawObjectsWithOpacity(mask.objects, opacity * mask.opacity, args);
 
   ctx.context.restore();
 };

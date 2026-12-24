@@ -43,7 +43,7 @@ export const renderGroup: BrowserCanvasObjectRenderer<Group> = (args) => {
   );
   ctx.context.translate(-skewOriginX, -skewOriginY);
 
-  drawObjectsWithOpacity(group.objects, opacity * group.opacity, ctx, renderObject);
+  drawObjectsWithOpacity(group.objects, opacity * group.opacity, args);
 
   // If there's a preview color, render it to help with debugging group size/position
   if (group.previewColor !== null) {

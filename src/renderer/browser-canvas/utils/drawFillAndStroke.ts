@@ -39,7 +39,7 @@ export function drawFillAndStroke({
   };
 
   if (hasFill && hasStroke) {
-    drawWithOpacity(ctx, opacity, draw);
+    drawWithOpacity(ctx, opacity, null, draw);
   } else {
     draw(ctx, opacity);
   }

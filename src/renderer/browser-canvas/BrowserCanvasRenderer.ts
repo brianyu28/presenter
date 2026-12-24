@@ -56,8 +56,9 @@ const IMAGE_LOAD_TIMEOUT = 30_000;
 const FONT_LOAD_TIMEOUT = 3_000;
 
 /**
- * Most separate layers to draw in each frame of an animation, for objects that fade as a whole.
- * Beyond this, the parts of an object fade separately instead, to keep animations smooth.
+ * Most separate layers to draw in each frame of an animation, for objects that fade as a whole, if
+ * they're as big as the slide. There can be more that are smaller. Beyond this, the parts of an
+ * object fade separately instead, to keep animations smooth.
  */
 const MAX_ANIMATED_LAYERS = 8;
 
