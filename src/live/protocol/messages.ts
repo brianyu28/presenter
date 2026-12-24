@@ -213,8 +213,8 @@ export type ServerMessage =
       readonly items: readonly OwnQuestion[];
       readonly voted: readonly number[];
     }
-  /** For a viewer: someone's reaction, on inputs whose reactions are public. */
-  | { readonly type: "reacted"; readonly input: string; readonly emoji: string }
+  /** For viewers: what everyone just reacted with, on inputs whose reactions are public. */
+  | { readonly type: "reactions"; readonly counts: ReactionTotals }
   /** For a viewer: an answer was accepted. */
   | { readonly type: "received"; readonly input: string };
 

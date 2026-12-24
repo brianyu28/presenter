@@ -246,6 +246,33 @@ describe("LiveRoom", () => {
     expect(second.last("board")?.items).toMatchObject([{ id: 1, votes: 1 }]);
   });
 
+  it("tells viewers about public reactions together", async () => {
+    const { present, view } = makeRoom();
+    const presenter = await present();
+    const reactions = (id: string, isPublic: boolean) => ({
+      kind: "reactions",
+      id,
+      prompt: null,
+      emoji: ["👏"],
+      public: isPublic,
+    });
+    await presenter.say(audience(reactions("clap", true), reactions("private", false)));
+    const viewers = [await view("viewer-0001"), await view("viewer-0002")];
+    for (const viewer of viewers) {
+      await viewer.say({ type: "react", input: "clap", emoji: "👏" });
+      await viewer.say({ type: "react", input: "private", emoji: "👏" });
+    }
+    expect(presenter.messages.filter(({ type }) => type === "reaction")).toHaveLength(4);
+    expect(viewers[0]!.last("reactions")).toBeUndefined();
+    jest.advanceTimersByTime(300);
+    expect(viewers[0]!.last("reactions")?.counts).toEqual({ clap: { "👏": 2 } });
+
+    // Each is only counted once
+    await viewers[0]!.say({ type: "react", input: "clap", emoji: "👏" });
+    jest.advanceTimersByTime(300);
+    expect(viewers[1]!.last("reactions")?.counts).toEqual({ clap: { "👏": 1 } });
+  });
+
   it("deletes its data once the presenter has been gone long enough", async () => {
     const { room, present, storage } = makeRoom();
     const presenter = await present();

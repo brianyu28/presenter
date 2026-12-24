@@ -27,6 +27,7 @@ import {
   getSceneState,
   getSharedRenderer,
   getThreeModules,
+  keepScene,
   RenderableScene,
   SceneState,
   setThreeModules,
@@ -177,6 +178,7 @@ function drawThreeScene(
   // Thumbnails aren't what's picked or captured
   if (!ctx.isPreview) {
     state.mainView = { view, setUp };
+    keepScene(args.slide, state);
   }
   const drawn = drawScene(modules, view);
 

@@ -301,6 +301,21 @@ function tokensWithOffsets(text: string, start: number, end: number): Token[] {
   return tokens;
 }
 
+/** Where a run of tokens starts in one of the deletions and one of the insertions. */
+interface RunStart {
+  readonly d: number;
+  readonly a: number;
+  readonly i: number;
+  readonly b: number;
+  /** The most that its run can score, from the last time it was looked at */
+  maxScore: number;
+}
+
+interface Run extends Omit<RunStart, "maxScore"> {
+  readonly length: number;
+  readonly score: number;
+}
+
 /**
  * Runs of tokens, within lines, deleted in one place and inserted in another. Longest runs match
  * first, so swapping two words moves both. Unless `ontoNewLines`, text bound for a line that
@@ -320,50 +335,60 @@ export function findInlineMoves(
   const usedInserted = insertions.map((tokens) => tokens.map(() => false));
   const isSpace = (token: Token | undefined) => token !== undefined && /^\s+$/.test(token.text);
 
-  const moves: (InlineMove & { newOffset: number })[] = [];
-  for (;;) {
-    let best: { d: number; a: number; i: number; b: number; length: number; score: number } | null =
-      null;
-    deletions.forEach((dTokens, d) => {
-      insertions.forEach((iTokens, i) => {
-        if (d === i) return;
-        for (let a = 0; a < dTokens.length; a++) {
-          for (let b = 0; b < iTokens.length; b++) {
-            let length = 0;
-            while (
-              a + length < dTokens.length &&
-              b + length < iTokens.length &&
-              !usedDeleted[d]![a + length] &&
-              !usedInserted[i]![b + length] &&
-              dTokens[a + length]!.text === iTokens[b + length]!.text &&
-              dTokens[a + length]!.text !== "\n"
-            ) {
-              length++;
-            }
-            // Don't count spaces at either end of the run
-            let start = 0;
-            while (start < length && isSpace(dTokens[a + start])) start++;
-            let end = length;
-            while (end > start && isSpace(dTokens[a + end - 1])) end--;
-            const text = dTokens
-              .slice(a + start, a + end)
-              .map((t) => t.text)
-              .join("");
-            const score = text.replace(/\s/g, "").length;
-            const isOnNewLine =
-              !ontoNewLines && iTokens.slice(0, b + start).some((t) => t.text === "\n");
-            if (
-              score >= 2 &&
-              /\w/.test(text) &&
-              !isOnNewLine &&
-              (best === null || score > best.score)
-            ) {
-              best = { d, a: a + start, i, b: b + start, length: end - start, score };
-            }
+  /** Returns the unused run from one token of a deletion and one of an insertion, if it's worth moving. */
+  const getRun = ({ d, a, i, b }: RunStart): Run | null => {
+    const [dTokens, iTokens] = [deletions[d]!, insertions[i]!];
+    let length = 0;
+    while (
+      a + length < dTokens.length &&
+      b + length < iTokens.length &&
+      !usedDeleted[d]![a + length] &&
+      !usedInserted[i]![b + length] &&
+      dTokens[a + length]!.text === iTokens[b + length]!.text &&
+      dTokens[a + length]!.text !== "\n"
+    ) {
+      length++;
+    }
+    // Don't count spaces at either end of the run
+    let start = 0;
+    while (start < length && isSpace(dTokens[a + start])) start++;
+    let end = length;
+    while (end > start && isSpace(dTokens[a + end - 1])) end--;
+    const text = dTokens
+      .slice(a + start, a + end)
+      .map((t) => t.text)
+      .join("");
+    const score = text.replace(/\s/g, "").length;
+    const isOnNewLine = !ontoNewLines && iTokens.slice(0, b + start).some((t) => t.text === "\n");
+    return score >= 2 && /\w/.test(text) && !isOnNewLine
+      ? { d, a: a + start, i, b: b + start, length: end - start, score }
+      : null;
+  };
+
+  const starts: RunStart[] = [];
+  deletions.forEach((dTokens, d) =>
+    insertions.forEach((iTokens, i) => {
+      if (d === i) return;
+      for (let a = 0; a < dTokens.length; a++) {
+        for (let b = 0; b < iTokens.length; b++) {
+          if (dTokens[a]!.text === iTokens[b]!.text) {
+            starts.push({ d, a, i, b, maxScore: Infinity });
           }
         }
-      });
-    });
+      }
+    }),
+  );
+
+  const moves: (InlineMove & { newOffset: number })[] = [];
+  for (;;) {
+    let best: Run | null = null;
+    for (const start of starts) {
+      // Runs only get shorter as others are used, so most don't need to be looked at again
+      if (start.maxScore <= (best?.score ?? 0)) continue;
+      const run = getRun(start);
+      start.maxScore = run?.score ?? 0;
+      if (run !== null && run.score > (best?.score ?? 0)) best = run;
+    }
     if (best === null) break;
     const { d, a, i, b, length } = best;
     for (let k = 0; k < length; k++) {

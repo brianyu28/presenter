@@ -15,30 +15,66 @@ import { ThreeScene } from "../objects/ThreeScene";
 import { ThreeSphere } from "../objects/ThreeSphere";
 import { ThreeModules } from "../types/ThreeModules";
 import { colorToThreeHex } from "./colorToThreeHex";
-import { createMeshResourceCache } from "./createMeshResourceCache";
 import { degreesToRadians } from "./degreesToRadians";
 import { disposeWhenCollected } from "./disposeWhenCollected";
 import { getMaterials } from "./isMesh";
 import { disposeModelCopy, ModelCopy, updateModelCopy } from "./modelCopies";
 
-const getGeometry = createMeshResourceCache<Three.BufferGeometry>();
-const getFrontGeometry = createMeshResourceCache<Three.PlaneGeometry>();
-const getTexture = createMeshResourceCache<Three.CanvasTexture<HTMLCanvasElement>>();
-
 /** How many segments each rounded edge of a box has. */
 const ROUNDED_BOX_SEGMENTS = 4;
+
+/** Something that's slow to make for a mesh, which is only made again if its dimensions change. */
+class SizedResource<T extends { dispose(): void }> {
+  private dimensions: readonly number[] = [];
+  private resource: T | null = null;
+
+  get(dimensions: readonly number[], create: () => T): T {
+    if (
+      this.resource === null ||
+      !dimensions.every((value, index) => value === this.dimensions[index])
+    ) {
+      this.dispose();
+      this.resource = create();
+      this.dimensions = dimensions;
+    }
+    return this.resource;
+  }
+
+  dispose(): void {
+    this.resource?.dispose();
+    this.resource = null;
+  }
+}
 
 /**
  * What's kept for a mesh from one frame to the next and changed to match it, since making it again
  * for every frame is slow, especially for models.
  */
-interface DrawnMesh {
+class DrawnMesh {
+  readonly geometry = new SizedResource<Three.BufferGeometry>();
+  readonly frontGeometry = new SizedResource<Three.PlaneGeometry>();
+  readonly texture = new SizedResource<Three.CanvasTexture<HTMLCanvasElement>>();
   /** The mesh for a box, sphere, or presenter group, whose material is its own */
-  shape: Three.Mesh | null;
+  shape: Three.Mesh | null = null;
   /** The flat mesh in front of a box that its front objects are drawn on */
-  front: Three.Mesh<Three.PlaneGeometry, Three.MeshBasicMaterial> | null;
+  front: Three.Mesh<Three.PlaneGeometry, Three.MeshBasicMaterial> | null = null;
   /** The copy for a model */
-  model: ModelCopy | null;
+  model: ModelCopy | null = null;
+
+  dispose(): void {
+    this.geometry.dispose();
+    this.frontGeometry.dispose();
+    this.texture.dispose();
+    for (const shape of [this.shape, this.front]) {
+      if (shape !== null) {
+        disposeShapeMaterials(shape);
+      }
+    }
+    if (this.model !== null) {
+      disposeModelCopy(this.model);
+    }
+    this.shape = this.front = this.model = null;
+  }
 }
 
 const drawnByMesh = new WeakMap<ThreeMesh, DrawnMesh>();
@@ -49,24 +85,18 @@ export function getDrawnObject3D(mesh: ThreeMesh): Three.Object3D | null {
   return drawn?.model?.root ?? drawn?.shape ?? null;
 }
 
+/** Frees what's kept for a mesh, which is made again if the mesh is drawn again. */
+export function releaseMesh(originalMesh: ThreeMesh): void {
+  drawnByMesh.get(originalMesh)?.dispose();
+  drawnByMesh.delete(originalMesh);
+}
+
 function getDrawnMesh(originalMesh: ThreeMesh): DrawnMesh {
   let drawn = drawnByMesh.get(originalMesh);
   if (drawn === undefined) {
-    const newDrawn: DrawnMesh = { shape: null, front: null, model: null };
-    drawnByMesh.set(originalMesh, newDrawn);
-    disposeWhenCollected(originalMesh, {
-      dispose: () => {
-        for (const shape of [newDrawn.shape, newDrawn.front]) {
-          if (shape !== null) {
-            disposeShapeMaterials(shape);
-          }
-        }
-        if (newDrawn.model !== null) {
-          disposeModelCopy(newDrawn.model);
-        }
-      },
-    });
-    drawn = newDrawn;
+    drawn = new DrawnMesh();
+    drawnByMesh.set(originalMesh, drawn);
+    disposeWhenCollected(originalMesh, drawn);
   }
   return drawn;
 }
@@ -92,7 +122,7 @@ function getShape<TMaterial extends Three.Material>(
   return drawn.shape as Three.Mesh<Three.BufferGeometry, TMaterial>;
 }
 
-/** Disposes of a shape's material. Its geometry and texture are cached, and disposed of there. */
+/** Disposes of a shape's material. Its geometry and texture are kept, and disposed of, separately. */
 function disposeShapeMaterials(shape: Three.Mesh): void {
   for (const material of getMaterials(shape)) {
     material.dispose();
@@ -136,7 +166,7 @@ function createBox(
   const { width, height, depth } = box;
   // A rounded edge can't be more than half the box's smallest side
   const radius = Math.max(0, Math.min(box.radius, width / 2, height / 2, depth / 2));
-  const geometry = getGeometry(originalMesh, [width, height, depth, radius], () =>
+  const geometry = getDrawnMesh(originalMesh).geometry.get([width, height, depth, radius], () =>
     radius > 0
       ? new RoundedBoxGeometry(width, height, depth, ROUNDED_BOX_SEGMENTS, radius)
       : new THREE.BoxGeometry(width, height, depth),
@@ -170,8 +200,7 @@ function updateBoxFront(
     return;
   }
 
-  const geometry = getFrontGeometry(
-    originalMesh,
+  const geometry = drawn.frontGeometry.get(
     [box.width, box.height],
     () => new THREE.PlaneGeometry(box.width, box.height),
   );
@@ -216,9 +245,12 @@ function drawObjectsToTexture(
     width: Math.ceil(textureSize.width),
     height: Math.ceil(textureSize.height),
   });
-  const texture = getTexture(originalMesh, [size.width, size.height], () => {
-    const texture = new THREE.CanvasTexture(document.createElement("canvas"));
+  const texture = getDrawnMesh(originalMesh).texture.get([size.width, size.height], () => {
+    const canvas = document.createElement("canvas");
+    const texture = new THREE.CanvasTexture(canvas);
     texture.colorSpace = THREE.SRGBColorSpace;
+    // Otherwise, its pixels are kept until it's garbage collected, which can take a while
+    texture.addEventListener("dispose", () => (canvas.width = 0));
     return texture;
   });
 
@@ -250,8 +282,7 @@ function createSphere(
   originalMesh: ThreeMesh,
 ): Three.Mesh {
   const { radius, widthSegments, heightSegments } = sphere;
-  const geometry = getGeometry(
-    originalMesh,
+  const geometry = getDrawnMesh(originalMesh).geometry.get(
     [radius, widthSegments, heightSegments],
     () => new THREE.SphereGeometry(radius, widthSegments, heightSegments),
   );
@@ -307,8 +338,7 @@ function createPresenterGroup(
     return null;
   }
 
-  const geometry = getGeometry(
-    originalMesh,
+  const geometry = getDrawnMesh(originalMesh).geometry.get(
     [group.width, group.height],
     () => new THREE.PlaneGeometry(group.width, group.height),
   );

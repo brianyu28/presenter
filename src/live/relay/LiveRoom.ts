@@ -19,6 +19,7 @@ import {
   ServerMessage,
 } from "../protocol/messages";
 import { PublicQuestions, QuestionBoards } from "./QuestionBoards";
+import { ReactionCounts } from "./ReactionCounts";
 import { randomToken, RelayAuth } from "./RelayAuth";
 import { RoomAccess } from "./RoomAccess";
 import { RoomData, RoomMeta, STORAGE_VERSION } from "./RoomData";
@@ -133,6 +134,8 @@ export class LiveRoom {
   private readonly access: RoomAccess;
   private readonly viewerLimits: ViewerLimits;
   private readonly boards = new QuestionBoards();
+  /** Public reactions that viewers haven't been told about yet. */
+  private readonly newReactions = new ReactionCounts();
   private queue: Promise<void> = Promise.resolve();
 
   /** Connections that the room closed, whose last messages may still arrive. */
@@ -140,6 +143,7 @@ export class LiveRoom {
   private readonly restores = new WeakMap<RelayConnection, Restore>();
   private presenceTimer: ReturnType<typeof setTimeout> | null = null;
   private reactionsTimer: ReturnType<typeof setTimeout> | null = null;
+  private publicReactionsTimer: ReturnType<typeof setTimeout> | null = null;
   private readonly boardTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
   constructor(options: LiveRoomOptions) {
@@ -727,11 +731,8 @@ export class LiveRoom {
         this.scheduleReactionsSave();
         this.broadcast({ type: "reaction", reaction }, (role) => role !== "viewer");
         if (input.public) {
-          this.broadcast(
-            { type: "reacted", input: input.id, emoji: message.emoji },
-            (role) => role === "viewer",
-            connection,
-          );
+          this.newReactions.add(input.id, message.emoji);
+          this.schedulePublicReactions();
         }
         return;
       }
@@ -878,6 +879,16 @@ export class LiveRoom {
         { type: "presence", presence: this.getPresence() },
         (role) => role !== "viewer",
       );
+    }, BROADCAST_DELAY);
+  }
+
+  /** Tells viewers what everyone just reacted with, at most a few times a second. */
+  private schedulePublicReactions(): void {
+    this.publicReactionsTimer ??= setTimeout(() => {
+      this.publicReactionsTimer = null;
+      const counts = this.newReactions.totals();
+      this.newReactions.clear(null);
+      this.broadcast({ type: "reactions", counts }, (role) => role === "viewer");
     }, BROADCAST_DELAY);
   }
 

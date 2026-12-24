@@ -1,8 +1,10 @@
 import type * as Three from "three";
 
+import { Slide } from "../../types/Slide";
 import { ThreeMesh } from "../objects/ThreeMesh";
 import { ThreeScene } from "../objects/ThreeScene";
 import { ThreeModules } from "../types/ThreeModules";
+import { releaseMesh } from "../utils/createObject3D";
 import type { ShadowView } from "./sceneLighting";
 
 /** A scene that's set up to be drawn. */
@@ -18,6 +20,8 @@ export interface RenderableScene {
 
 /** What's kept for each scene from one frame to the next. */
 export interface SceneState {
+  /** The scene as it was made, held weakly since a computed object can make one for every frame */
+  readonly original: WeakRef<ThreeScene>;
   /** The scene's objects, which are put back in each time that it's set up */
   readonly scene: Three.Scene;
   /** The mesh that each object in the scene is for, for finding what's at a point */
@@ -37,6 +41,14 @@ export interface SceneState {
 }
 
 const sceneStateByObject = new WeakMap<ThreeScene, SceneState>();
+
+/**
+ * How many slides' scenes are kept, so that going back to one, or to the next one, is quick. Others
+ * are freed, since a scene can use tens of megabytes on the GPU.
+ */
+const MAX_KEPT_SLIDES = 3;
+/** The scenes on the slides that were drawn last, with the latest slide last */
+const scenesBySlide = new Map<Slide, Set<SceneState["original"]>>();
 
 let threeModules: ThreeModules | null = null;
 
@@ -60,6 +72,7 @@ export function getSceneState(THREE: typeof Three, originalScene: ThreeScene): S
   let state = sceneStateByObject.get(originalScene);
   if (state === undefined) {
     state = {
+      original: new WeakRef(originalScene),
       scene: new THREE.Scene(),
       meshByObject3D: new Map(),
       shadowView: null,
@@ -69,6 +82,27 @@ export function getSceneState(THREE: typeof Three, originalScene: ThreeScene): S
     sceneStateByObject.set(originalScene, state);
   }
   return state;
+}
+
+/** Frees the scenes on slides that haven't been drawn lately, once one on another slide is drawn. */
+export function keepScene(slide: Slide, { original }: SceneState): void {
+  const scenes = scenesBySlide.get(slide) ?? new Set();
+  scenesBySlide.delete(slide);
+  scenesBySlide.set(slide, scenes.add(original));
+  const [oldest] = scenesBySlide;
+  if (oldest === undefined || scenesBySlide.size <= MAX_KEPT_SLIDES) {
+    return;
+  }
+  scenesBySlide.delete(oldest[0]);
+  const kept = new Set(Array.from(scenesBySlide.values()).flatMap((refs) => [...refs]));
+  const keptMeshes = new Set(Array.from(kept).flatMap((ref) => ref.deref()?.meshes ?? []));
+  for (const ref of oldest[1]) {
+    const scene = ref.deref();
+    if (scene !== undefined && !kept.has(ref)) {
+      sceneStateByObject.delete(scene);
+      scene.meshes.filter((mesh) => !keptMeshes.has(mesh)).forEach(releaseMesh);
+    }
+  }
 }
 
 /**

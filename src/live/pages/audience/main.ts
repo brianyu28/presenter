@@ -150,9 +150,9 @@ function receive(message: ServerMessage): void {
       cards.get(message.input)?.update();
       return;
     }
-    case "reacted":
-      if (Math.random() < reactionShare()) {
-        float(message.emoji, Math.random(), false);
+    case "reactions":
+      for (const [emoji, count] of Object.values(message.counts).flatMap(Object.entries<number>)) {
+        showReactions(emoji, count);
       }
       return;
     case "error":
@@ -532,12 +532,32 @@ function react(input: InputSpec, emoji: string, button: HTMLElement): void {
     return;
   }
   reactionTokens -= 1;
+  if (input.kind === "reactions" && input.public) {
+    ownReactions.set(emoji, (ownReactions.get(emoji) ?? 0) + 1);
+  }
   const rect = button.getBoundingClientRect();
   float(emoji, (rect.left + rect.width / 2) / window.innerWidth, true);
 }
 
 const MAX_FLOATERS = 40;
+/** How long to spread out reactions that arrive together, which is how often the relay sends them. */
+const REACTIONS_SPREAD = 250;
 let floaterTimes: number[] = [];
+/** This viewer's reactions that the relay hasn't counted yet, which have already floated up. */
+const ownReactions = new Map<string, number>();
+
+/** Shows others' reactions, which the relay sends a few times a second, counting this viewer's. */
+function showReactions(emoji: string, count: number): void {
+  const own = ownReactions.get(emoji) ?? 0;
+  ownReactions.set(emoji, Math.max(0, own - count));
+  for (let i = 0; i < Math.min(count - own, MAX_FLOATERS); i++) {
+    setTimeout(() => {
+      if (Math.random() < reactionShare()) {
+        float(emoji, Math.random(), false);
+      }
+    }, Math.random() * REACTIONS_SPREAD);
+  }
+}
 
 /** How many of others' reactions to show, so that a big audience doesn't flood the screen. */
 function reactionShare(): number {
