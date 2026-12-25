@@ -168,12 +168,12 @@ function animateWithLiveValues(
     { ...animation, props: resolveLiveProps(animation.props) },
     easedProportion,
   );
-  if (proportion < 1) {
-    return animated;
-  }
   const kept = Object.fromEntries(
     Object.entries(liveObjectProps ?? {}).filter(([key]) => !(key in animation.props)),
   );
+  if (proportion < 1) {
+    return { ...animated, ...kept } as SlideObject;
+  }
   return { ...animated, ...kept, ...liveProps } as SlideObject;
 }
 

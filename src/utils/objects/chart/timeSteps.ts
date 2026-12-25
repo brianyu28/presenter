@@ -21,13 +21,29 @@ const TIME_STEPS: readonly TimeStep[] = [
   ...getSteps("minute", MINUTE, [1, 5, 15, 30]),
   ...getSteps("hour", HOUR, [1, 3, 6, 12]),
   ...getSteps("day", DAY, [1, 2, 7, 14]),
-  ...getSteps("month", 30.4 * DAY, [1, 3, 6]),
+  ...getSteps("month", 30.4 * DAY, [1, 2, 3, 6]),
   ...getSteps("year", 365.25 * DAY, [1, 2, 5, 10, 20, 50, 100]),
 ];
 
 /** Returns the shortest step that's at least as long as `length`, in milliseconds. */
 export function getTimeStep(length: number): TimeStep {
   return TIME_STEPS.find((step) => step.length >= length * 0.98) ?? TIME_STEPS.at(-1)!;
+}
+
+/** Returns the next step that's shorter than `step`, or `null` if it's the shortest there is. */
+export function getShorterTimeStep(step: TimeStep): TimeStep | null {
+  const index = TIME_STEPS.findIndex(
+    ({ unit, count }) => unit === step.unit && count === step.count,
+  );
+  return TIME_STEPS[index - 1] ?? null;
+}
+
+/**
+ * Returns the longest of a day, an hour and a minute that's no longer than `length`, in
+ * milliseconds, or 0 if it's under a minute.
+ */
+export function getWholeTimeUnit(length: number): number {
+  return [DAY, HOUR, MINUTE].find((unit) => length >= unit) ?? 0;
 }
 
 /** Returns a step of exactly `length`, in milliseconds, or of whole months or years if it's long. */

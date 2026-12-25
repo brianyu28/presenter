@@ -177,7 +177,7 @@ function spotBands(spot: Spot, frame: TextFrame, metrics: TextMetrics): Band[] |
   const { isBetweenLines, moved, progress } = move;
   const bands = blendBands(before, after, travelAt(progress, isBetweenLines));
   // Step aside with text moving between lines
-  const aside = isBetweenLines && moved.has(spot.span[0]!) ? asideAt(progress) : 0;
+  const aside = isBetweenLines && moved.has(spot.span.uids[0]!) ? asideAt(progress) : 0;
   const dx = aside * MOVE_ASIDE_COLS * metrics.charWidth;
   return bands.map((band) => ({ ...band, left: band.left + dx, right: band.right + dx }));
 }
@@ -261,7 +261,7 @@ export interface Target {
 }
 
 export const isSameSpan = (a: Target, b: Target) =>
-  a.span[0] === b.span[0] && a.span.at(-1) === b.span.at(-1);
+  a.span.uids[0] === b.span.uids[0] && a.span.uids.at(-1) === b.span.uids.at(-1);
 
 /**
  * The focus after moving it to `targets`, which are in order. Parts that stay in focus keep their

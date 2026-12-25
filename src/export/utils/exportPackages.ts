@@ -1,4 +1,7 @@
+import { createRequire } from "module";
 import type PptxGenJS from "pptxgenjs";
+
+import { matchBrowserFontMetrics } from "./matchBrowserFontMetrics";
 
 type SkiaCanvas = typeof import("skia-canvas");
 
@@ -10,18 +13,19 @@ let skiaCanvas: SkiaCanvas | null = null;
 export async function loadSkiaCanvas(): Promise<void> {
   if (skiaCanvas === null) {
     [skiaCanvas] = await importPackages([import("skia-canvas")]);
+    matchBrowserFontMetrics(skiaCanvas);
   }
 }
 
 /** Loads the packages for PowerPoint exports, and returns an empty PowerPoint presentation. */
 export async function loadPowerPoint(): Promise<PptxGenJS> {
-  const [loadedSkiaCanvas, { default: PowerPoint }] = await importPackages([
+  const [loadedSkiaCanvas, PowerPoint] = await importPackages([
     import("skia-canvas"),
-    // TypeScript looks for the class in the wrong place, since the package's types don't match how
-    // Node.js loads it
-    import("pptxgenjs") as Promise<unknown> as Promise<{ default: typeof PptxGenJS }>,
+    // Its CommonJS build is loaded, since older versions of Node.js can't import its other one
+    (async () => createRequire(import.meta.url)("pptxgenjs") as typeof PptxGenJS)(),
   ]);
   skiaCanvas = loadedSkiaCanvas;
+  matchBrowserFontMetrics(skiaCanvas);
   return new PowerPoint();
 }
 

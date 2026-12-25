@@ -50,6 +50,7 @@ export class SourceEditor {
     if (!isUnchanged(file, before)) {
       throw new EditorError(`${path.basename(file)} has been changed by something else.`);
     }
+    this.checkEdits([{ file, before, after }]);
     const isAmending =
       this.typedFile?.file === file && Date.now() - this.typedFile.time < TYPING_STEP_TIME;
     const edit: FileEdit = { file, before, after };
@@ -66,6 +67,7 @@ export class SourceEditor {
 
   /** Writes new versions of files, as a single step that can be undone. */
   async applyEdits(newEdits: FileEdit[], isAmending = false): Promise<HistoryState> {
+    this.checkEdits(newEdits);
     const edits = await this.format(newEdits);
     if (edits.length > 0) {
       writeEdits(edits);
@@ -118,13 +120,19 @@ export class SourceEditor {
     };
   }
 
-  /** Puts files back to how they were, as a step that can be undone, if they haven't changed. */
-  revert(changes: FileChange[]): HistoryState {
+  /**
+   * Puts files back to how they were, as a step that can be undone, if they haven't changed.
+   * Settings files are only put back if the changes are known to be ones that the editor made.
+   */
+  revert(changes: FileChange[], canChangeSettings = false): HistoryState {
     const edits = changes.map(({ after, before, file }) => ({
       file,
       before: after,
       after: before,
     }));
+    if (!canChangeSettings) {
+      this.checkEdits(edits);
+    }
     for (const { before, file } of edits) {
       if (!isUnchanged(file, before)) {
         throw new EditorError(
@@ -140,7 +148,9 @@ export class SourceEditor {
 
   async replaceEdit(changes: Change[]): Promise<HistoryState> {
     const previousEdits = this.undoStack.at(-1) ?? [];
-    const edits = await this.format(this.getEdits(changes, previousEdits));
+    const newEdits = this.getEdits(changes, previousEdits);
+    this.checkEdits(newEdits);
+    const edits = await this.format(newEdits);
     const files = new Set([...previousEdits, ...edits].map(({ file }) => file));
     const transitions = Array.from(files, (file) => {
       const previousEdit = previousEdits.find((edit) => edit.file === file);
@@ -176,6 +186,19 @@ export class SourceEditor {
       before: module.code,
       after: this.getEditedCode(module, moduleChanges),
     })).filter(({ before, after }) => before !== after);
+  }
+
+  /**
+   * Refuses edits to settings files, which run as code outside of the presentation. The page that
+   * asks for edits also runs the presentation's code, so it can't be what decides to change them.
+   */
+  private checkEdits(edits: readonly FileChange[]): void {
+    const settings = edits.find(({ file }) => this.files.isProtected(file));
+    if (settings !== undefined) {
+      throw new EditorError(
+        `${path.basename(settings.file)} is a settings file, so it can’t be changed here.`,
+      );
+    }
   }
 
   private async format(edits: FileEdit[]): Promise<FileEdit[]> {

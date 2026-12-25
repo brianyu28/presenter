@@ -44,6 +44,8 @@ export interface LiveSocketOptions {
 const PING_INTERVAL = 30_000;
 /** How long to wait for a pong before treating the connection as dropped. */
 const PONG_TIMEOUT = 10_000;
+/** How long to wait for one when checking the connection, which is while someone is using it. */
+const CHECK_TIMEOUT = 2500;
 /** How long the relay has to answer when joining, after the socket starts to connect. */
 const JOIN_TIMEOUT = 15_000;
 /** How often to try again while waiting, before some randomness. */
@@ -63,6 +65,7 @@ export class LiveSocket {
   private retryTimer: ReturnType<typeof setTimeout> | null = null;
   private pingTimer: ReturnType<typeof setInterval> | null = null;
   private pongTimer: ReturnType<typeof setTimeout> | null = null;
+  private pongDeadline = 0;
   private joinTimer: ReturnType<typeof setTimeout> | null = null;
   private lastError: LiveSocketError | null = null;
   private isStopped = false;
@@ -144,6 +147,14 @@ export class LiveSocket {
     } else if (this.status === "connected") {
       this.ping();
     }
+  }
+
+  /**
+   * Finds out within a few seconds whether the connection has dropped without closing, like after
+   * sending something that someone is waiting to see the result of.
+   */
+  check(): void {
+    this.ping(CHECK_TIMEOUT);
   }
 
   /** Tries again now, after being refused or while waiting, like with a new secret. */
@@ -278,14 +289,22 @@ export class LiveSocket {
     this.pingTimer = setInterval(() => this.ping(), PING_INTERVAL);
   }
 
-  private ping(): void {
-    if (!this.send({ type: "ping" }) || this.pongTimer !== null) {
+  private ping(timeout: number = PONG_TIMEOUT): void {
+    if (!this.send({ type: "ping" })) {
       return;
     }
+    const deadline = Date.now() + timeout;
+    if (this.pongTimer !== null) {
+      if (this.pongDeadline <= deadline) {
+        return;
+      }
+      clearTimeout(this.pongTimer);
+    }
+    this.pongDeadline = deadline;
     this.pongTimer = setTimeout(() => {
       // No answer, so the connection dropped without closing
       this.reconnectAfterTimeout();
-    }, PONG_TIMEOUT);
+    }, timeout);
   }
 
   private waitToRetry(): void {

@@ -3,6 +3,7 @@ import { Anchor, DEFAULT_ANCHOR } from "../types/Anchor";
 import { Color, DEFAULT_COLOR } from "../types/Color";
 import { ObjectType } from "../types/ObjectType";
 import { SlideObject } from "../types/SlideObject";
+import { defined } from "../utils/core/defined";
 
 /** How a web view's HTML follows the presentation, and controls it. */
 export interface WebViewContext {
@@ -92,6 +93,6 @@ export function WebView(props: LiveProps<WebView> | null = null): WebView {
     width: 1000,
     x: 0,
     y: 0,
-    ...(props as Partial<WebView> | null),
+    ...defined(props as Partial<WebView> | null),
   });
 }

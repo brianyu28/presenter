@@ -2,6 +2,7 @@ import { LiveProps } from "../live/values/LiveValue";
 import { Animate, AnimationParams } from "../types/Animate";
 import { SlideObject } from "../types/SlideObject";
 import { animateEach, StaggerParams } from "../utils/animate/animateEach";
+import { defined } from "../utils/core/defined";
 
 /** An object whose outline can be partly drawn, like a line, a path or a chart. */
 type DrawnObject = SlideObject & { readonly drawn: number };
@@ -25,7 +26,7 @@ export function Draw<T extends DrawnObject>(
   return animateEach(target, animationParams, (object, params: AnimationParams<T>) =>
     Animate(object, { drawn: 1 } as unknown as LiveProps<Omit<T, "objectType">>, {
       reveals: "drawn",
-      ...params,
+      ...defined(params),
     }),
   );
 }

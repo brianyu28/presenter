@@ -65,11 +65,12 @@ export class RoomData {
   /** What the audience sees. */
   audience: AudienceState | null = null;
   readonly kept = new Map<string, KeptMessage>();
-  log = new ResponseLog();
+  private loadedLog: ResponseLog | null = null;
   readonly reactions = new ReactionCounts();
   /** Inputs where only each viewer's latest response counts. */
   private singleInputs = new Set<string>();
   private loading: Promise<void> | null = null;
+  private loadingLog: Promise<void> | null = null;
   private lastCompact = -Infinity;
   private wasFull = false;
 
@@ -81,7 +82,11 @@ export class RoomData {
     private readonly now: () => number,
   ) {}
 
-  /** Reads what's stored, the first time it's called. */
+  /**
+   * Reads what's stored except the log, the first time it's called. The log is the only part that
+   * grows, and much of what a room does needs none of it, like turning away someone who joins after
+   * the presentation ended.
+   */
   load(): Promise<void> {
     this.loading ??= this.read().catch((error: unknown) => {
       this.loading = null;
@@ -90,15 +95,33 @@ export class RoomData {
     return this.loading;
   }
 
+  /** Reads the log too, the first time it's called. */
+  loadLog(): Promise<void> {
+    this.loadingLog ??= this.load()
+      .then(() => this.readLog())
+      .catch((error: unknown) => {
+        this.loadingLog = null;
+        throw error;
+      });
+    return this.loadingLog;
+  }
+
+  /** What the audience has sent, once `loadLog` has read it. */
+  get log(): ResponseLog {
+    if (this.loadedLog === null) {
+      throw new Error(`The room ${this.name} used its log before loading it.`);
+    }
+    return this.loadedLog;
+  }
+
   private async read(): Promise<void> {
     const { storage } = this;
-    const [meta, audience, singleInputs, reactions, kept, entries] = await Promise.all([
+    const [meta, audience, singleInputs, reactions, kept] = await Promise.all([
       storage.get<RoomMeta>("meta"),
       storage.get<AudienceState>("audience"),
       storage.get<string[]>("single-inputs"),
       storage.get<ReactionTotals>("reactions"),
       storage.list<KeptMessage>("kept:"),
-      storage.list<LogEntry>("log:"),
     ]);
     if (meta !== undefined && meta.version > STORAGE_VERSION) {
       throw new Error(`The room ${this.name} was stored by a newer version of Presenter.js.`);
@@ -110,7 +133,14 @@ export class RoomData {
     for (const [key, message] of kept) {
       this.kept.set(key.slice("kept:".length), message);
     }
-    this.log = new ResponseLog(Array.from(entries.values()), meta?.lastSeq ?? 0);
+  }
+
+  private async readLog(): Promise<void> {
+    // Wiping the room, which empties the log, may have come first
+    if (this.loadedLog === null) {
+      const entries = await this.storage.list<LogEntry>("log:");
+      this.loadedLog = new ResponseLog(Array.from(entries.values()), this.meta?.lastSeq ?? 0);
+    }
   }
 
   /** The most entries this room's log can hold. */
@@ -211,7 +241,7 @@ export class RoomData {
       return false;
     }
     const before = this.log.entries;
-    this.log = restoreLog(entries, this.log, this.mostEntries, (input) =>
+    this.loadedLog = restoreLog(entries, this.log, this.mostEntries, (input) =>
       this.singleInputs.has(input),
     );
     this.reactions.addTotals(reactions);
@@ -231,7 +261,7 @@ export class RoomData {
     this.meta = null;
     this.audience = null;
     this.kept.clear();
-    this.log = new ResponseLog();
+    this.loadedLog = new ResponseLog();
     this.reactions.clear(null);
     this.singleInputs.clear();
   }

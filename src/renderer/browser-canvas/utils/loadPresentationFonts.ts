@@ -46,7 +46,7 @@ function getCharactersByFont(presentation: Presentation): Map<string, Set<string
     // A number that counts shows digits that neither end of the count might have
     const counting = (text.value ?? null) === null ? "" : `0123456789${getNumberCharacters(text)}`;
 
-    for (const { fontFamily, fontStyle, fontWeight, text: content } of getStyledUnits(text)) {
+    for (const { fontFamily, fontStyle, fontWeight, text: content } of getUnits(text)) {
       // Font size doesn't affect which font is loaded, but is required by the format
       const font = `${fontStyle} ${fontWeight} 16px ${fontFamily}`;
 
@@ -59,6 +59,16 @@ function getCharactersByFont(presentation: Presentation): Map<string, Set<string
   }
 
   return charactersByFont;
+}
+
+/** Returns a text object's styled text, or none if its own `format` function fails. */
+function getUnits(text: Text): ReturnType<typeof getStyledUnits> {
+  try {
+    return getStyledUnits(text);
+  } catch {
+    // Drawing the text reports what went wrong
+    return [];
+  }
 }
 
 /** Characters that a text object's number format writes, like separators, signs and symbols. */

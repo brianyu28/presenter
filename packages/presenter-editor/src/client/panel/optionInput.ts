@@ -1,6 +1,6 @@
 import { ComponentOption, ListItemType, ListValue, TransitionValue } from "../../shared/protocol";
 import { createColorInput, PaletteColor } from "./colorInput";
-import { createElement } from "../interface/dom";
+import { createElement, isEnter } from "../interface/dom";
 import { getString, getStyledText, isPlain } from "../text/styledText";
 import { isColor } from "../values";
 
@@ -83,7 +83,7 @@ export function createOptionInput(
           const isDone = isOneLine
             ? !event.shiftKey && !event.altKey
             : event.metaKey || event.ctrlKey;
-          if (event.key === "Enter" && isDone) {
+          if (isEnter(event) && isDone) {
             event.preventDefault();
             textarea.blur();
           }
@@ -203,7 +203,7 @@ function createListInput(
         }
       },
       onkeydown: (event) => {
-        if (event.key === "Enter") {
+        if (isEnter(event)) {
           input.blur();
         }
       },

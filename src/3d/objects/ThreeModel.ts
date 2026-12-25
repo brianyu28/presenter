@@ -1,6 +1,7 @@
 import { LiveProps } from "../../live/values/LiveValue";
 import { Color } from "../../types/Color";
 import { SlideObject } from "../../types/SlideObject";
+import { defined } from "../../utils/core/defined";
 import { rememberModelNodes } from "../utils/modelNodes";
 import { THREE_MESH_DEFAULTS, ThreeMesh } from "./ThreeMesh";
 import { ThreeModelMaterial } from "./ThreeModelMaterial";
@@ -51,7 +52,7 @@ export function ThreeModel(props: LiveProps<ThreeModel> | null = null): ThreeMod
     clipTime: 0,
     clipLoop: false,
     debugNames: false,
-    ...(props as Partial<ThreeModel> | null),
+    ...defined(props as Partial<ThreeModel> | null),
   });
   rememberModelNodes(model);
   return model;

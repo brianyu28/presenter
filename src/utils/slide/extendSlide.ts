@@ -1,4 +1,5 @@
 import { Slide } from "../../types/Slide";
+import { defined } from "../core/defined";
 
 /**
  * Returns a slide with more added to it, for functions that make slides from a template. The
@@ -10,12 +11,9 @@ export function extendSlide(slide: Slide, extension: Partial<Slide> | null = nul
     return slide;
   }
   const { animations = [], objects = [], ...options } = extension;
-  const definedOptions = Object.fromEntries(
-    Object.entries(options).filter(([, value]) => value !== undefined),
-  );
   return {
     ...slide,
-    ...definedOptions,
+    ...defined(options),
     objects: [...slide.objects, ...objects],
     animations: [...slide.animations, ...animations],
   };

@@ -113,6 +113,10 @@ export class PresentationFrame implements RuntimeHost {
   }
 
   onUnload(runtime: Runtime): void {
+    // Anything that's saved as the page goes, like text that's being typed, waits for the new one
+    if (this.expectedReload === null) {
+      this.expectReload();
+    }
     this.editor.onUnload();
     const canvas = runtime.renderer?.state.canvas;
     if (canvas && this.session !== null) {

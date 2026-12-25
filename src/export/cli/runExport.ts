@@ -15,6 +15,7 @@ import { loadPowerPoint, loadSkiaCanvas } from "../utils/exportPackages";
 import { snapFrameRate } from "./encodeVideo";
 import { exportFrames } from "./exportFrames";
 import { exportVideo } from "./exportVideo";
+import { withExtension } from "./format";
 import { loadProject } from "./loadProject";
 import { getBrowserForScenes, getObjectRenderers } from "./objectRenderers";
 import { runStoppably } from "./stopping";
@@ -63,6 +64,12 @@ export async function runExport(
   });
 }
 
+/**
+ * How many pixels wide a slide's image would be if it were as wide as a page of notes, which is
+ * over 500 for each inch.
+ */
+const NOTES_PAGE_PIXELS = 3840;
+
 async function exportProject(
   type: ExportType,
   project: Project,
@@ -91,7 +98,7 @@ async function exportProject(
     if (extension !== "" && isFolder) {
       return path.join(target, filename);
     }
-    return path.extname(target) === "" ? target + extension : target;
+    return withExtension(target, extension);
   };
   const resolution = width === undefined ? 1 : width / presentation.size.width;
 
@@ -172,27 +179,43 @@ async function exportProject(
     }
 
     case "notes": {
-      const directory = getOutputPath(" notes");
+      // Notes are a directory, so one named like a PDF is where the finished notes go instead
+      const target = getOutputPath(" notes");
+      const pdfFilename =
+        /\.pdf$/i.test(output ?? "") && !statSync(target, { throwIfNoEntry: false })?.isDirectory()
+          ? target
+          : null;
+      const directory = pdfFilename === null ? target : target.slice(0, -".pdf".length);
       const notesFilename = `${name}.typ`;
+      // Slides are small on the page, so larger images would only take longer to make into a PDF
+      const notesResolution =
+        width === undefined
+          ? Math.min(1, (notesSlideWidth * NOTES_PAGE_PIXELS) / presentation.size.width)
+          : resolution;
       await new NotesRenderer({
         author,
         imageFormat,
         notesFilename,
-        objectRenderers: await getObjectRenderers(project, browserPath),
+        objectRenderers: await getObjectRenderers(project, browserPath, notesResolution),
         presentation,
+        resolution: notesResolution,
         resourcePathPrefix,
         slideWidth: notesSlideWidth,
       }).save(directory);
-      return compileNotes(path.join(directory, notesFilename));
+      return compileNotes(path.join(directory, notesFilename), pdfFilename);
     }
   }
 }
 
-/** Converts notes to a PDF if Typst is installed, and returns the path to the finished notes. */
-async function compileNotes(filename: string): Promise<string> {
+/**
+ * Converts notes to a PDF if Typst is installed, and returns the path to the finished notes. The
+ * PDF is saved beside the notes unless it's given a path of its own.
+ */
+async function compileNotes(filename: string, pdfFilename: string | null): Promise<string> {
+  const output = pdfFilename ?? filename.replace(/\.typ$/, ".pdf");
   try {
-    await promisify(execFile)("typst", ["compile", filename]);
-    return filename.replace(/\.typ$/, ".pdf");
+    await promisify(execFile)("typst", ["compile", filename, output]);
+    return output;
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
       throw error;

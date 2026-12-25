@@ -857,6 +857,8 @@ export interface Api {
   removeApiKey(request: { provider: ApiKeyProvider }): Result<null>;
   /** Puts files back to how they were before an agent changed them, if nothing's changed since. */
   revertChanges(request: { changes: TurnChange[] }): Result<HistoryState>;
+  /** Makes changes to settings files again that the editor took away after an agent ran. */
+  bringBackChanges(request: { changes: TurnChange[] }): Result<HistoryState>;
   getConversations(request: Record<string, never>): Result<SavedConversation[]>;
   saveConversation(request: { conversation: SavedConversation }): Result<null>;
   /** Answers an agent's request to see a slide. */

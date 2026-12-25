@@ -222,7 +222,7 @@ function moderatedGroups(
   const feature = (response: LiveResponse) => () => {
     context.review(response.id, { approved: true, featured: true });
     // Featuring one more than the input allows stops featuring the oldest
-    for (const oldest of featured.slice(0, featured.length - maxFeatured + 1)) {
+    for (const oldest of featured.slice(0, Math.max(0, featured.length - maxFeatured + 1))) {
       context.review(oldest.id, { featured: false });
     }
   };

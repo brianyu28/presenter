@@ -2,6 +2,7 @@ import { LiveProps } from "../../live/values/LiveValue";
 import { Anchor, DEFAULT_ANCHOR } from "../../types/Anchor";
 import { Color } from "../../types/Color";
 import { SlideObject } from "../../types/SlideObject";
+import { defined } from "../../utils/core/defined";
 import { THREE_SCENE_RENDERER } from "../renderers/threeSceneRenderer";
 import { ThreeSceneRenderer } from "../types/ThreeSceneRenderer";
 import { ThreeCameraType } from "./ThreeCameraType";
@@ -109,6 +110,6 @@ export function ThreeScene(meshes: ThreeMesh[], props: ThreeSceneProps | null = 
     toneMapping: ThreeToneMapping.NONE,
     exposure: 1,
     renderer: THREE_SCENE_RENDERER,
-    ...(props as Partial<ThreeScene> | null),
+    ...defined(props as Partial<ThreeScene> | null),
   });
 }

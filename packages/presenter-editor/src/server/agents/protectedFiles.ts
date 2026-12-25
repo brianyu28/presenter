@@ -1,4 +1,4 @@
-import { readdirSync } from "fs";
+import { Dirent, readdirSync } from "fs";
 import path from "path";
 
 import { PROJECT_SETTINGS_FILE } from "../SettingsStore";
@@ -19,8 +19,19 @@ export const PROTECTED_FILES = [
   ".*rc.*",
   ".editorconfig",
   ".vscode/**",
+  // Settings that agents load the next time they run here, which can have commands to run
+  ".claude/settings.json",
+  ".claude/settings.local.json",
+  ".mcp.json",
+  ".codex/**",
+  // Commands that Git runs
+  ".husky/**",
   PROJECT_SETTINGS_FILE,
 ];
+/** Hidden directories with protected files that are too large to look through, or never change */
+const UNLISTED_DIRECTORIES = new Set([".git"]);
+/** The most protected files to find in one hidden directory */
+const HIDDEN_FILE_LIMIT = 1000;
 
 /**
  * Whether a path from a directory that an agent can change is protected. Letters are compared
@@ -82,4 +93,41 @@ export function listDirectories(root: string, patterns = PROTECTED_FILES, limit 
     }
   }
   return directories.slice(0, limit);
+}
+
+/**
+ * Returns the protected files in a directory's hidden directories, like `.claude/settings.json`,
+ * which aren't looked in for a presentation's files.
+ */
+export function findHiddenProtectedFiles(root: string, patterns = PROTECTED_FILES): string[] {
+  const names = new Set(
+    patterns
+      .map((pattern) => pattern.split("/")[0]!)
+      .filter((name, index) => patterns[index]!.includes("/") && name.startsWith(".")),
+  );
+  const files: string[] = [];
+  const visit = (directory: string, limit: number) => {
+    let entries: Dirent[];
+    try {
+      entries = readdirSync(directory, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const entry of entries) {
+      const file = path.join(directory, entry.name);
+      if (files.length >= limit) {
+        return;
+      } else if (entry.isDirectory()) {
+        visit(file, limit);
+      } else if (entry.isFile() && isProtected(path.relative(root, file), patterns)) {
+        files.push(file);
+      }
+    }
+  };
+  for (const name of names) {
+    if (!UNLISTED_DIRECTORIES.has(name)) {
+      visit(path.join(root, name), files.length + HIDDEN_FILE_LIMIT);
+    }
+  }
+  return files;
 }

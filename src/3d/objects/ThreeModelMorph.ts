@@ -1,4 +1,5 @@
 import { SlideObject } from "../../types/SlideObject";
+import { defined } from "../../utils/core/defined";
 import { ThreeObjectType } from "./ThreeObjectType";
 
 /**
@@ -24,6 +25,6 @@ export function ThreeModelMorph(props: Partial<ThreeModelMorph> | null = null): 
     objectType: ThreeObjectType.MODEL_MORPH,
     name: null,
     weight: 0,
-    ...props,
+    ...defined(props),
   });
 }

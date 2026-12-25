@@ -20,12 +20,14 @@ import {
   AgentEvent,
   AgentInfo,
   AgentRequest,
+  HistoryState,
   PROVIDER_NAMES,
   TurnChange,
 } from "../../shared/protocol";
 import { AgentSettings, combineAgentSettings, DEFAULT_CHOICE } from "../../shared/settings";
 import { EditorError } from "../EditorError";
-import { contains } from "../fileSystem";
+import { contains, findInstalledPackage } from "../fileSystem";
+import { PRESENTER } from "../presenterApi";
 import { SettingsStore } from "../SettingsStore";
 import { FileChange, SourceEditor } from "../SourceEditor";
 import { Snapshot, SourceFiles } from "../SourceFiles";
@@ -61,6 +63,9 @@ export class AgentRunner {
   /** What the agent that's running has to send to use the MCP server, which only it can */
   private pictureToken: string | null = null;
 
+  /** Changes to settings files that were taken away after agents ran, which can be made again */
+  private readonly takenChanges: FileChange[] = [];
+
   constructor(
     private readonly files: SourceFiles,
     private readonly editor: SourceEditor,
@@ -93,6 +98,31 @@ export class AgentRunner {
     } finally {
       this.settingsChangeCount--;
     }
+  }
+
+  /**
+   * Makes changes to settings files again that were put back after an agent ran. Only changes that
+   * the editor took away itself can be made, whatever is asked for, since nothing else that the
+   * editor's page asks for is allowed to write to those files.
+   */
+  bringBack(changes: TurnChange[]): Promise<HistoryState> {
+    return this.changeSettingsFiles(() => {
+      const taken = changes.map((change) =>
+        this.takenChanges.find((other) =>
+          isSameChange(getTurnChange(this.files.root, other), change),
+        ),
+      );
+      if (!taken.every((change) => change !== undefined)) {
+        throw new EditorError(
+          "The editor has started again since those changes were put back, so it can’t bring them back.",
+        );
+      }
+      // Putting back the opposite change makes the change again
+      return this.editor.revert(
+        taken.map(({ after, before, file }) => ({ file, before: after, after: before })),
+        true,
+      );
+    });
   }
 
   /** Returns the agents that can be used, and what each says about itself. */
@@ -227,13 +257,17 @@ export class AgentRunner {
       const readableDirectories = libraries
         .map(({ directory }) => directory)
         .filter((directory) => !editableDirectories.includes(directory));
+      const library = findInstalledPackage(this.files.root, PRESENTER.package);
+      // In a workspace, packages are installed in a folder above the presentation
+      const sharedPackages =
+        library === null || contains(this.files.root, library) ? [] : [path.dirname(library)];
       const installedSkills = findInstalledSkills(agent, configDirectory, this.files.root);
       const skillDirectory = installedSkills.length > 0 ? null : await this.skills.getDirectory();
       const task: AgentTask = {
         prompt: createPrompt(request),
         guidance: createGuidance(
           this.files.root,
-          getRealPath(path.join(this.files.root, "node_modules/presenter")),
+          getRealPath(library ?? path.join(this.files.root, "node_modules", PRESENTER.package)),
           getSkillGuidance(skillDirectory),
           canRunCommands ? outputDirectory : null,
           canSeeSlides,
@@ -248,6 +282,7 @@ export class AgentRunner {
         editableDirectories: [...editableDirectories, ...(canRunCommands ? [outputDirectory] : [])],
         readableDirectories: [
           ...readableDirectories,
+          ...sharedPackages,
           // If a directory is a link, then both the link and what it's to have to be readable
           ...installedSkills.flatMap((directory) => [directory, realpathSync(directory)]),
           ...(skillDirectory === null ? [] : [skillDirectory]),
@@ -274,6 +309,7 @@ export class AgentRunner {
       try {
         const after = this.files.takeSnapshot(changedDirectories);
         const restored = restoreProtectedFiles(before.contents, after.contents, changedDirectories);
+        this.takenChanges.push(...restored);
         putBack = restored.map((change) => getTurnChange(this.files.root, change));
         if (putBack.length > 0) {
           notes.push(
@@ -563,6 +599,12 @@ function getTurnChange(root: string, { after, before, file }: FileChange): TurnC
     after: encode(after),
     encoding: isText ? "utf8" : "base64",
   };
+}
+
+function isSameChange(a: TurnChange, b: TurnChange): boolean {
+  return (
+    a.file === b.file && a.before === b.before && a.after === b.after && a.encoding === b.encoding
+  );
 }
 
 /** Puts a change's contents back the way that they're kept in memory. */

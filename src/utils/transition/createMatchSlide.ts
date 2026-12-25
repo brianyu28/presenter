@@ -331,7 +331,7 @@ class MatchBuilder {
    * that the two are in the same place when one fades into the other.
    */
   private placeByAnchor(from: ObjectCopy, to: ObjectCopy): void {
-    const { x, y } = from;
+    const { x, y } = resolveLiveProps(from);
     if (from.anchor === to.anchor || typeof x !== "number" || typeof y !== "number") {
       return;
     }

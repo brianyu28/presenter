@@ -1,5 +1,6 @@
 import { LiveProps } from "../../live/values/LiveValue";
 import { SlideObject } from "../../types/SlideObject";
+import { defined } from "../../utils/core/defined";
 import { THREE_MESH_DEFAULTS, ThreeMesh } from "./ThreeMesh";
 import { ThreeObjectType } from "./ThreeObjectType";
 
@@ -39,6 +40,6 @@ export function ThreeBox(props: LiveProps<ThreeBox> | null = null): ThreeBox {
     front: [],
     textureWidth: null,
     textureHeight: null,
-    ...(props as Partial<ThreeBox> | null),
+    ...defined(props as Partial<ThreeBox> | null),
   });
 }

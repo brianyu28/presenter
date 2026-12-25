@@ -49,7 +49,14 @@ export class Keyboard {
     z: (event) => this.undo(event.shiftKey),
     c: () => this.copy(false),
     x: () => this.copy(true),
-    v: () => this.editor.objectEdits.canPaste && this.editor.objectEdits.paste(),
+    v: () => {
+      const { objectEdits } = this.editor;
+      if (!objectEdits.canPaste) {
+        return false;
+      }
+      this.leaveSlideList();
+      return objectEdits.paste();
+    },
     d: () => {
       const { objectEdits, selection, slideEdits } = this.editor;
       void (selection.main === null ? slideEdits.duplicate() : objectEdits.duplicate());
@@ -58,7 +65,10 @@ export class Keyboard {
       const { objectEdits } = this.editor;
       void (shiftKey ? objectEdits.ungroup() : objectEdits.group());
     },
-    a: () => this.editor.selection.selectAll(),
+    a: () => {
+      this.leaveSlideList();
+      this.editor.selection.selectAll();
+    },
     // With Shift, these are typed as braces on some keyboards
     "]": ({ shiftKey }) => this.reorder(1, shiftKey),
     "[": ({ shiftKey }) => this.reorder(-1, shiftKey),
@@ -269,6 +279,20 @@ export class Keyboard {
     }
     void objectEdits.reorder(direction, isAll);
     return true;
+  }
+
+  /**
+   * Takes the focus away from the list of slides, since what comes next is about the objects that
+   * are being selected, rather than the slide that was chosen there.
+   */
+  private leaveSlideList(): void {
+    const focused = document.activeElement;
+    if (
+      focused instanceof HTMLElement &&
+      this.editor.overview.slideList.element.contains(focused)
+    ) {
+      focused.blur();
+    }
   }
 
   /** Removes whatever the key is most likely for, which depends on what has the focus. */

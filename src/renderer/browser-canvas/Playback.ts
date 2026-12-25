@@ -5,6 +5,9 @@ import type { BrowserCanvasRenderer } from "./BrowserCanvasRenderer";
 
 /** Moves a presentation from build to build, playing the animations between them. */
 export class Playback {
+  /** The animation that's playing, which stops when anything else is shown */
+  private run: object | null = null;
+
   constructor(private readonly renderer: BrowserCanvasRenderer) {}
 
   /** The build that's showing, once any animation to it has finished. */
@@ -71,6 +74,12 @@ export class Playback {
   goTo({ slide, build }: BuildPosition, isReturning: boolean = false): void {
     const target = this.renderer.props.presentation.slides[slide];
     if (target !== undefined) {
+      // Remember where this was, so that a shortcut can go back to it
+      const { position } = this;
+      this.renderer.state.shortcutState.previousPosition = {
+        slideIndex: position.slide,
+        buildIndex: position.build,
+      };
       if (slide === 0 && build <= 0 && !isReturning) {
         this.renderer.variables.reset(undefined, 0);
       }
@@ -80,6 +89,7 @@ export class Playback {
 
   cancelAnimation(): void {
     const { state } = this.renderer;
+    this.run = null;
     if (state.currentAnimationId !== null) {
       cancelAnimationFrame(state.currentAnimationId);
       state.currentAnimationId = null;
@@ -120,6 +130,7 @@ export class Playback {
     variables.forgetAfter({ slide: slideIndex, build: buildIndex });
     screenResolution.startAnimation();
     const startTime = performance.now();
+    const run = (this.run = {});
     const animate = (currentTime: number) => {
       // A frame's timestamp can be slightly earlier than when the key was pressed
       const elapsed = Math.max(0, currentTime - startTime);
@@ -127,10 +138,16 @@ export class Playback {
       if (elapsed < duration) {
         screenResolution.addFrame(currentTime);
         this.renderer.renderSlide(slideIndex, buildIndex, elapsed);
-        this.renderer.state.currentAnimationId = requestAnimationFrame(animate);
+        // Drawing a frame can run code that goes somewhere else, like a variable's listener
+        if (this.run === run) {
+          this.renderer.state.currentAnimationId = requestAnimationFrame(animate);
+        }
       } else {
         this.renderer.renderSlide(slideIndex, buildIndex, null);
-        onEnd?.();
+        const { slide, build } = this.position;
+        if (this.run === null && slide === slideIndex && build === buildIndex) {
+          onEnd?.();
+        }
       }
     };
 

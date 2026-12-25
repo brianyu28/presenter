@@ -1,3 +1,4 @@
+import { defined } from "../utils/core/defined";
 import { TextStyle } from "./TextStyle";
 
 /** A possibly styled piece of text inside of a text object. */
@@ -7,7 +8,7 @@ export interface TextUnit extends Partial<TextStyle> {
 
 export function TextUnit(text: string, props: Partial<Omit<TextUnit, "text">> = {}): TextUnit {
   return {
-    ...props,
+    ...defined(props),
     text,
   };
 }

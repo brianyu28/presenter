@@ -9,6 +9,7 @@ import {
   newRow,
   type Row,
   rowsText,
+  spanOf,
   type TextSpan,
 } from "./document";
 import {
@@ -101,11 +102,22 @@ export interface TextView extends BlockMethods {
 }
 
 const cap = (value: number, max: number | null) => (max === null ? value : Math.min(value, max));
+const lineCount = (rows: readonly Row[]) => rows.length;
 const longest = (rows: readonly Row[]) =>
   rows.reduce((most, row) => Math.max(most, row.chars.length), 0);
 
 const mostIn = (versions: readonly (readonly Row[])[], measure: (rows: readonly Row[]) => number) =>
   versions.reduce((most, rows) => Math.max(most, measure(rows)), 0);
+
+/**
+ * The size for a block to grow to before an edit: bigger by as much as the text gets bigger than
+ * both the block and the text before the edit. A block showing only part of its text keeps showing
+ * only part of it.
+ */
+function roomFor(visible: number, before: number, most: number, max: number | null) {
+  const added = Math.max(0, most - Math.max(visible, before));
+  return Math.max(visible, cap(visible + added, max));
+}
 
 /**
  * A block of animated text, the base of Code and Terminal. It keeps track of the text, focus, caret,
@@ -185,7 +197,7 @@ export function createTextView(config: ViewConfig): TextView {
       const line = row.chars.map((c) => c.uid);
       return i > 0 ? [null, ...line] : line;
     });
-    return uids.slice(start, end).filter((uid) => uid !== null);
+    return spanOf(uids.slice(start, end).filter((uid) => uid !== null));
   }
 
   function setFocus(
@@ -199,7 +211,7 @@ export function createTextView(config: ViewConfig): TextView {
       .map(find)
       .sort((a, b) => a.start - b.start || a.end - b.end)
       .map((range) => ({ span: spanOfRange(range) }))
-      .filter(({ span }) => span.length > 0);
+      .filter(({ span }) => span.uids.length > 0);
     const unique = spans.filter((a, i) => i === spans.findIndex((b) => isSameSpan(a, b)));
     const o = { ...config.focus, ...options };
     focus = moveFocus(sortSpots(focus.spots), unique, o, add);
@@ -250,16 +262,20 @@ export function createTextView(config: ViewConfig): TextView {
     const animations: UnitSlideAnimation[] = [];
     let delay = 0;
     if (config.grow === "before") {
-      // Make room first
+      // Make room first, for what the edit adds to the text
       const versions = timeline.keyframes.map((keyframe) => keyframe.rows);
-      const lines = Math.max(
+      const lines = roomFor(
         size.lines,
-        cap(
-          mostIn(versions, (version) => version.length),
-          config.maxSize.lines,
-        ),
+        rows.length,
+        mostIn(versions, lineCount),
+        config.maxSize.lines,
       );
-      const cols = Math.max(size.cols, cap(mostIn(versions, longest), config.maxSize.cols));
+      const cols = roomFor(
+        size.cols,
+        longest(rows),
+        mostIn(versions, longest),
+        config.maxSize.cols,
+      );
       if (lines > size.lines || cols > size.cols) {
         delay = 500;
         animations.push(...resize({ lines, cols }, { duration: delay }));

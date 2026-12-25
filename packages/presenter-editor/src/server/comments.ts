@@ -18,7 +18,8 @@ export interface TrailingComment {
 
 /** The comma after an item in a list, which can have comments before it. */
 export const COMMA = /^(?:\s|\/\*(?:[^*]|\*(?!\/))*\*\/)*,/;
-const LINE_COMMENT = /^[^\S\n]*(\/\/[^\n]*|\/\*(?:[^*\n]|\*(?!\/))*\*\/)[^\S\n]*(?=\n|$)/;
+// A line can end with a carriage return too, which isn't part of the comment
+const LINE_COMMENT = /^[^\S\n]*(\/\/[^\r\n]*|\/\*(?:[^*\n]|\*(?!\/))*\*\/)[^\S\n]*(?=\n|$)/;
 /** What can be after an item on its line: a comma, then a comment */
 const LINE_END = /^[^\S\n]*(,[^\S\n]*)?(\/\/[^\n]*|\/\*(?:[^*\n]|\*(?!\/))*\*\/[^\S\n]*)?(\n|$)/;
 

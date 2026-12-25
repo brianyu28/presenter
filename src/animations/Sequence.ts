@@ -1,6 +1,7 @@
 import { AnimationType } from "../types/AnimationType";
 import { SlideAnimation, UnitSlideAnimation } from "../types/SlideAnimation";
 import { getAnimationTimings } from "../utils/animate/getAnimationSchedule";
+import { checkListItems } from "../utils/core/checkListItems";
 
 /**
  * Plays steps one after another, each starting when the one before it ends. A step is an animation,
@@ -8,6 +9,7 @@ import { getAnimationTimings } from "../utils/animate/getAnimationSchedule";
  * overlaps them. Anything else in the same build plays alongside the sequence.
  */
 export function Sequence(steps: readonly SlideAnimation[]): UnitSlideAnimation[] {
+  checkListItems(steps, "a sequence");
   let start = 0;
   return steps.flatMap((step) => {
     const timings = getAnimationTimings(step);

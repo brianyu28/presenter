@@ -3,7 +3,7 @@ import type { Slide, SlideObject } from "presenter";
 import type { ComponentCall, ComponentOption } from "../../shared/protocol";
 import { api } from "../api";
 import type { Editor } from "../editor";
-import { createElement } from "../interface/dom";
+import { createElement, isEnter } from "../interface/dom";
 import type { FoundItem } from "../session/lists";
 import type { SelectedObject } from "../session/Selection";
 import { ComponentOptions } from "./ComponentOptions";
@@ -413,7 +413,7 @@ export class PropertiesPanel {
       title: "The name of this object’s variable, which changes everywhere in its file",
       onchange: () => void this.editor.objectEdits.rename(input.value.trim()),
       onkeydown: (event) => {
-        if (event.key === "Enter") {
+        if (isEnter(event)) {
           input.blur();
         } else if (event.key === "Escape") {
           input.value = name;

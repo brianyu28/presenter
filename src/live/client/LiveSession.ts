@@ -65,6 +65,14 @@ export interface LiveSessionStatus {
   readonly tunnelStatus: "off" | "starting" | "on" | "stopping" | "failed";
 }
 
+/** How much longer than its quickest a remote's command can take to arrive and still be followed. */
+const LATE_COMMAND = 1000;
+/** How close the delays of two late commands are, in milliseconds, when a clock was set */
+const SAME_DELAY = 100;
+/** How far apart commands arrive, at the least, when a stall isn't letting them all go at once */
+const APART = 250;
+/** How many remotes' connections to remember that for. */
+const MAX_REMOTE_GAPS = 200;
 const PREVIEW_WIDTH = 640;
 const PREVIEW_DELAY = 150;
 /** How often to update previews while live values change them, in milliseconds. */
@@ -99,8 +107,13 @@ export class LiveSession {
   private isLive: boolean;
 
   /** Inputs the remote opened or closed, overriding the slide. */
-  private readonly overrides = new Map<string, boolean>();
-  private overrideSlide: number | null = null;
+  private readonly overrides: Map<string, boolean>;
+  private overrideSlide: number | null;
+  /** The shortest time each remote's commands have taken to arrive, by its clock and this one. */
+  private readonly shortestGaps = new Map<
+    string,
+    { shortest: number; late: { arrived: number; sent: number } | null }
+  >();
   private lastAudience = "";
   private lastRemote = "";
   private previewTimer: ReturnType<typeof setTimeout> | null = null;
@@ -114,6 +127,9 @@ export class LiveSession {
     this.key = readStorage(storageKey(config, "key"));
     liveStore.setSampleData(config.sampleData);
     this.isLive = loadIsLive(config);
+    const overrides = loadOverrides(config);
+    this.overrides = new Map(overrides.inputs);
+    this.overrideSlide = overrides.slide;
 
     this.socket = new LiveSocket({
       url: getSocketUrl(config.url, config.room),
@@ -288,18 +304,10 @@ export class LiveSession {
 
   /** Tells the relay what's showing, after a build settles or inputs change. */
   update(): void {
+    const position = this.host.position();
+    this.forgetSlideOverrides(position);
     if (!this.socket.isConnected) {
       return;
-    }
-    const position = this.host.position();
-    if (this.overrideSlide !== position.slide) {
-      // Opening or closing a slide's input on the remote lasts until the slide changes
-      for (const id of Array.from(this.overrides.keys())) {
-        if (!this.config.inputs.some((input) => input.id === id)) {
-          this.overrides.delete(id);
-        }
-      }
-      this.overrideSlide = position.slide;
     }
 
     this.publish(CHANNELS.state, "all", position, true);
@@ -322,6 +330,32 @@ export class LiveSession {
       this.publish(CHANNELS.remote, "remotes", remote, true);
     }
     this.schedulePreview(true);
+  }
+
+  /**
+   * Opening or closing a slide's input on the remote lasts until the slide changes, which can
+   * happen while disconnected.
+   */
+  private forgetSlideOverrides(position: BuildPosition): void {
+    if (this.overrideSlide === position.slide) {
+      return;
+    }
+    for (const id of Array.from(this.overrides.keys())) {
+      if (!this.config.inputs.some((input) => input.id === id)) {
+        this.overrides.delete(id);
+      }
+    }
+    this.overrideSlide = position.slide;
+    this.storeOverrides();
+  }
+
+  /** Keeps the overrides through reloads of this tab. */
+  private storeOverrides(): void {
+    const stored: StoredOverrides = {
+      slide: this.overrideSlide,
+      inputs: Array.from(this.overrides),
+    };
+    writeStorage(storageKey(this.config, "overrides"), JSON.stringify(stored), true);
   }
 
   private getAudience(): AudienceState {
@@ -353,7 +387,9 @@ export class LiveSession {
     switch (command.action) {
       case "input":
         if (typeof command.id === "string" && typeof command.open === "boolean") {
+          this.forgetSlideOverrides(this.host.position());
           this.overrides.set(command.id, command.open);
+          this.storeOverrides();
           this.update();
           this.host.onChange();
         }
@@ -462,7 +498,9 @@ export class LiveSession {
         return;
       case "message":
         if (message.channel === CHANNELS.command) {
-          this.handleCommand(message.data as CommandChannel);
+          if (!this.isLate(message.data)) {
+            this.handleCommand(message.data as CommandChannel);
+          }
         } else if (message.channel === CHANNELS.pointer) {
           this.host.showPointer(sanitizePointer(message.data));
         }
@@ -470,6 +508,45 @@ export class LiveSession {
       default:
         return;
     }
+  }
+
+  /**
+   * Whether a remote's command took much longer to arrive than its others have, like when its
+   * Wi-Fi stalled, by which time whoever sent it has stopped expecting it. The remote's clock
+   * needn't agree with this one, since only the difference from its quickest command counts.
+   */
+  private isLate(data: unknown): boolean {
+    const { sent, from } = (data ?? {}) as { sent?: unknown; from?: unknown };
+    if (typeof sent !== "number" || typeof from !== "string") {
+      return false;
+    }
+    if (this.shortestGaps.size > MAX_REMOTE_GAPS) {
+      this.shortestGaps.clear();
+    }
+    const now = Date.now();
+    const gap = now - sent;
+    const gaps = this.shortestGaps.get(from) ?? { shortest: gap, late: null };
+    this.shortestGaps.set(from, gaps);
+    gaps.shortest = Math.min(gap, gaps.shortest);
+    if (gap - gaps.shortest <= LATE_COMMAND) {
+      gaps.late = null;
+      return false;
+    }
+    // Commands that a stall held back arrive together, or after a different wait each. Ones that
+    // arrive as far apart as they were sent are late by the same amount, which means a clock was
+    // set, so they're measured afresh, rather than the remote doing nothing from then on.
+    const { late } = gaps;
+    gaps.late = { arrived: now, sent };
+    if (
+      late !== null &&
+      now - late.arrived >= APART &&
+      Math.abs(now - late.arrived - (sent - late.sent)) < SAME_DELAY
+    ) {
+      gaps.shortest = gap;
+      gaps.late = null;
+      return false;
+    }
+    return true;
   }
 
   private handleRefusal(error: LiveSocketError | null): void {
@@ -629,7 +706,7 @@ function sanitizePointer(data: unknown): PointerChannel {
 // What the presenter's browser remembers: the room's key and whether it's live, by relay and room,
 // and the relay's credential, by relay. Whether it's live lasts only as long as the tab.
 
-function storageKey(config: ResolvedLiveConfig, kind: "key" | "enabled"): string {
+function storageKey(config: ResolvedLiveConfig, kind: "key" | "enabled" | "overrides"): string {
   return `presenter.live.${kind}:${config.url}|${config.room}`;
 }
 
@@ -653,6 +730,26 @@ function storeCredential(config: ResolvedLiveConfig, credential: LiveCredential)
 function loadIsLive(config: ResolvedLiveConfig): boolean {
   const stored = readStorage(storageKey(config, "enabled"), true);
   return stored === null ? config.startEnabled : stored === "true";
+}
+
+/** Inputs opened or closed by hand, and the slide that was showing then. */
+interface StoredOverrides {
+  readonly slide: number | null;
+  readonly inputs: readonly (readonly [string, boolean])[];
+}
+
+function loadOverrides(config: ResolvedLiveConfig): StoredOverrides {
+  try {
+    const stored = JSON.parse(
+      readStorage(storageKey(config, "overrides"), true) ?? "null",
+    ) as StoredOverrides | null;
+    if (stored !== null && Array.isArray(stored.inputs)) {
+      return stored;
+    }
+  } catch {
+    // Starts without any, as below
+  }
+  return { slide: null, inputs: [] };
 }
 
 function storeIsLive(config: ResolvedLiveConfig, live: boolean): void {

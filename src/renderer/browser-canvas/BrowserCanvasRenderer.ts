@@ -401,11 +401,16 @@ export class BrowserCanvasRenderer {
     const { accessibleDescriptionElement, buildIndex, slideIndex } = this.state;
     const slide = this.props.presentation.slides[slideIndex];
     if (accessibleDescriptionElement !== null && slide !== undefined) {
-      const objectState = this.getObjectState(slideIndex, buildIndex);
-      updateAccessibleDescription(
-        accessibleDescriptionElement,
-        getAccessibleDescription(slide, objectState),
-      );
+      try {
+        const objectState = this.getObjectState(slideIndex, buildIndex);
+        updateAccessibleDescription(
+          accessibleDescriptionElement,
+          getAccessibleDescription(slide, objectState),
+        );
+      } catch (error) {
+        // A function of the presentation's own can fail, which shouldn't stop the slide from showing
+        console.error("Could not describe the slide:", error);
+      }
     }
   }
 

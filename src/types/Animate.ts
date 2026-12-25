@@ -1,5 +1,6 @@
 import { Live, LiveProps } from "../live/values/LiveValue";
 import { animateEach, StaggerParams } from "../utils/animate/animateEach";
+import { defined } from "../utils/core/defined";
 import type { Variable, VariableState } from "../variables/Variable";
 import { AnimationType } from "./AnimationType";
 import { BaseUnitSlideAnimation } from "./BaseUnitSlideAnimation";
@@ -73,6 +74,6 @@ export function Animate<T extends SlideObject>(
     isKey: false,
     notes: null,
     shortcut: null,
-    ...params,
+    ...defined(params),
   }));
 }

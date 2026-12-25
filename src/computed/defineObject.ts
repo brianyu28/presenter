@@ -8,6 +8,7 @@ import { ObjectLoader } from "../types/ObjectLoader";
 import { ObjectType } from "../types/ObjectType";
 import { Size } from "../types/Size";
 import { SlideObject } from "../types/SlideObject";
+import { defined } from "../utils/core/defined";
 import { Weighted } from "./weighted";
 
 /** Where an object keeps its definition. Shared between copies of Presenter.js, and kept by spreads. */
@@ -169,7 +170,7 @@ export function defineObject<P extends object>(
   const create = (props: LiveProps<P & Omit<SlideObject, "objectType">> | null = null) =>
     SlideObject({
       ...definition.defaults,
-      ...props,
+      ...(defined(props) as typeof props),
       objectType: definition.type,
       [OBJECT_DEFINITION]: definition,
     }) as unknown as ComputedObject<P>;

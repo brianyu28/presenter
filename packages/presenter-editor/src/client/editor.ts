@@ -185,6 +185,7 @@ export class Editor {
       this.messages.onReady();
       this.stage.layOut();
 
+      const wasUndone = this.history.isChanging;
       const result = edits.getResult(session);
       const position = result.position ?? this.position;
       const slideIndex = Math.min(position.slideIndex, slides.length - 1);
@@ -206,7 +207,7 @@ export class Editor {
       if (result.selection !== undefined) {
         selection.selectPaths(result.selection);
       } else {
-        selection.restore();
+        selection.restore(wasUndone);
       }
     } finally {
       // Something going wrong in showing it mustn't keep edits waiting

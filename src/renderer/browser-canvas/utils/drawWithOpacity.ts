@@ -96,6 +96,10 @@ function getLayerBox(
   const y = Math.max(0, Math.floor(origin.y) - 1);
   const right = Math.min(width, Math.ceil(origin.x + size.width) + 1);
   const bottom = Math.min(height, Math.ceil(origin.y + size.height) + 1);
+  // A number that's missing somewhere in the object leaves no box to fit
+  if (![x, y, right, bottom].every(Number.isFinite)) {
+    return BoundingBox({ size: Size({ width, height }) });
+  }
   return BoundingBox({
     origin: Position({ x, y }),
     // A canvas without a size can't be drawn, so one that's off the slide still has a pixel

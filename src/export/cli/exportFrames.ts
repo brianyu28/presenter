@@ -4,6 +4,7 @@ import path from "path";
 
 import { isTimedPresentation } from "../../utils/timeline/slideTiming";
 import { getFrameTime, getImageExportCount, getImageFilename } from "../utils/getImageExportFrames";
+import { removeLaterImages } from "../utils/removeLaterImages";
 import { getClockText, getDisplayPath } from "./format";
 import { Progress } from "./Progress";
 import { FrameOptions, getFrameIndices, renderFrames } from "./renderFrames";
@@ -12,7 +13,8 @@ import { Project } from "./types";
 
 /**
  * Saves an image of every frame in a directory. Frames are named by their numbers in the whole
- * presentation, so that those from an export of only some of them can replace others.
+ * presentation, so that those from an export of only some of them can replace others. An export of
+ * all of them removes the frames that a longer presentation left there before.
  */
 export async function exportFrames(
   project: Project,
@@ -46,6 +48,11 @@ export async function exportFrames(
         savedCount++;
       },
     );
+    if (options.selection === null) {
+      await removeLaterImages(directory, imageCount, (imageIndex) =>
+        getImageFilename(imageIndex, imageFormat, imageCount),
+      );
+    }
   } catch (error) {
     if (!(error instanceof ExportStopped)) {
       throw error;

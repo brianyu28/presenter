@@ -153,7 +153,12 @@ state.subscribe((change) => {
   }
 });
 
-const command = (data: Parameters<ControllerState["command"]>[0]) => state.command(data);
+const command = (data: Parameters<ControllerState["command"]>[0]) => {
+  const isSent = state.command(data);
+  // Shows that it's reconnecting soon, if the command went nowhere
+  socket?.check();
+  return isSent;
+};
 
 // The top bar
 

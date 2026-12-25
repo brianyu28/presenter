@@ -1,3 +1,5 @@
+import { checkListItems } from "../utils/core/checkListItems";
+import { defined } from "../utils/core/defined";
 import { SlideAnimation } from "./SlideAnimation";
 import { SlideObject } from "./SlideObject";
 import { SlideTransition } from "./SlideTransition";
@@ -35,6 +37,9 @@ export interface Slide {
 }
 
 export function Slide(props: Partial<Slide> | null = null): Slide {
+  const name = props?.title ? `the slide "${props.title}"` : "a slide";
+  checkListItems(props?.objects ?? [], `the objects of ${name}`, true);
+  checkListItems(props?.animations ?? [], `the animations of ${name}`);
   return {
     objects: [],
     animations: [],
@@ -47,6 +52,6 @@ export function Slide(props: Partial<Slide> | null = null): Slide {
     notes: null,
     shortcut: null,
     title: "",
-    ...props,
+    ...defined(props),
   };
 }

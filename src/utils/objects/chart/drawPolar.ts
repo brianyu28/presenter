@@ -23,6 +23,9 @@ import { getSlicePath } from "./shapes";
 /** Slices thinner than this, in radians, don't have room for a label. */
 const THINNEST_LABELLED = 0.03;
 
+/** The smallest that a pie's radius can be, as a share of the shorter side of the room it has. */
+const SMALLEST_RADIUS = 0.25;
+
 /** Draws a pie or a donut in the chart's own coordinates, with a slice for each category. */
 export function drawPolar(scene: ChartScene): SlideObject[] {
   const { chart, size, inks, model, layouts, get, getAmount, measure } = scene;
@@ -84,8 +87,10 @@ export function drawPolar(scene: ChartScene): SlideObject[] {
     ...categories.map(({ presence }, c) => presence * labelWidths[c]!),
   );
   const labelSpace = clampUnit(nameAmount + valueAmount);
+  // Long labels beside a small pie would leave no room for it, so they go past the chart's sides
   const radius = Math.max(
     0,
+    Math.min(width, height) * SMALLEST_RADIUS,
     Math.min(
       width / 2 - labelWidth - labelSpace * LABEL_GAP * fontSize,
       height / 2 - labelHeight - labelSpace * LABEL_GAP * fontSize,

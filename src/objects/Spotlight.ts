@@ -3,6 +3,7 @@ import { Anchor, DEFAULT_ANCHOR } from "../types/Anchor";
 import { Color } from "../types/Color";
 import { ObjectType } from "../types/ObjectType";
 import { SlideObject } from "../types/SlideObject";
+import { defined } from "../utils/core/defined";
 
 export interface Spotlight extends SlideObject {
   readonly objectType: typeof ObjectType.SPOTLIGHT;
@@ -31,6 +32,6 @@ export function Spotlight(props: LiveProps<Spotlight> | null = null): Spotlight 
     width: 200,
     x: 0,
     y: 0,
-    ...(props as Partial<Spotlight> | null),
+    ...defined(props as Partial<Spotlight> | null),
   });
 }

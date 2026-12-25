@@ -2,7 +2,7 @@ import { isComputedObject } from "../../computed/defineObject";
 import { expandComputedObject, ExpandOptions } from "../../computed/expandComputedObject";
 import { getSides, separateTransitions } from "../../computed/transitions";
 import { blend } from "../../computed/weighted";
-import { resolveLiveProps } from "../../live/values/resolveLiveValues";
+import { resolveLiveProps, resolveObjectState } from "../../live/values/resolveLiveValues";
 import type { Arrow } from "../../objects/Arrow";
 import type { Group } from "../../objects/Group";
 import type { Line } from "../../objects/Line";
@@ -11,6 +11,7 @@ import { ObjectType } from "../../types/ObjectType";
 import { Slide } from "../../types/Slide";
 import { SlideObject } from "../../types/SlideObject";
 import { getAnimationSchedule } from "../animate/getAnimationSchedule";
+import { animateObject } from "../animate/updateObjectStateWithAnimation";
 import { Affine, IDENTITY, invert, multiply, transformBox } from "../layout/affine";
 import { getObjectBounds } from "../layout/getObjectBounds";
 import { getGroupTransform } from "../objects/group/groupLayout";
@@ -38,6 +39,8 @@ export class SlideReader {
   /** Lines with the ends that were worked out, or `undefined` while they're being worked out */
   private readonly lines = new Map<SlideObject, SlideObject | undefined>();
   private readonly parents = new Map<SlideObject, SlideObject>();
+  /** Readers of the slide as it was when lines were let go, by the state they were let go in */
+  private readonly heldReaders = new Map<unknown, SlideReader>();
   private parentsFound: "none" | "groups" | "all" = "none";
   private fullScales: ReadonlyMap<SlideObject, object> | null = null;
 
@@ -114,9 +117,18 @@ export class SlideReader {
   private getEnds(object: SlideObject, line: Line | Arrow): ReturnType<typeof getLineEnds> | null {
     const getPosition = (key: "startX" | "startY" | "endX" | "endY"): number => {
       const position: unknown = line[key];
-      return position instanceof HeldPosition
-        ? (new SlideReader(this.args, position.objectState).getCurrentObject(object) as Line)[key]
-        : (position as number);
+      if (!(position instanceof HeldPosition)) {
+        return position as number;
+      }
+      // Objects that follow live values are measured where those put them
+      let held = this.heldReaders.get(position.objectState);
+      if (held === undefined) {
+        const heldState = new Map(position.objectState);
+        resolveObjectState(heldState, animateObject);
+        held = new SlideReader(this.args, heldState);
+        this.heldReaders.set(position.objectState, held);
+      }
+      return (held.getCurrentObject(object) as Line)[key];
     };
     const { from, to } = line;
     const fromBounds = from && this.getBoundsForLine(from, object);

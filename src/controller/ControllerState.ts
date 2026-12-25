@@ -51,6 +51,8 @@ export class ControllerState {
   private isRelayConnected = true;
   private readonly send: (message: ClientMessage) => boolean;
   private readonly listeners = new Set<(change: ControllerChange) => void>();
+  /** Names this connection in its commands, since each one's are timed apart from the others'. */
+  private id = randomId();
 
   constructor(send: (message: ClientMessage) => boolean) {
     this.send = send;
@@ -63,6 +65,7 @@ export class ControllerState {
 
   /** Starts over after connecting, keeping what's showing until the deck says otherwise. */
   reset(): void {
+    this.id = randomId();
     this.refusal = null;
     this.reactions.clear();
     this.emit({ input: null });
@@ -153,7 +156,8 @@ export class ControllerState {
 
   /** Sends the deck a command, returning whether it was sent. */
   command(data: CommandChannel): boolean {
-    return this.publish(CHANNELS.command, data);
+    // With when it was sent, so that the presentation can ignore one that arrives much later
+    return this.publish(CHANNELS.command, { ...data, sent: Date.now(), from: this.id });
   }
 
   publish(channel: string, data: unknown): boolean {
@@ -211,6 +215,10 @@ export class ControllerState {
       listener(change);
     }
   }
+}
+
+function randomId(): string {
+  return Math.random().toString(36).slice(2);
 }
 
 /** The title of a slide, or its number if it has none. */

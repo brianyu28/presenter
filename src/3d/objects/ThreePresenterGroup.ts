@@ -1,5 +1,6 @@
 import { LiveProps } from "../../live/values/LiveValue";
 import { SlideObject } from "../../types/SlideObject";
+import { defined } from "../../utils/core/defined";
 import { THREE_MESH_DEFAULTS, ThreeMesh } from "./ThreeMesh";
 import { ThreeObjectType } from "./ThreeObjectType";
 
@@ -28,6 +29,6 @@ export function ThreePresenterGroup(
     textureWidth: null,
     textureHeight: null,
     doubleSided: true,
-    ...(props as Partial<ThreePresenterGroup> | null),
+    ...defined(props as Partial<ThreePresenterGroup> | null),
   });
 }

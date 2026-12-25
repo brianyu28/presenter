@@ -4,7 +4,14 @@ import type { Point } from "../canvas/hitTesting";
 import { pickThreeChild } from "../three/picking";
 import type { Editor } from "../editor";
 import { findItem, FoundItem } from "./lists";
-import { findAncestry, getObjectAtPath, getPathToObject, isSamePath, ObjectPath } from "./objects";
+import {
+  findAncestry,
+  getObjectAtPath,
+  getPathToObject,
+  getSiblingPath,
+  isSamePath,
+  ObjectPath,
+} from "./objects";
 
 export interface SelectedObject {
   readonly path: ObjectPath;
@@ -80,16 +87,35 @@ export class Selection {
   /**
    * Selects what was selected before the presentation reloaded. Objects only stay selected if
    * nothing's been added or removed next to them, since they could be different ones otherwise.
+   * After undoing or redoing, the selected object could be somewhere else in its list.
    */
-  restore(): void {
+  restore(couldHaveMoved = false): void {
     const { extraPaths, main } = this;
     const { session } = this.editor;
     const object = main && session && getObjectAtPath(session.presentation, main.path);
+    const siblings = main === null ? [] : this.getSiblings(this.getParents(main.path));
     const isSameObject =
       object !== null &&
       object.objectType === main?.object.objectType &&
-      this.getSiblings(this.getParents(main.path)).length === main.siblingCount;
-    this.selectPaths(isSameObject ? [main!.path, ...extraPaths] : []);
+      siblings.length === main.siblingCount;
+    if (!isSameObject) {
+      this.selectPaths([]);
+      return;
+    }
+    // Undoing a change to the order of the objects puts the selected one somewhere else, which it
+    // is if it's the only one that's still exactly how the selected one was
+    const state = couldHaveMoved ? describeObject(main!.object) : null;
+    const matches = siblings.filter((sibling) => describeObject(sibling) === state);
+    if (
+      couldHaveMoved &&
+      state !== null &&
+      describeObject(object) !== state &&
+      matches.length === 1
+    ) {
+      this.selectPaths([getSiblingPath(main!.path, siblings.indexOf(matches[0]!))]);
+      return;
+    }
+    this.selectPaths([main!.path, ...extraPaths]);
   }
 
   /** Selects the group around what's selected, or only the main object if there are several. */
@@ -272,5 +298,15 @@ export class Selection {
   private show(): void {
     this.editor.overlay.showSelection();
     void this.editor.propertiesPanel.update();
+  }
+}
+
+/** Describes everything about an object, to tell whether another is the same, or null if it can't. */
+function describeObject(object: SlideObject): string | null {
+  try {
+    return JSON.stringify(object);
+  } catch {
+    // Objects could have anything in them, even something that refers to itself
+    return null;
   }
 }

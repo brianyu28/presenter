@@ -124,8 +124,9 @@ export function setupKeyEventListeners(
         return;
       }
 
-      // Start a new text command
-      if (keyEvent.key === "g") {
+      // Start a new text command, unless it's a shortcut of the browser's, like the one for finding
+      // the next match
+      if (keyEvent.key === "g" && !hasModifierKey(keyEvent)) {
         shortcutState.textCommand = "";
         return;
       }

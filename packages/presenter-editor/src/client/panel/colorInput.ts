@@ -114,6 +114,10 @@ function createColorPicker(
   let hsv = getHsv(initial);
   let alpha = initial.alpha;
   const getColor = (): Color => ({ ...getRgb(hsv), alpha });
+  /** Makes a color that's being picked visible, since choosing one that can't be seen does nothing. */
+  const showColor = () => {
+    alpha = alpha === 0 ? 1 : alpha;
+  };
 
   const thumb = createElement("span", { className: "picker-thumb" });
   const area = createElement("div", { className: "picker-area" }, [thumb]);
@@ -125,6 +129,7 @@ function createColorPicker(
     max: "360",
     oninput: () => {
       hsv = { ...hsv, hue: hue.valueAsNumber };
+      showColor();
       update(true);
     },
     onchange: () => onChoose(getColor()),
@@ -140,7 +145,11 @@ function createColorPicker(
       if (/^#([0-9a-f]{6}|[0-9a-f]{8})$/i.test(hex)) {
         const color = getColorFromHex(hex, 1);
         hsv = getHsv(color);
-        alpha = hex.length === 9 ? parseInt(hex.slice(7), 16) / 255 : alpha;
+        if (hex.length === 9) {
+          alpha = parseInt(hex.slice(7), 16) / 255;
+        } else {
+          showColor();
+        }
         update(false);
         onChoose(getColor());
       }
@@ -189,6 +198,7 @@ function createColorPicker(
         saturation: clamp((clientX - left) / width),
         value: 1 - clamp((clientY - top) / height),
       };
+      showColor();
       update(true);
     };
     const finish = () => {

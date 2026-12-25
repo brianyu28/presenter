@@ -2,7 +2,15 @@ import { blend, getPresence, matchParts, Weighted } from "../../../computed/weig
 import { formatNumber } from "../../../text/formatNumber";
 import { NumberFormat } from "../../../types/NumberFormat";
 import { clampUnit, lerp } from "./math";
-import { formatDate, getGivenTimeStep, getTimeStep, getTimeTicks } from "./timeSteps";
+import {
+  formatDate,
+  getGivenTimeStep,
+  getShorterTimeStep,
+  getTimeStep,
+  getTimeTicks,
+  getWholeTimeUnit,
+  TimeStep,
+} from "./timeSteps";
 
 /** How an axis places values. On a "percent" axis, they're placed by their share of a total. */
 export type ScaleType = "linear" | "log" | "time" | "percent";
@@ -47,6 +55,11 @@ export interface AxisOptions {
   readonly firstTime: number | null;
   /** Whether times are dates in UTC, rather than times where the presentation is shown. */
   readonly isUtc: boolean;
+  /**
+   * The least time between two values. Steps on a time axis are no shorter than its unit: values
+   * that are days apart have steps of days, since steps of hours would be labeled with times.
+   */
+  readonly shortestTime: number | null;
   /** Whether numbers under 10,000 are written plainly, for numbers that might be years. */
   readonly isPlain: boolean;
 }
@@ -190,11 +203,26 @@ function getTimeRange(options: AxisOptions): AxisRange {
   if (max <= min) {
     max = min + 86_400_000;
   }
-  const step =
-    options.step !== null && options.step > 0
-      ? getGivenTimeStep(options.step)
-      : getTimeStep((max - min) / Math.max(1, options.steps));
   const { format } = options;
+  const firstTime = options.firstTime ?? min;
+  let step: TimeStep;
+  if (options.step !== null && options.step > 0) {
+    step = getGivenTimeStep(options.step);
+  } else {
+    const shortest = getWholeTimeUnit(options.shortestTime ?? 0);
+    const steps = Math.max(1, options.steps);
+    const countTicks = (timeStep: TimeStep) =>
+      getTimeTicks(min, max, firstTime, timeStep, options.isUtc, null).length;
+    step = getTimeStep(Math.max((max - min) / steps, shortest));
+    // Steps fall on round times, so few of them might be on the axis. Shorter ones have more.
+    while (countTicks(step) < 3) {
+      const shorter = getShorterTimeStep(step);
+      if (shorter === null || shorter.length < shortest || countTicks(shorter) > steps + 1) {
+        break;
+      }
+      step = shorter;
+    }
+  }
   const write =
     format === null
       ? null
@@ -205,7 +233,7 @@ function getTimeRange(options: AxisOptions): AxisRange {
     type: "time",
     min,
     max,
-    ticks: getTimeTicks(min, max, options.firstTime ?? min, step, options.isUtc, write),
+    ticks: getTimeTicks(min, max, firstTime, step, options.isUtc, write),
   };
 }
 

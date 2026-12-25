@@ -10,6 +10,7 @@ import { Size } from "../types/Size";
 import { SlideObject } from "../types/SlideObject";
 import { TextStyle } from "../types/TextStyle";
 import { clamp } from "../utils/core/clamp";
+import { defined } from "../utils/core/defined";
 import { getBoundingBox } from "../utils/layout/getBoundingBox";
 import type { Variable } from "../variables/Variable";
 import { Circle } from "./Circle";
@@ -174,7 +175,7 @@ export function VariableSlider(
   }
   return Slider({
     label: name,
-    ...props,
+    ...defined(props),
     value: variable,
     min,
     max,

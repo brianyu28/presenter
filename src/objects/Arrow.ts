@@ -3,6 +3,7 @@ import { Color, DEFAULT_COLOR } from "../types/Color";
 import { getDefaultLineEnds, LineEnds } from "../types/LineEnds";
 import { ObjectType } from "../types/ObjectType";
 import { SlideObject } from "../types/SlideObject";
+import { defined } from "../utils/core/defined";
 
 export interface Arrow extends SlideObject, LineEnds {
   readonly objectType: typeof ObjectType.ARROW;
@@ -43,6 +44,6 @@ export function Arrow(props: LiveProps<Arrow> | null = null): Arrow {
     isDrawnFromCenter: false,
     width,
     ...getDefaultLineEnds(rest),
-    ...(rest as Partial<Arrow>),
+    ...defined(rest as Partial<Arrow>),
   }) as Arrow;
 }

@@ -1,5 +1,6 @@
 import { LiveProps } from "../../live/values/LiveValue";
 import { SlideObject } from "../../types/SlideObject";
+import { defined } from "../../utils/core/defined";
 import { THREE_MESH_DEFAULTS, ThreeMesh } from "./ThreeMesh";
 import { ThreeObjectType } from "./ThreeObjectType";
 
@@ -17,6 +18,6 @@ export function ThreeSphere(props: LiveProps<ThreeSphere> | null = null): ThreeS
     radius: 1,
     widthSegments: 32,
     heightSegments: 16,
-    ...(props as Partial<ThreeSphere> | null),
+    ...defined(props as Partial<ThreeSphere> | null),
   });
 }

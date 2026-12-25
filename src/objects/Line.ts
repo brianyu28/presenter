@@ -3,6 +3,7 @@ import { Color, DEFAULT_COLOR } from "../types/Color";
 import { getDefaultLineEnds, LineEnds } from "../types/LineEnds";
 import { ObjectType } from "../types/ObjectType";
 import { SlideObject } from "../types/SlideObject";
+import { defined } from "../utils/core/defined";
 
 export interface Line extends SlideObject, LineEnds {
   readonly objectType: typeof ObjectType.LINE;
@@ -35,6 +36,6 @@ export function Line(props: LiveProps<Line> | null = null): Line {
     isRounded: false,
     width: 10,
     ...getDefaultLineEnds(props),
-    ...(props as Partial<Line> | null),
+    ...defined(props as Partial<Line> | null),
   });
 }

@@ -1,3 +1,4 @@
+import { defined } from "../utils/core/defined";
 /** An audio file that plays alongside a presentation, such as narration or music for a video. */
 export interface Soundtrack {
   /** The audio file's path or URL, like an image's: paths are in the public directory. */
@@ -13,6 +14,6 @@ export interface Soundtrack {
 export function Soundtrack(props: Partial<Soundtrack> & Pick<Soundtrack, "src">): Soundtrack {
   return {
     start: 0,
-    ...props,
+    ...defined(props),
   };
 }

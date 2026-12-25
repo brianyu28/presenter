@@ -137,7 +137,14 @@ export const sameUids = (a: readonly Char[], b: readonly Char[]) =>
   a.length === b.length && a.every((c, i) => c.uid === b[i]!.uid);
 
 /** Some text, by the ids of its characters, so that it can be found after edits and moves. */
-export type TextSpan = readonly number[];
+export interface TextSpan {
+  readonly uids: readonly number[];
+  /** Characters with this id or a later one were added after the span was made. */
+  readonly addedFrom: number;
+}
+
+/** A span of the characters with these ids, which are all there now. */
+export const spanOf = (uids: readonly number[]): TextSpan => ({ uids, addedFrom: nextId });
 
 /** Where text is: from its first character to just past its last. */
 export interface Location {
@@ -147,40 +154,58 @@ export interface Location {
 
 /**
  * Finds the text from a span's first character to its last, with anything that's been added
- * between them, or null if either is gone. If a move put them in the other order, as in swapping
- * two arguments, finds the text around all of the span's characters.
+ * between them, or null if all of it is gone. If an end of it is gone, finds the text from the
+ * first character that's left to the last, with any text added since in the deleted end's place.
+ * If a move put the ends in the other order, as in swapping two arguments, finds the text around
+ * all of the span's characters.
  */
-export function locateSpan(rows: readonly Row[], span: TextSpan): Location | null {
-  const isBefore = (a: { line: number; col: number }, b: { line: number; col: number }) =>
-    a.line < b.line || (a.line === b.line && a.col < b.col);
-  const placeOf = (uid: number) => {
+export function locateSpan(rows: readonly Row[], { uids, addedFrom }: TextSpan): Location | null {
+  type Place = { line: number; col: number };
+  const isBefore = (a: Place, b: Place) => a.line < b.line || (a.line === b.line && a.col < b.col);
+  const placeOf = (uid: number): Place | null => {
     for (const [line, row] of rows.entries()) {
       const col = columnsOf(row.chars).get(uid);
       if (col !== undefined) return { line, col };
     }
     return null;
   };
-  let from = placeOf(span[0]!);
-  let to = placeOf(span.at(-1)!);
-  if (from === null || to === null) {
+  let first = 0;
+  let from: Place | null = null;
+  while (first < uids.length && (from = placeOf(uids[first]!)) === null) first++;
+  if (from === null) {
     return null;
   }
+  let last = uids.length - 1;
+  let to = placeOf(uids[last]!);
+  while (to === null) to = placeOf(uids[--last]!);
   if (isBefore(to, from)) {
-    for (const uid of span) {
+    for (const uid of uids) {
       const place = placeOf(uid);
       if (place !== null && isBefore(place, from)) from = place;
       if (place !== null && isBefore(to, place)) to = place;
     }
   }
+  // Text typed where an end was deleted takes its place
+  const isAdded = ({ line, col }: Place) => (rows[line]!.chars[col]?.uid ?? -1) >= addedFrom;
+  if (first > 0) {
+    while (isAdded({ line: from.line, col: from.col - 1 })) from = { ...from, col: from.col - 1 };
+  }
+  if (last < uids.length - 1) {
+    while (isAdded({ line: to.line, col: to.col + 1 })) to = { ...to, col: to.col + 1 };
+  }
   return { from, to: { line: to.line, col: to.col + 1 } };
 }
+
+/** Text with line endings as "\n" and tabs as spaces. */
+export const normalizeWhitespace = (text: string, tabSize: number) =>
+  text.replace(/\r\n?/g, "\n").replace(/\t/g, " ".repeat(tabSize));
 
 /**
  * Turns tabs into spaces and drops blank lines at the end. With `dedent`, also drops a template
  * literal's blank first line and shared indentation.
  */
 export function normalizeCode(code: string, { dedent = true, tabSize = 4 } = {}): string {
-  let lines = code.replace(/\r\n?/g, "\n").replace(/\t/g, " ".repeat(tabSize)).split("\n");
+  let lines = normalizeWhitespace(code, tabSize).split("\n");
   if (dedent && lines.length > 1 && lines[0]!.trim() === "") {
     lines.shift();
     const indents = lines.filter((line) => line.trim() !== "").map(indentLength);

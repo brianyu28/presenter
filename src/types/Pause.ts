@@ -1,3 +1,4 @@
+import { defined } from "../utils/core/defined";
 import { AnimationType } from "./AnimationType";
 import { BaseUnitSlideAnimation } from "./BaseUnitSlideAnimation";
 
@@ -17,6 +18,6 @@ export function Pause(duration: number = 1000, pauseParams: PauseParams = {}): P
     duration,
     notes: null,
     shortcut: null,
-    ...pauseParams,
+    ...defined(pauseParams),
   };
 }

@@ -54,6 +54,20 @@ describe("Code", () => {
     code.remove({ line: 2 });
     expect(code.code).toBe("b = 2\na = 10");
   });
+
+  test("keeps the focus on code whose ends are edited, until all of it is deleted", () => {
+    const code = Code("total = 0\nprint(total)");
+    const spotsAfter = (edit: () => unknown) => {
+      edit();
+      const [animation] = code.addFocus({ line: code.code.split("\n").length });
+      return (animation as { props: Partial<BlockProps> }).props.focus!.spots.length - 1;
+    };
+    code.focus({ line: 1 });
+    expect(spotsAfter(() => code.to("count = 1\nprint(total)"))).toBe(1);
+    expect(spotsAfter(() => code.unfocus())).toBe(0);
+    code.focus({ line: 1 });
+    expect(spotsAfter(() => code.remove({ line: 1 }))).toBe(0);
+  });
 });
 
 describe("Terminal", () => {

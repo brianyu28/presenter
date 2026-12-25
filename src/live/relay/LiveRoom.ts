@@ -163,7 +163,7 @@ export class LiveRoom {
 
   /** Handles a message from a connection. Messages are handled one at a time, in order. */
   handleMessage(connection: RelayConnection, text: string): Promise<void> {
-    return this.enqueue(() => this.receive(connection, text)).catch(() => {
+    return this.enqueue(() => this.receive(connection, text), false).catch(() => {
       // Its client is still waiting to hear whether it joined, so it can try again instead
       if (connection.info === null) {
         this.end(connection, 1011, "Something went wrong.");
@@ -186,7 +186,7 @@ export class LiveRoom {
         await this.data.saveMeta({ ...this.data.meta, lastPresenter: left });
         this.options.onMetaChange?.(this.data.meta);
       }
-    }).catch(() => {});
+    }, false).catch(() => {});
   }
 
   /** Stores anything that isn't yet, after handling everything so far. */
@@ -195,7 +195,7 @@ export class LiveRoom {
       if (this.reactionsTimer !== null) {
         await this.saveReactions();
       }
-    });
+    }, false);
   }
 
   /** When the room's data will be deleted, or `null` if never or while the presenter is here. */
@@ -255,12 +255,12 @@ export class LiveRoom {
 
   /** Deletes the room's data and disconnects everyone in it, returning whether it had any. */
   destroy(): Promise<boolean> {
-    return this.enqueue(() => this.deleteNow());
+    return this.enqueue(() => this.deleteNow(), false);
   }
 
   /** Deletes the room's data if it has expired, returning whether it did. */
   expireIfDue(): Promise<boolean> {
-    return this.enqueue(async () => this.isExpired() && (await this.deleteNow()));
+    return this.enqueue(async () => this.isExpired() && (await this.deleteNow()), false);
   }
 
   /** Disconnects the presenter and remotes if whose room it is may no longer open it. */
@@ -275,7 +275,7 @@ export class LiveRoom {
         }
       }
       this.schedulePresence();
-    });
+    }, false);
   }
 
   private async deleteNow(): Promise<boolean> {
@@ -315,9 +315,14 @@ export class LiveRoom {
     this.boards.forget();
   }
 
-  /** Runs work after the room has loaded, in turn with its messages. */
-  private enqueue<T>(work: () => Promise<T>): Promise<T> {
-    const result = this.queue.then(() => this.data.load()).then(work);
+  /**
+   * Runs work after the room has loaded, in turn with its messages. Work that doesn't use the log,
+   * or that loads it only once it knows it needs it, can say so, to leave the log unread.
+   */
+  private enqueue<T>(work: () => Promise<T>, usesLog = true): Promise<T> {
+    const result = this.queue
+      .then(() => (usesLog ? this.data.loadLog() : this.data.load()))
+      .then(work);
     this.queue = result.then(
       () => undefined,
       (error: unknown) => console.error("Live relay:", error),
@@ -362,8 +367,13 @@ export class LiveRoom {
     if (message.type === "ping") {
       send(connection, { type: "pong" });
     } else if (info.role === "viewer") {
+      // Reactions and names aren't in the log
+      if (message.type !== "react" && message.type !== "rename") {
+        await this.data.loadLog();
+      }
       await this.receiveFromViewer(connection, info, message);
     } else {
+      await this.data.loadLog();
       await this.receiveFromControl(connection, info, message, text.length);
     }
   }
@@ -386,7 +396,7 @@ export class LiveRoom {
         await this.joinAsRemote(connection, message);
         return;
       case "viewer":
-        this.joinAsViewer(connection, message);
+        await this.joinAsViewer(connection, message);
         return;
       default:
         this.refuse(connection, "bad-message", "Join as a presenter, remote or viewer.");
@@ -408,6 +418,7 @@ export class LiveRoom {
       return;
     }
 
+    await this.data.loadLog();
     const { maxEntries } = message;
     await this.data.saveMeta({
       version: STORAGE_VERSION,
@@ -443,6 +454,7 @@ export class LiveRoom {
       return;
     }
 
+    await this.data.loadLog();
     connection.info = { role: "remote", participant: null, name: null };
     send(connection, this.hello(connection, "remote"));
     this.sendResponses(connection);
@@ -450,7 +462,7 @@ export class LiveRoom {
     this.schedulePresence();
   }
 
-  private joinAsViewer(connection: RelayConnection, message: JoinMessage): void {
+  private async joinAsViewer(connection: RelayConnection, message: JoinMessage): Promise<void> {
     if (this.data.meta === null || this.now() - this.lastPresenter(this.data.meta) > JOIN_WINDOW) {
       this.refuse(connection, "room-not-found", "This presentation hasn't started, or has ended.");
       return;
@@ -465,6 +477,7 @@ export class LiveRoom {
       return;
     }
 
+    await this.data.loadLog();
     connection.info = { role: "viewer", participant, name: cleanName(message.name) };
     send(connection, this.hello(connection, "viewer"));
     this.sendAudience(connection, "viewer");
@@ -771,7 +784,7 @@ export class LiveRoom {
 
   private scheduleReactionsSave(): void {
     this.reactionsTimer ??= setTimeout(() => {
-      this.enqueue(() => this.saveReactions()).catch(() => {});
+      this.enqueue(() => this.saveReactions(), false).catch(() => {});
     }, REACTIONS_SAVE_DELAY);
   }
 

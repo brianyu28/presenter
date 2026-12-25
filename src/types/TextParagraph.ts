@@ -1,3 +1,4 @@
+import { defined } from "../utils/core/defined";
 import { TextUnit } from "./TextUnit";
 
 /** A line or paragraph of a text object that can be indented, spaced apart, or have a bullet. */
@@ -29,7 +30,7 @@ export function TextParagraph(
     marker: null,
     markerIndent: 0,
     spaceBefore: 0,
-    ...props,
+    ...defined(props),
     units: typeof content === "string" ? [content] : content,
   };
 }

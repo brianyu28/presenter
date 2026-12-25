@@ -67,7 +67,9 @@ function checkPresenterVersion(root: string): string | null {
   return null;
 }
 
-async function loadVite(root: string): Promise<typeof import("vite")> {
+type Vite = typeof import("vite");
+
+async function loadVite(root: string): Promise<Vite> {
   let vitePath: string;
   try {
     vitePath = createRequire(path.join(root, "package.json")).resolve("vite");
@@ -76,5 +78,11 @@ async function loadVite(root: string): Promise<typeof import("vite")> {
       cause,
     });
   }
-  return import(/* @vite-ignore */ pathToFileURL(vitePath).href);
+  // Older versions of Node.js load Vite's CommonJS build, which warns that it's deprecated unless
+  // this is set, and only has its functions on the default export
+  process.env["VITE_CJS_IGNORE_WARNING"] = "true";
+  const module: Vite & { readonly default?: Vite } = await import(
+    /* @vite-ignore */ pathToFileURL(vitePath).href
+  );
+  return module.default?.createServer === undefined ? module : module.default;
 }

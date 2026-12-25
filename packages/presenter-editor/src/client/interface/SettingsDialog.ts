@@ -10,7 +10,7 @@ import {
 } from "../../shared/settings";
 import { api } from "../api";
 import { closeOnBackdrop } from "./dialog";
-import { createElement } from "./dom";
+import { createElement, isEnter } from "./dom";
 
 export interface Versions {
   readonly editor: string;
@@ -333,7 +333,7 @@ export class SettingsDialog {
       placeholder: ending === null ? "Paste a key" : `Key ending in ${ending}`,
       spellcheck: false,
       onkeydown: (event) => {
-        if (event.key === "Enter") {
+        if (isEnter(event)) {
           saveButton.click();
         }
       },

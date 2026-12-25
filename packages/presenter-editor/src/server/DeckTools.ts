@@ -20,7 +20,13 @@ import {
 import { Located, parseSource } from "./ast";
 import { EditorError } from "./EditorError";
 import { SourceEditor } from "./SourceEditor";
-import { contains, findFiles, isCodeFile, readPackageJson } from "./fileSystem";
+import {
+  contains,
+  findFiles,
+  findInstalledPackage,
+  isCodeFile,
+  readPackageJson,
+} from "./fileSystem";
 import { PRESENTER } from "./presenterApi";
 import { IMAGE_FILES, MODEL_FILES, PublicFileKind } from "./PublicFiles";
 import { SourceFiles } from "./SourceFiles";
@@ -132,11 +138,12 @@ export class DeckTools {
    */
   async export(kind: ExportKind): Promise<{ file: string } | { missing: MissingPackages }> {
     const type = EXPORT_TYPES[kind];
-    const cli = path.join(this.files.root, "node_modules", PRESENTER.package, "dist", "cli.mjs");
+    const library = findInstalledPackage(this.files.root, PRESENTER.package);
+    const cli = library && path.join(library, "dist", "cli.mjs");
     if (type === undefined) {
       throw new EditorError("This presentation can't be exported that way.");
     }
-    if (!existsSync(cli)) {
+    if (cli === null || !existsSync(cli)) {
       throw new EditorError("This presentation's copy of Presenter.js can't export.");
     }
     if (this.isExporting) {

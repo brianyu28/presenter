@@ -482,13 +482,8 @@ export class AgentController {
         return;
       }
       const names = turn.putBack.map(({ file }) => file).join(", ");
-      const changes = turn.putBack.map((change) => ({
-        ...change,
-        before: change.after,
-        after: change.before,
-      }));
       const result = await this.editor.edits.save(async () => ({
-        history: await api.revertChanges({ changes }),
+        history: await api.bringBackChanges({ changes: turn.putBack }),
       }));
       if (result === null) {
         return;

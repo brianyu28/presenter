@@ -4,6 +4,7 @@ import path from "path";
 /** What's in a package's package.json, as far as the editor needs to know. */
 export interface PackageJson {
   readonly name?: string;
+  readonly version?: string;
   readonly dependencies?: Record<string, string>;
   readonly devDependencies?: Record<string, string>;
   readonly peerDependencies?: Record<string, string>;
@@ -88,6 +89,16 @@ export function findDirectoryWith(directory: string, name: string): string | nul
   }
   const parent = path.dirname(directory);
   return parent === directory ? null : findDirectoryWith(parent, name);
+}
+
+/**
+ * Returns where a package that a directory's code uses is installed. In a workspace, that can be
+ * in a `node_modules` folder above the directory, which every package in the workspace shares.
+ */
+export function findInstalledPackage(directory: string, name: string): string | null {
+  const location = path.join("node_modules", name);
+  const owner = findDirectoryWith(directory, location);
+  return owner && path.join(owner, location);
 }
 
 /** Returns when a file last changed, or null if it doesn't exist. */

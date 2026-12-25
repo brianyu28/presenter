@@ -12,6 +12,14 @@ export function createElement<K extends keyof HTMLElementTagNameMap>(
   return element;
 }
 
+/**
+ * Whether a key press is Enter to finish typing. With an input method, like the ones for Chinese
+ * and Japanese, Enter also chooses how to write what's being typed, which isn't finished yet.
+ */
+export function isEnter(event: KeyboardEvent): boolean {
+  return event.key === "Enter" && !event.isComposing && event.keyCode !== 229;
+}
+
 export function isTyping(target: EventTarget | null): boolean {
   return (
     target instanceof Element &&

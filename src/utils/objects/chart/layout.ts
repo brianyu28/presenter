@@ -50,9 +50,36 @@ export function getChartLayout(
 
   const roomX = chart.width - legend.insets.left - legend.insets.right;
   const roomY = chart.height - legend.insets.top - legend.insets.bottom;
+  const gap = fontSize * 0.4;
+  const names = data.categories.map(({ label }) => label);
+  const namesWidth = Math.max(0, ...names.map((name) => measureLabel(name).width));
+  // Long names beside horizontal bars wrap, rather than leaving little room for the chart, but
+  // only between words
+  const words = names.flatMap((name) => name.split(/\s+/));
+  const mostNamesWidth = Math.max(
+    chart.width * 0.4,
+    ...words.map((word) => Math.ceil(measureLabel(word).width)),
+  );
+  const hasEndValues = chart.showValues && chart.stacked !== "percent";
+  const getEndValuesWidth = () => {
+    const write = getValueWriter(chart, false, data);
+    const values = data.series.flatMap((series) => series.points.map((point) => point?.y ?? 0));
+    return Math.max(0, ...values.map((value) => measureLabel(write(value)).width)) + gap;
+  };
+
+  // Names beside horizontal bars, and values past their ends, leave less room for steps
+  let stepRoomX = roomX;
+  if (isHorizontal && !isPolar(chart.kind)) {
+    if (chart.showXLabels && data.xType === "category") {
+      stepRoomX -= Math.min(namesWidth, mostNamesWidth) + gap;
+    }
+    if (hasEndValues) {
+      stepRoomX -= getEndValuesWidth();
+    }
+  }
   // Fewer steps fit on a small axis, and labels take up more room from side to side
   const getSteps = (isAcross: boolean) =>
-    Math.min(6, Math.max(2, Math.round((isAcross ? roomX / 4.5 : roomY / 2.4) / fontSize)));
+    Math.min(6, Math.max(2, Math.round((isAcross ? stepRoomX / 4.5 : roomY / 2.4) / fontSize)));
 
   const { xRange, barDistance } = getXRange(chart, data, getSteps(!isHorizontal));
   const yRange = getYRange(chart, data, getSteps(isHorizontal));
@@ -71,7 +98,6 @@ export function getChartLayout(
     };
   }
 
-  const gap = fontSize * 0.4;
   const getTicksWidth = (range: AxisRange) =>
     Math.max(0, ...range.ticks.map((tick) => measureLabel(tick.label).width));
   const lineHeight = measureLabel("0").height;
@@ -94,11 +120,9 @@ export function getChartLayout(
   let xLabelRoom = 0;
 
   // Values are written past the ends of bars, unless they're inside
-  if (chart.showValues && chart.stacked !== "percent") {
+  if (hasEndValues) {
     if (isHorizontal) {
-      const write = getValueWriter(chart, false, data);
-      const values = data.series.flatMap((series) => series.points.map((point) => point?.y ?? 0));
-      right += Math.max(0, ...values.map((value) => measureLabel(write(value)).width)) + gap;
+      right += getEndValuesWidth();
     } else {
       top += fontSize * 1.1;
     }
@@ -130,14 +154,10 @@ export function getChartLayout(
 
   let nameWidth: number | null = null;
   let every = 1;
-  const names = data.categories.map(({ label }) => label);
-  const namesWidth = Math.max(0, ...names.map((name) => measureLabel(name).width));
   if (isHorizontal) {
     if (hasSideLabels && xRange === null) {
-      // Long names wrap rather than leaving little room for the chart
-      const mostWidth = chart.width * 0.4;
-      nameWidth = namesWidth > mostWidth ? mostWidth : null;
-      left += Math.min(namesWidth, mostWidth) + gap;
+      nameWidth = namesWidth > mostNamesWidth ? mostNamesWidth : null;
+      left += Math.min(namesWidth, mostNamesWidth) + gap;
       const slotHeight = (chart.height - top - bottom) / Math.max(1, names.length);
       if (slotHeight < lineHeight * 0.9) {
         every = Math.ceil(lineHeight / slotHeight);
@@ -254,7 +274,7 @@ function getPieNames(
       }
       // The narrowest that keeps the same number of lines, so that lines are about as long
       const { height } = measureLabel(label, { width: wrapWidth });
-      let [low, high] = [Math.max(...words.map(Math.ceil)) - 1, wrapWidth];
+      let [low, high] = [Math.max(...words.map(Math.ceil)), wrapWidth];
       for (let step = 0; step < 8; step++) {
         const width = (low + high) / 2;
         const isTooNarrow = measureLabel(label, { width }).height > height + 1;
@@ -337,6 +357,9 @@ function getXRange(
   const isUtc = data.xType === "time" && xs.every(isWholeUtcDay);
   let extent = createExtent(xs);
   const firstTime = data.xType === "time" ? (extent?.low ?? null) : null;
+  const times = data.xType === "time" ? [...xs].sort((a, b) => a - b) : [];
+  const shortestTime =
+    times.length > 1 ? Math.min(...times.slice(1).map((x, i) => x - times[i]!)) : null;
 
   // Bars are as wide as the space between them allows, with room for half of one at each end
   const barXs = getXs(data.series.filter(({ kind }) => kind === "bar")).sort((a, b) => a - b);
@@ -374,6 +397,7 @@ function getXRange(
       steps,
       firstTime,
       isUtc,
+      shortestTime,
       isPlain: true,
     }),
     barDistance,
@@ -427,6 +451,7 @@ function getYRange(chart: ChartProps, data: ReadChart, steps: number): AxisRange
     steps,
     firstTime: null,
     isUtc: false,
+    shortestTime: null,
     isPlain: false,
   });
 }

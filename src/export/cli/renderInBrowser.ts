@@ -14,6 +14,14 @@ const SCRIPT_ID = "virtual:presenter-export";
 /** Longest time to wait for the page to load in the browser, in milliseconds. */
 const LOAD_TIMEOUT = 60_000;
 
+/**
+ * Longest time to wait for the browser to send something once the page has loaded, in
+ * milliseconds. A page that has crashed sends nothing more, though the browser stays open. Only
+ * the browser's own time counts, to draw its next image, and not the time taken to save or encode
+ * the ones it has sent.
+ */
+const RESPONSE_TIMEOUT = 300_000;
+
 interface Options {
   readonly browserPath: string;
   readonly task: BrowserTask;
@@ -38,11 +46,21 @@ export async function renderInBrowser(
     () => fail(new Error("The presentation took too long to load in the browser.")),
     LOAD_TIMEOUT,
   );
+  let isLoaded = false;
+  let handlingCount = 0;
+  let responseTimeout: NodeJS.Timeout | undefined;
+  const waitForResponse = () => {
+    responseTimeout = setTimeout(
+      () => fail(new Error("The browser stopped responding before the export finished.")),
+      RESPONSE_TIMEOUT,
+    );
+  };
 
   const handleMessage = async (type: string, name: string, source: string, body: Buffer) => {
     switch (type) {
       case "loaded":
         clearTimeout(loadTimeout);
+        isLoaded = true;
         break;
       case "image":
         await onImage(name, body);
@@ -88,13 +106,22 @@ export async function renderInBrowser(
             try {
               const { pathname, searchParams } = new URL(request.url ?? "/", "http://localhost");
               if (request.method === "POST") {
-                const body = await readBody(request);
-                await handleMessage(
-                  pathname.slice(1),
-                  searchParams.get("name") ?? "",
-                  searchParams.get("source") ?? "",
-                  body,
-                );
+                clearTimeout(responseTimeout);
+                handlingCount++;
+                try {
+                  const body = await readBody(request);
+                  await handleMessage(
+                    pathname.slice(1),
+                    searchParams.get("name") ?? "",
+                    searchParams.get("source") ?? "",
+                    body,
+                  );
+                } finally {
+                  // The browser is waited for again once everything it has sent is dealt with
+                  if (--handlingCount === 0 && isLoaded) {
+                    waitForResponse();
+                  }
+                }
                 response.end();
                 return;
               }
@@ -151,6 +178,8 @@ export async function renderInBrowser(
   } finally {
     stopped.dispose();
     clearTimeout(loadTimeout);
+    isLoaded = false;
+    clearTimeout(responseTimeout);
     await closeBrowser(browser);
     await server.close();
     // The export is done, so a profile that can't be removed yet, like one the browser still has
@@ -203,7 +232,11 @@ async function readBody(request: IncomingMessage): Promise<Buffer> {
 }
 
 async function closeBrowser(browser: ChildProcess | null): Promise<void> {
-  if (browser === null || browser.exitCode !== null || browser.pid === undefined) {
+  if (browser === null || browser.pid === undefined) {
+    return;
+  }
+  // A browser that was killed has a signal instead of an exit code
+  if (browser.exitCode !== null || browser.signalCode !== null) {
     return;
   }
   const hasExited = new Promise((resolve) => browser.once("exit", resolve));

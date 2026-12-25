@@ -7,7 +7,7 @@ import { createExportContents } from "./tools/exports";
 import { createImagesContents } from "./tools/images";
 import { createModelsContents } from "./tools/models";
 import { createThemeContents } from "./tools/theme";
-import { Child, createElement } from "./dom";
+import { Child, createElement, isEnter } from "./dom";
 import { createIcon, IconName } from "./icons";
 import { createComponentList } from "./menu";
 
@@ -123,7 +123,7 @@ export class HeaderMenus {
       ariaLabel: "Search components",
       oninput: () => update(),
       onkeydown: (event) => {
-        if (event.key === "Enter") {
+        if (isEnter(event)) {
           // The key would otherwise also press whichever button is focused once the menu closes
           event.preventDefault();
           list.querySelector("button")?.click();

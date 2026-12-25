@@ -130,7 +130,8 @@ async function main() {
   // Use the name from the command, e.g. `npm create presenter my-presentation`, or ask for one
   const name = positionals.join(" ") || (await input(`${projectType} name: (${projectType}) `));
   const projectName = getPackageName(values.directory ?? name) || projectType;
-  const projectTitle = name.replace(/["\\<>&]/g, "").trim() || "Presentation";
+  // Templates escape the title for the kind of file that it's written to
+  const projectTitle = name.trim() || "Presentation";
   const projectDirectory = path.resolve(projectName);
 
   if (fs.existsSync(projectDirectory)) {
@@ -224,7 +225,7 @@ async function createRelay(
   const relaySecret = randomBytes(24).toString("base64url");
   writeTemplate(`relay-${platform}`, projectDirectory, {
     projectName,
-    projectTitle: name.replace(/["\\<>&]/g, "").trim() || "Presenter.js relay",
+    projectTitle: name.trim() || "Presenter.js relay",
     relaySecret,
   });
 
@@ -411,10 +412,10 @@ function addPrettier(projectDirectory: string): void {
 /** Converts a name to one that's valid for both a package and a directory. */
 function getPackageName(name: string): string {
   return name
-    .trim()
     .toLowerCase()
+    .replace(/[^a-z0-9._\s-]/g, "")
+    .trim()
     .replace(/\s+/g, "-")
-    .replace(/[^a-z0-9._-]/g, "")
     .replace(/^[._-]+/, "");
 }
 

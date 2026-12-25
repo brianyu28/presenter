@@ -52,9 +52,7 @@ export class DeckControls {
           renderer.previous(skipIntermediateBuilds);
         },
         onRenderSlide: (slideIndex, buildIndex, isReturning) => {
-          // Remember this slide/build so that a shortcut can go back to it
-          const { slide, build } = playback.position;
-          shortcutState.previousPosition = { slideIndex: slide, buildIndex: build };
+          const { slide } = playback.position;
           playback.goTo({ slide: slideIndex ?? slide, build: buildIndex }, isReturning);
         },
         onShowNavigator: () => showNavigator?.(),

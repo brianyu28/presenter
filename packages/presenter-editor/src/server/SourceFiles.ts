@@ -1,11 +1,13 @@
 import { existsSync, readFileSync, realpathSync, statSync } from "fs";
 import path from "path";
 
+import { findHiddenProtectedFiles, isProtected, PROTECTED_FILES } from "./agents/protectedFiles";
 import { parseSource } from "./ast";
 import {
   contains,
   findDirectoryWith,
   findFiles,
+  findInstalledPackage,
   getSubdirectories,
   isCodeFile,
   readPackageJson,
@@ -26,6 +28,9 @@ export interface Snapshot {
   readonly contents: Map<string, Buffer>;
   readonly large: Map<string, string>;
 }
+
+/** What's protected inside the directories of a presentation, where tools don't look for settings */
+const NESTED_PROTECTED_FILES = PROTECTED_FILES.filter((pattern) => pattern !== "*.config.*");
 
 /** Works out which files belong to a presentation, and which belong to libraries that it uses. */
 export class SourceFiles {
@@ -70,6 +75,25 @@ export class SourceFiles {
     return (
       !rest.some((part) => part === "node_modules" || part === ".git" || part === "..") &&
       this.isEditable(directory)
+    );
+  }
+
+  /**
+   * Whether a file is one that the editor leaves alone, like a settings file that runs as code when
+   * a tool loads it. Nothing that the presentation's own code could ask for should change one.
+   */
+  isProtected(file: string): boolean {
+    // A link is what it leads to, which is what changing it would change
+    const location = existsSync(file) ? realpathSync(file) : file;
+    if (!contains(this.root, location)) {
+      return isProtected(location);
+    }
+    const relativePath = path.relative(this.root, location);
+    // Tools only load settings like vite.config.ts from the top of the presentation's directory.
+    // Further in, a name like that is one of the presentation's own files.
+    return isProtected(
+      relativePath,
+      relativePath.includes(path.sep) ? NESTED_PROTECTED_FILES : PROTECTED_FILES,
     );
   }
 
@@ -120,8 +144,8 @@ export class SourceFiles {
     const directories = new Set<string>();
     const addDependencies = (user: string) => {
       for (const name of readPackage(user)?.dependencies ?? []) {
-        const link = findDirectoryWith(user, path.join("node_modules", name));
-        const directory = link && realpathSync(path.join(link, "node_modules", name));
+        const link = findInstalledPackage(user, name);
+        const directory = link && realpathSync(link);
         const isEditable = directory && this.isEditable(path.join(directory, "package.json"));
         if (directory && (name === "presenter" || isEditable) && !directories.has(directory)) {
           directories.add(directory);
@@ -143,7 +167,12 @@ export class SourceFiles {
   takeSnapshot(directories: string[]): Snapshot {
     const contents = new Map<string, Buffer>();
     const large = new Map<string, string>();
-    for (const file of new Set(directories.flatMap((directory) => findFiles(directory)))) {
+    // Settings in hidden directories are included, to tell whether they change
+    const files = directories.flatMap((directory) => [
+      ...findFiles(directory),
+      ...findHiddenProtectedFiles(directory),
+    ]);
+    for (const file of new Set(files)) {
       // A file that can't be read, or that's gone by now, is left out
       try {
         const { mtimeMs, size } = statSync(file);

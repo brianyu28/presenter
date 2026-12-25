@@ -2,7 +2,7 @@ import type { Color } from "presenter";
 
 import { ThemeGroup, ThemeValue } from "../../../shared/protocol";
 import { createColorInput, PaletteColor } from "../../panel/colorInput";
-import { createElement } from "../dom";
+import { createElement, isEnter } from "../dom";
 import { createIcon } from "../icons";
 import { createLoadingContents } from "./loading";
 
@@ -113,7 +113,7 @@ function createThemeFont(
     spellcheck: false,
     onchange: () => void onChange(value, JSON.stringify(input.value)),
     onkeydown: (event) => {
-      if (event.key === "Enter") {
+      if (isEnter(event)) {
         input.blur();
       }
     },

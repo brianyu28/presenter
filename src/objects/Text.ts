@@ -10,6 +10,7 @@ import { SlideObject } from "../types/SlideObject";
 import { TextContent } from "../types/TextContent";
 import { DEFAULT_TEXT_STYLE, TextStyle } from "../types/TextStyle";
 import { DEFAULT_VERTICAL_ALIGNMENT, VerticalAlignment } from "../types/VerticalAlignment";
+import { defined } from "../utils/core/defined";
 import { retypeText } from "../utils/interpolate/textInterpolators";
 
 /**
@@ -135,7 +136,7 @@ export function Text(
     x: 0,
     y: 0,
     ...DEFAULT_TEXT_STYLE,
-    ...(props as Partial<Text> | null),
+    ...defined(props as Partial<Text> | null),
   });
 }
 
@@ -168,7 +169,7 @@ Text.retype = (
   const props = typeof content === "number" ? { value: content } : { text: content, value: null };
   return Animate(text, props, {
     easing: Easing.LINEAR,
-    ...params,
+    ...defined(params),
     interpolators: [retypeText, ...(params.interpolators ?? [])],
   });
 };

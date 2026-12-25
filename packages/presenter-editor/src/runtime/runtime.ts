@@ -72,6 +72,8 @@ export class Runtime {
   private readonly activeCalls: SiteId[] = [];
   private readonly activeObjects: SlideObject[] = [];
   private isRecording = false;
+  /** How many canvases are being drawn, which is more than one if drawing one draws another */
+  private renderDepth = 0;
 
   constructor(private readonly host: RuntimeHost | null) {}
 
@@ -108,10 +110,14 @@ export class Runtime {
     return result;
   }
 
-  /** Puts together a list from what each of its elements adds to it. */
+  /**
+   * Puts together a list from what each of its elements adds to it. Lists that are made while a
+   * slide is drawn aren't kept: they're for objects that only last until the next time it's drawn,
+   * which aren't part of the presentation, and there'd be more of them with every frame.
+   */
   list(site: ListSite, elements: unknown[][], parentSite: ListSite | null): unknown[] {
     const items = elements.flat();
-    if (items.length > 0 && items.every(isListItem)) {
+    if (this.renderDepth === 0 && items.length > 0 && items.every(isListItem)) {
       this.lists.push({ site, parentSite, elements: elements as object[][] });
     }
     return items;
@@ -158,17 +164,25 @@ export class Runtime {
     };
 
     const renderCanvas = renderer.renderCanvas.bind(renderer);
+    const render: typeof renderCanvas = (...args) => {
+      this.renderDepth++;
+      try {
+        renderCanvas(...args);
+      } finally {
+        this.renderDepth--;
+      }
+    };
     renderer.renderCanvas = (canvas, ...args) => {
       // Other canvases are for previews in the navigator
       if (canvas !== renderer.state.canvas) {
-        renderCanvas(canvas, ...args);
+        render(canvas, ...args);
         return;
       }
 
       this.isRecording = true;
       this.drawings = new Map();
       try {
-        renderCanvas(canvas, ...args);
+        render(canvas, ...args);
       } finally {
         this.isRecording = false;
       }

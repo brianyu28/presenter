@@ -1,4 +1,12 @@
-import { getElapsedText } from "./format";
+import { getElapsedText, withExtension } from "./format";
+
+describe("withExtension", () => {
+  it("adds an extension unless the path already ends with it", () => {
+    expect(withExtension("Talk v1.0", ".pdf")).toBe("Talk v1.0.pdf");
+    expect(withExtension("slides.pdf", ".pptx")).toBe("slides.pdf.pptx");
+    expect(withExtension("Slides.PDF", ".pdf")).toBe("Slides.PDF");
+  });
+});
 
 describe("getElapsedText", () => {
   it("shows seconds alone under a minute", () => {

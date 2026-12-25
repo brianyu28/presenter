@@ -259,24 +259,29 @@ export function removeAnimations(
 }
 
 export function removeImports(output: MagicString, module: SourceModule, removed: Located[]): void {
-  const names = new Set(removed.flatMap((node) => getVariables(node).map(({ name }) => name)));
   const isRemoved = ({ end, start }: Located) =>
     removed.some((node) => node.start <= start && node.end >= end);
+  const names = new Set<string>();
   const usedNames = new Set<string>();
+  // Types count too, since an import can be used only as a type
+  const addNames = (root: Node, found: Set<string>, isSkipped: (node: Node) => boolean) =>
+    walk(root, (node, parent) => {
+      if (isSkipped(node)) {
+        return false;
+      }
+      if (isReference(node, parent) || isTypeName(node, parent)) {
+        found.add((node as { name: string }).name);
+      } else if (node.type === "JSXIdentifier") {
+        found.add(node.name);
+      }
+      return true;
+    });
+  for (const node of removed) {
+    addNames(node, names, () => false);
+  }
   for (const statement of module.ast.program.body) {
     if (statement.type !== "ImportDeclaration") {
-      walk(statement, (node, parent) => {
-        if (isRemoved(node as Located)) {
-          return false;
-        }
-        // Types count too, since an import can be used only as a type
-        if (isReference(node, parent) || isTypeName(node, parent)) {
-          usedNames.add((node as { name: string }).name);
-        } else if (node.type === "JSXIdentifier") {
-          usedNames.add(node.name);
-        }
-        return true;
-      });
+      addNames(statement, usedNames, (node) => isRemoved(node as Located));
     }
   }
 

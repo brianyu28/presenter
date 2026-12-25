@@ -3,6 +3,7 @@ import { Anchor, DEFAULT_ANCHOR } from "../types/Anchor";
 import { Color, DEFAULT_COLOR } from "../types/Color";
 import { ObjectType } from "../types/ObjectType";
 import { SlideObject } from "../types/SlideObject";
+import { defined } from "../utils/core/defined";
 
 export interface Rectangle extends SlideObject {
   readonly objectType: typeof ObjectType.RECTANGLE;
@@ -31,6 +32,6 @@ export function Rectangle(props: LiveProps<Rectangle> | null = null): Rectangle 
     width: 100,
     x: 0,
     y: 0,
-    ...(props as Partial<Rectangle> | null),
+    ...defined(props as Partial<Rectangle> | null),
   });
 }

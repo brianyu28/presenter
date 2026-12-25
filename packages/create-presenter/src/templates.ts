@@ -52,7 +52,7 @@ export function writeTemplate(
       writeFile(
         projectDirectory,
         templatePath.slice(prefix.length),
-        replaceParams(template, params),
+        replaceParams(template, params, templatePath),
       );
     }
   }
@@ -84,7 +84,9 @@ export function copyTemplate(
     const relativePath = path.relative(templateDirectory, filePath);
     const content = fs.readFileSync(filePath);
     if (relativePath === "package.json") {
-      const starter = JSON.parse(replaceParams(content.toString(), params)) as PackageJson;
+      const starter = JSON.parse(
+        replaceParams(content.toString(), params, relativePath),
+      ) as PackageJson;
       updatePackage(projectDirectory, (projectPackage) => mergePackage(projectPackage, starter));
       continue;
     }
@@ -93,7 +95,7 @@ export function copyTemplate(
     writeFile(
       projectDirectory,
       relativePath,
-      isText ? replaceParams(content.toString(), params) : content,
+      isText ? replaceParams(content.toString(), params, relativePath) : content,
     );
   }
 }
@@ -152,6 +154,29 @@ export function writeFile(
   fs.writeFileSync(path.join(directory, FILENAMES[base] ?? base), content);
 }
 
-export function replaceParams(template: string, params: Record<string, string>): string {
-  return template.replace(/{{\s*(\w+)\s*}}/g, (placeholder, name) => params[name] ?? placeholder);
+/**
+ * Replaces each `{{ name }}` in a file with the matching parameter, written so that the kind of file
+ * reads it as the same text: escaped for HTML, or for a double-quoted string in code and JSON.
+ */
+function replaceParams(template: string, params: Record<string, string>, filePath: string): string {
+  const extension = path.extname(filePath).toLowerCase();
+  const escape = /^\.html?$/.test(extension)
+    ? escapeHtml
+    : /^\.([cm]?[jt]sx?|jsonc?)$/.test(extension)
+      ? (text: string) => JSON.stringify(text).slice(1, -1)
+      : (text: string) => text;
+  return template.replace(/{{\s*(\w+)\s*}}/g, (placeholder, name) => {
+    const value = params[name];
+    return value === undefined ? placeholder : escape(value);
+  });
+}
+
+function escapeHtml(text: string): string {
+  const entities: Record<string, string> = {
+    "&": "&amp;",
+    "<": "&lt;",
+    ">": "&gt;",
+    '"': "&quot;",
+  };
+  return text.replace(/[&<>"]/g, (character) => entities[character] ?? character);
 }

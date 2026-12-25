@@ -11,6 +11,7 @@ import {
   lineText,
   newChars,
   normalizeCode,
+  normalizeWhitespace,
   type Row,
   rowsText,
   splitChars,
@@ -472,9 +473,11 @@ export function Code(source: string | StyledLines, props: Partial<CodeProps> = {
         text === "" ? [] : [{ start: 0, deleteCount: text.length, insert: "", newStart: 0 }],
       ),
     to: (code, options = {}) => editTo(parse(code), options),
-    replace: (target, text, options = {}) => editRange(view.find(target), text, options),
-    insert: (text, at, options = {}) => {
+    replace: (target, text, options = {}) =>
+      editRange(view.find(target), normalizeWhitespace(text, tabSize), options),
+    insert: (inserted, at, options = {}) => {
       const { indent, ...editOptions } = options;
+      const text = normalizeWhitespace(inserted, tabSize);
       const point = view.pointOf(at);
       const place = (defaultIndent: number) =>
         indent === undefined ? indentText(text, defaultIndent) : setIndent(text, indent);

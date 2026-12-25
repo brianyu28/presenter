@@ -34,6 +34,11 @@ export class EditHistory {
     return this.editor.edits.run(action, { canRunWithoutPresentation: true });
   }
 
+  /** Whether the presentation is reloading because something was undone or redone. */
+  get isChanging(): boolean {
+    return this.slidesBeforeChange !== null;
+  }
+
   /** Returns a slide that undoing or redoing changed, if none of it was on the current one. */
   takeChangedSlide({ presentation }: Session): number | null {
     const before = this.slidesBeforeChange;

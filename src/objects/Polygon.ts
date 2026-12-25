@@ -3,6 +3,7 @@ import { Color, DEFAULT_COLOR } from "../types/Color";
 import { ObjectType } from "../types/ObjectType";
 import { Position } from "../types/Position";
 import { SlideObject } from "../types/SlideObject";
+import { defined } from "../utils/core/defined";
 
 export interface Polygon extends SlideObject {
   readonly objectType: typeof ObjectType.POLYGON;
@@ -25,6 +26,6 @@ export function Polygon(props: LiveProps<Polygon> | null = null): Polygon {
       { x: 100, y: 100 },
     ],
     fillColor: DEFAULT_COLOR,
-    ...(props as Partial<Polygon> | null),
+    ...defined(props as Partial<Polygon> | null),
   });
 }

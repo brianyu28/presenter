@@ -178,6 +178,10 @@ export class ObjectInsertion {
     const didSucceed = await edits.send(() => request(call.id), {
       isCorrect: ({ presentation }) =>
         presentation.slides[slideIndex]!.objects.length >= objects.length + count,
+      // A template that's given objects can show those in place of its own
+      ...(call.callee !== "Slide" && {
+        failure: `${call.callee} sets this slide’s objects itself, so that was undone. Add objects in ${call.callee}’s code, or to a slide made with Slide.`,
+      }),
       selection: Array.from({ length: count }, (_, index) => ({
         slideIndex,
         childIndices: [newIndex + index],

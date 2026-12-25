@@ -89,8 +89,11 @@ const CHARACTER_BY_PIECE: Readonly<Record<string, string>> = {
  * be drawn in any color without loading it as an image.
  */
 export function getEquationLayout<N>(reader: SvgReader<N>, svg: N): EquationLayout {
+  // An equation with a tag, like `\tag{1}`, is as wide as the page it's on, so its SVG says how much
+  // room it needs at least rather than how large it is
+  const fullWidthBox = (reader.getAttribute(svg, "viewBox") ?? null) === null;
   const [left = 0, top = 0, width = 0, height = 0] = getNumbers(
-    reader.getAttribute(svg, "viewBox"),
+    reader.getAttribute(svg, fullWidthBox ? "data-mjx-viewBox" : "viewBox"),
   );
   const shapes: EquationShape[] = [];
   const parts: EquationPart[] = [];
@@ -142,7 +145,12 @@ export function getEquationLayout<N>(reader: SvgReader<N>, svg: N): EquationLayo
 
     let { clip, transform } = inherited;
     if (kind === "svg" && node !== svg) {
-      ({ clip, transform } = enterNestedSvg(attribute, transform, clip));
+      ({ clip, transform } = enterNestedSvg(
+        attribute,
+        transform,
+        clip,
+        fullWidthBox ? { left, width } : null,
+      ));
     }
     transform = multiplyTransforms(transform, parseTransform(attribute("transform")));
 
@@ -289,6 +297,8 @@ function enterNestedSvg(
   attribute: (name: string) => string | null,
   outerTransform: EquationTransform,
   outerClip: Box | null,
+  /** The room that an equation with a tag has, which its SVGs place the equation and the tag in. */
+  room: { left: number; width: number } | null,
 ): { transform: EquationTransform; clip: Box | null } {
   const [x, y] = [Number(attribute("x") ?? 0), Number(attribute("y") ?? 0)];
   const [viewLeft = 0, viewTop = 0, viewWidth = 0, viewHeight = 0] = getNumbers(
@@ -298,7 +308,17 @@ function enterNestedSvg(
   const height = Number(attribute("height") ?? NaN);
   // Sizes like 100% are for what's around the equation on a web page
   if (!(viewWidth > 0 && viewHeight > 0 && width > 0 && height > 0)) {
-    return { transform: multiplyTransforms(outerTransform, [1, 0, 0, 1, x, y]), clip: outerClip };
+    // The equation is in the middle of its room and the tag is at an edge of it
+    const side = /^x(Min|Mid|Max)/.exec(attribute("preserveAspectRatio") ?? "")?.[1];
+    const along = side === "Min" ? 0 : side === "Max" ? 1 : 0.5;
+    const shift =
+      room === null || side === undefined
+        ? 0
+        : room.left + room.width * along - (viewLeft + viewWidth * along);
+    return {
+      transform: multiplyTransforms(outerTransform, [1, 0, 0, 1, x + shift, y]),
+      clip: outerClip,
+    };
   }
   const [scaleX, scaleY] = [width / viewWidth, height / viewHeight];
   return {

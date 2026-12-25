@@ -3,6 +3,7 @@ import { Anchor, DEFAULT_ANCHOR } from "../types/Anchor";
 import { Color, DEFAULT_COLOR } from "../types/Color";
 import { ObjectType } from "../types/ObjectType";
 import { SlideObject } from "../types/SlideObject";
+import { defined } from "../utils/core/defined";
 import { MATHJAX_TYPESETTER } from "./mathjax/MathJaxTypesetter";
 import { EquationTypesetter } from "./types/EquationTypesetter";
 
@@ -48,6 +49,6 @@ export function Equation(latex: string, props: EquationProps | null = null): Equ
     typesetter: MATHJAX_TYPESETTER,
     x: 0,
     y: 0,
-    ...(props as Partial<Equation> | null),
+    ...defined(props as Partial<Equation> | null),
   });
 }

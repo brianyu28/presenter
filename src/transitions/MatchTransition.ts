@@ -1,6 +1,7 @@
 import { Easing } from "../types/Easing";
 import { EasingFunction } from "../types/EasingFunction";
 import { TransitionType } from "../types/TransitionType";
+import { defined } from "../utils/core/defined";
 
 /** Moves the objects that two slides share from one slide to the next, and fades the rest. */
 export interface MatchTransition {
@@ -19,5 +20,5 @@ export interface MatchTransition {
 export function MatchTransition(
   props: Partial<Omit<MatchTransition, "type">> | null = null,
 ): MatchTransition {
-  return { type: TransitionType.MATCH, duration: 1000, easing: Easing.CUBIC, ...props };
+  return { type: TransitionType.MATCH, duration: 1000, easing: Easing.CUBIC, ...defined(props) };
 }

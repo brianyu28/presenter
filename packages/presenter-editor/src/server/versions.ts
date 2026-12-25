@@ -1,5 +1,5 @@
-import { existsSync, readFileSync } from "fs";
-import path from "path";
+import { findInstalledPackage, readPackageJson } from "./fileSystem";
+import { PRESENTER } from "./presenterApi";
 
 /** The editor's own version, filled in by the build */
 declare const __EDITOR_VERSION__: string;
@@ -14,12 +14,8 @@ export const MINIMUM_VERSION = "0.13";
 
 /** Returns the version of Presenter.js that a presentation has installed, if it has one. */
 export function readPresenterVersion(root: string): string | null {
-  const packagePath = path.join(root, "node_modules/presenter/package.json");
-  if (!existsSync(packagePath)) {
-    return null;
-  }
-  const { version } = JSON.parse(readFileSync(packagePath, "utf8")) as { version: string };
-  return version;
+  const directory = findInstalledPackage(root, PRESENTER.package);
+  return (directory && readPackageJson(directory)?.version) ?? null;
 }
 
 /**

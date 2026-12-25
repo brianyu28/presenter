@@ -252,10 +252,11 @@ export class TextEditor {
     // Shortcuts are for what's on the slide, rather than for the text
     event.stopPropagation();
     if (event.key === "Escape") {
-      // This also closes menus, such as the one for colors
+      // This also closes menus, such as the one for colors. Otherwise it's a way to finish, and
+      // keeps what was typed, which couldn't be brought back.
       if (this.current?.element.querySelector(":popover-open") === null) {
         event.preventDefault();
-        this.close(false);
+        this.close(true);
       }
     } else if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
       event.preventDefault();

@@ -3,6 +3,8 @@ import { Anchor, DEFAULT_ANCHOR } from "../types/Anchor";
 import { Color } from "../types/Color";
 import { ObjectType } from "../types/ObjectType";
 import { SlideObject } from "../types/SlideObject";
+import { checkListItems } from "../utils/core/checkListItems";
+import { defined } from "../utils/core/defined";
 
 export interface Group extends SlideObject {
   readonly objectType: typeof ObjectType.GROUP;
@@ -47,6 +49,7 @@ export function Group(
   objects: SlideObject[],
   props: LiveProps<Omit<Group, "objects">> | null = null,
 ): Group {
+  checkListItems(objects, "a group", true);
   return SlideObject({
     objectType: ObjectType.GROUP,
     anchor: DEFAULT_ANCHOR,
@@ -68,6 +71,6 @@ export function Group(
     width: 0,
     x: 0,
     y: 0,
-    ...(props as Partial<Group> | null),
+    ...defined(props as Partial<Group> | null),
   });
 }

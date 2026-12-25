@@ -101,6 +101,7 @@ export const api = {
   readCode: (body: Body<"readCode">) => request("readCode", body),
   saveCode: (body: Body<"saveCode">) => request("saveCode", body),
   revertChanges: (body: Body<"revertChanges">) => request("revertChanges", body),
+  bringBackChanges: (body: Body<"bringBackChanges">) => request("bringBackChanges", body),
   getConversations: () => request("getConversations", {}),
   saveConversation: (body: Body<"saveConversation">) => request("saveConversation", body),
   submitPicture: (body: Body<"submitPicture">) => request("submitPicture", body),

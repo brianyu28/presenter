@@ -1,5 +1,6 @@
 import { Color } from "../../types/Color";
 import { SlideObject } from "../../types/SlideObject";
+import { defined } from "../../utils/core/defined";
 import { ThreeModelTarget } from "./ThreeModelTarget";
 import { ThreeObjectType } from "./ThreeObjectType";
 
@@ -20,6 +21,6 @@ export function ThreeModelMaterial(
     presenterId: null,
     materialColor: null,
     wireframe: false,
-    ...props,
+    ...defined(props),
   });
 }

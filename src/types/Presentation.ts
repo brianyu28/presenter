@@ -1,3 +1,4 @@
+import { defined } from "../utils/core/defined";
 import { Color } from "./Color";
 import { Resources } from "./Resources";
 import { Size } from "./Size";
@@ -39,6 +40,6 @@ export function Presentation(props: Partial<Presentation> | null = null): Presen
     resources: {
       images: {},
     },
-    ...props,
+    ...defined(props),
   };
 }

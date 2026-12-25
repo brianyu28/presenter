@@ -1,6 +1,7 @@
 import { LiveProps } from "../../live/values/LiveValue";
 import { Color } from "../../types/Color";
 import { SlideObject } from "../../types/SlideObject";
+import { defined } from "../../utils/core/defined";
 import { THREE_MESH_DEFAULTS } from "./ThreeMesh";
 import { ThreeModelTarget } from "./ThreeModelTarget";
 import { ThreeObjectType } from "./ThreeObjectType";
@@ -47,6 +48,6 @@ export function ThreeModelNode(props: LiveProps<ThreeModelNode> | null = null): 
     scaleZ: THREE_MESH_DEFAULTS.scaleZ,
     materialColor: null,
     wireframe: THREE_MESH_DEFAULTS.wireframe,
-    ...(props as Partial<ThreeModelNode> | null),
+    ...defined(props as Partial<ThreeModelNode> | null),
   });
 }

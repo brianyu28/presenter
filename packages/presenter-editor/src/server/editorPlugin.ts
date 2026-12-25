@@ -152,7 +152,7 @@ export function editorPlugin(root: string): Plugin {
         file: realFile,
         displayPath: path.relative(files.root, realFile),
         code: readFileSync(realFile, "utf8"),
-        isEditable: files.isEditable(realFile),
+        isEditable: files.isEditable(realFile) && !files.isProtected(realFile),
       };
     },
     saveCode: ({ before, code, file: savedFile }) => {
@@ -213,6 +213,7 @@ export function editorPlugin(root: string): Plugin {
       }
       return editor.revert(fileChanges);
     },
+    bringBackChanges: ({ changes }) => agentRunner.bringBack(changes),
     getConversations: () => conversationStore.getAll(),
     saveConversation: ({ conversation }) => {
       conversationStore.save(conversation);
@@ -323,12 +324,29 @@ export function editorPlugin(root: string): Plugin {
           next();
           return;
         }
-        if (!isLocalHost(request.headers.host)) {
+        // Requests over HTTP/2 name the host they're for in another header
+        const authority = request.headers[":authority"];
+        const host =
+          request.headers.host ?? (typeof authority === "string" ? authority : undefined);
+        if (!isLocalHost(host)) {
           send(response, 403, "text/plain", "Only available from this computer");
           return;
         }
-
         const name = url.pathname.slice(EDITOR_PATH.length);
+        // Vite lets pages from other servers on this computer read what it serves, which mustn't
+        // include the editor's page, since that has the token. Agents aren't pages, and have a
+        // token of their own.
+        response.removeHeader("Access-Control-Allow-Origin");
+        const { origin } = request.headers;
+        if (
+          name !== MCP_PATH &&
+          origin !== undefined &&
+          (!URL.canParse(origin) || new URL(origin).host !== host)
+        ) {
+          send(response, 403, "text/plain", "Only available from the editor’s own page");
+          return;
+        }
+
         const contentType = ASSETS[name];
         if (name === "") {
           send(response, 200, "text/html", getEditorPage(token, server.config.base, files.root));

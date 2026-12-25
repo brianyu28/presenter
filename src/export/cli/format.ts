@@ -6,6 +6,11 @@ export function getDisplayPath(filename: string): string {
   return relativePath.startsWith("..") ? filename : relativePath;
 }
 
+/** Adds a file extension like `.pdf` to a path, unless the path already ends with it. */
+export function withExtension(filename: string, extension: string): string {
+  return filename.toLowerCase().endsWith(extension) ? filename : filename + extension;
+}
+
 /**
  * Writes a time in a video like a clock does, like `1:05.25`, which `--from` and `--to` accept. It's
  * rounded down to the hundredth of a second, so that `--from` at that time includes the frame there.

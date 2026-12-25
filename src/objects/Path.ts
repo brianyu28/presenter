@@ -4,6 +4,7 @@ import { Color, DEFAULT_COLOR } from "../types/Color";
 import { ObjectType } from "../types/ObjectType";
 import { SlideObject } from "../types/SlideObject";
 import { Transparent } from "../utils/color/Transparent";
+import { defined } from "../utils/core/defined";
 import { getPathLength } from "../utils/objects/path/getPathLength";
 
 export interface Path extends SlideObject {
@@ -25,8 +26,8 @@ export interface Path extends SlideObject {
   readonly path: string;
 
   /**
-   * Length of `path`. Always measured when a Path is created, and remeasured while rendering if an
-   * animation changes `path`.
+   * Length of `path`, or of its longest stroke if it has several. Always measured when a Path is
+   * created, and remeasured while rendering if an animation changes `path`.
    */
   readonly pathLength: number;
 
@@ -60,7 +61,7 @@ export function Path(props: LiveProps<Path> | null = null): Path {
     width,
     x: 0,
     y: 0,
-    ...(rest as Partial<Path>),
+    ...defined(rest as Partial<Path>),
     // Not overridable, since props copied from another Path would include that path's length
     pathLength: isLiveValue(pathDescription)
       ? pathDescription.map(getPathLength)

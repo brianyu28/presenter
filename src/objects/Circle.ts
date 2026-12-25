@@ -3,6 +3,7 @@ import { Anchor } from "../types/Anchor";
 import { Color, DEFAULT_COLOR } from "../types/Color";
 import { ObjectType } from "../types/ObjectType";
 import { SlideObject } from "../types/SlideObject";
+import { defined } from "../utils/core/defined";
 
 const DEFAULT_CIRCLE_RADIUS = 50;
 
@@ -30,6 +31,6 @@ export function Circle(props: LiveProps<Circle> | null = null): Circle {
     radius: DEFAULT_CIRCLE_RADIUS,
     x: 0,
     y: 0,
-    ...(props as Partial<Circle> | null),
+    ...defined(props as Partial<Circle> | null),
   });
 }

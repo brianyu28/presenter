@@ -19,17 +19,21 @@ import {
 } from "../utils/getImageExportFrames";
 import { getUnifiedContext } from "../utils/getUnifiedContext";
 import { loadPresentationImages } from "../utils/loadPresentationImages";
+import { removeLaterImages } from "../utils/removeLaterImages";
 import { ImageRendererProps } from "./types/ImageRendererProps";
 import { IMAGE_RENDERER_DEFAULT_STATE, ImageRendererState } from "./types/ImageRendererState";
 
 export class ImageRenderer {
   props: ImageRendererProps;
   state: ImageRendererState;
+  /** Whether images get the names that exports give them, rather than the caller's own */
+  private readonly hasOwnFilenames: boolean;
 
   constructor(props: Partial<ImageRendererProps>) {
     const { objectRenderers, imageFormat = "png", ...rest } = props;
     // Counting the images takes a moment, so it's only done if they're named
     let imageCount: number | undefined;
+    this.hasOwnFilenames = rest.getFilenameForImage !== undefined;
     this.props = {
       presentation: Presentation(),
       imageFormat,
@@ -52,13 +56,18 @@ export class ImageRenderer {
     this.state = { ...IMAGE_RENDERER_DEFAULT_STATE };
   }
 
-  /** Saves an image of each frame in a directory, starting with a frame's number if one is given. */
+  /**
+   * Saves an image of each frame in a directory, starting with a frame's number if one is given.
+   * When the whole presentation is saved, images that a longer one left there before are removed.
+   */
   async save(directoryName: string, startImageIndex: number = 0): Promise<void> {
-    const { getFilenameForImage, logFrequency } = this.props;
+    const { getFilenameForImage, logFrequency, selection } = this.props;
     const getPath = (imageIndex: number) =>
       path.join(directoryName, getFilenameForImage(imageIndex));
+    let imageCount = 0;
 
     await this.renderEach(async ({ imageIndex, repeatOf }, image) => {
+      imageCount = imageIndex + 1;
       const filename = getPath(imageIndex);
       await mkdir(path.dirname(filename), { recursive: true });
       if (repeatOf === null) {
@@ -71,6 +80,10 @@ export class ImageRenderer {
         console.log(`Rendered image ${imageIndex}: ${filename}`);
       }
     }, startImageIndex);
+
+    if (selection === null && imageCount > 0 && !this.hasOwnFilenames) {
+      await removeLaterImages(directoryName, imageCount, getFilenameForImage);
+    }
   }
 
   /**

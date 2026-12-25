@@ -62,8 +62,11 @@ function heaviestCommonSubsequence<T>(
   return pairs;
 }
 
-/** Newlines, runs of spaces, words, and single punctuation characters. */
-const TOKEN_PATTERN = /\n|[ \t]+|\w+|[^\w\s]/gu;
+/**
+ * Newlines, runs of spaces, words, and any other single character, like punctuation or a
+ * non-breaking space. Every character is in a token, so that tokens' places in the text add up.
+ */
+const TOKEN_PATTERN = /\n|[ \t]+|\w+|[^\w \t\n]/gu;
 
 function tokenize(text: string): string[] {
   return text.match(TOKEN_PATTERN) ?? [];

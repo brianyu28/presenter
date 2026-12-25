@@ -2,6 +2,7 @@ import { LiveProps } from "../live/values/LiveValue";
 import { Anchor, DEFAULT_ANCHOR } from "../types/Anchor";
 import { ObjectType } from "../types/ObjectType";
 import { SlideObject } from "../types/SlideObject";
+import { defined } from "../utils/core/defined";
 
 export interface Mask extends SlideObject {
   readonly objectType: typeof ObjectType.MASK;
@@ -30,6 +31,6 @@ export function Mask(
     width: 100,
     x: 0,
     y: 0,
-    ...(props as Partial<Mask> | null),
+    ...defined(props as Partial<Mask> | null),
   });
 }

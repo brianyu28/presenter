@@ -185,6 +185,7 @@ function getArguments({
     ...(model === null ? [] : [`--model=${model}`]),
     ...(effort === null ? [] : [`--effort=${effort}`]),
     ...editableDirectories.map((directory) => `--add-dir=${directory}`),
+    // Packages that a workspace installs above the presentation are in the readable directories
     "--allowed-tools=Read(node_modules/**)",
     ...readableDirectories.flatMap((directory) => [
       `--allowed-tools=Read(${getRulePath(directory)})`,

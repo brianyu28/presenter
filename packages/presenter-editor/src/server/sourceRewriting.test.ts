@@ -304,6 +304,15 @@ describe("undoing changes to files", () => {
     expect(() => editor.saveTypedCode(file, "const a = 1;\n", "const a = 3;\n")).toThrow();
     expect(readFileSync(file, "utf8")).toBe("const a = 2;\n");
   });
+
+  it("refuses to change settings files, which run as code outside of the presentation", () => {
+    const file = path.join(root, "vite.config.ts");
+    writeFileSync(file, "export default {};\n");
+    const change = { file, before: "export default { a: 1 };\n", after: "export default {};\n" };
+    expect(() => editor.saveTypedCode(file, change.after, change.before)).toThrow(/settings file/);
+    expect(() => editor.revert([change])).toThrow(/settings file/);
+    expect(readFileSync(file, "utf8")).toBe("export default {};\n");
+  });
 });
 
 describe("editing lists in files", () => {

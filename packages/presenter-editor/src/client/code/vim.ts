@@ -461,14 +461,19 @@ export class Vim {
       const object = findTextObject(text, position, motionKeys[0], motionKeys[1]!);
       range = object && { ...object, isLinewise: false };
     } else {
-      // cw changes to the end of the word, like ce, rather than taking the space after it too
-      const motion =
-        operator === "c" && /^[wW]$/.test(motionKeys[0]!) && !/\s/.test(text[position] ?? " ")
-          ? motionKeys[0] === "w"
-            ? "e"
-            : "E"
-          : motionKeys[0]!;
-      const target = this.findTarget(motion, motionKeys.slice(1), total, true);
+      // cw changes to the end of the word, like ce, rather than taking the space after it too. On
+      // the word's last character that's only the character itself, where ce would go on to the
+      // next word, so the end is looked for from the character before.
+      const isWordChange =
+        operator === "c" && /^[wW]$/.test(motionKeys[0]!) && !/\s/.test(text[position] ?? " ");
+      const motion = isWordChange ? (motionKeys[0] === "w" ? "e" : "E") : motionKeys[0]!;
+      const target = this.findTarget(
+        motion,
+        motionKeys.slice(1),
+        total,
+        true,
+        isWordChange ? position - 1 : position,
+      );
       if (target === "pending") {
         return "pending";
       }
@@ -710,10 +715,10 @@ export class Vim {
     rest: string[],
     count: number | null,
     isForOperator: boolean,
+    position = this.head,
   ): Target | "pending" | null {
     const times = count ?? 1;
     const text = this.input.value;
-    const position = this.head;
     const lineStart = getLineStart(text, position);
     const lineEnd = getLineEnd(text, position);
     const repeatMotion = (move: (from: number) => number) => {
