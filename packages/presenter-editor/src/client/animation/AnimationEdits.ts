@@ -319,7 +319,9 @@ export class AnimationEdits {
       main === null ? { calls: [], item: null } : source.getReference(main),
     );
     const isRevealed =
-      build.canRevealObjects && (animation.type === "FadeIn" || animation.type === "Draw");
+      animation.type === "Show"
+        ? build.canShowRevealObjects
+        : build.canRevealObjects && (animation.type === "FadeIn" || animation.type === "Draw");
     const start =
       startKey === null || main === null
         ? null

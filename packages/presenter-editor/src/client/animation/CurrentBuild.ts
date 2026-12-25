@@ -49,6 +49,16 @@ export class CurrentBuild {
     return this.editor.session?.runtime.library?.Draw !== undefined;
   }
 
+  /** Whether objects are hidden by themselves until a `Show`, which is newer than for `FadeIn`. */
+  get canShowRevealObjects(): boolean {
+    const library = this.editor.session?.runtime.library;
+    return (
+      library?.Show !== undefined &&
+      library.Rectangle !== undefined &&
+      library.Show(library.Rectangle()).reveals !== undefined
+    );
+  }
+
   /** What happens in the current build. */
   get parts(): Animation[] {
     return getParts(this.editor.slide?.animations[this.editor.position.buildIndex - 1]);

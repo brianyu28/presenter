@@ -12,6 +12,9 @@ export interface Update<T extends SlideObject> extends BaseUnitSlideAnimation {
   readonly props: LiveProps<Omit<T, "objectType">>;
   /** Time to wait before the change, in milliseconds, like an `Animate`'s delay. */
   readonly delay: number;
+
+  /** The property that this shows an object with, for `Show`. It works like an `Animate`'s. */
+  readonly reveals?: "opacity" | "drawn";
 }
 
 export type UpdateParams<T extends SlideObject> = Partial<Omit<Update<T>, "object" | "props">>;

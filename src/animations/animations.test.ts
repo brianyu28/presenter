@@ -11,7 +11,9 @@ import { getObjectState } from "../utils/presentation/getObjectState";
 import { Draw } from "./Draw";
 import { FadeIn } from "./FadeIn";
 import { FadeOut } from "./FadeOut";
+import { Hide } from "./Hide";
 import { Sequence } from "./Sequence";
+import { Show } from "./Show";
 
 function getSpans(build: SlideAnimation): number[][] {
   return getAnimationSchedule(build).map(({ changeTime, endTime }) => [changeTime, endTime]);
@@ -67,6 +69,8 @@ test("objects start hidden if the first change to what hides them is an animatio
     opacity: 0,
     drawn: 0,
   });
+  expect(getStart(line, [Show(line)])).toMatchObject({ opacity: 0 });
+  expect(getStart(line, [Hide(line), Show(line)])).toBe(line);
   // Written first, but it happens after the line fades out
   expect(getStart(line, [[FadeIn(line, { delay: 600 }), FadeOut(line)]])).toBe(line);
   expect(getStart(line, [Animate(line, { opacity: 1, drawn: 1 })])).toBe(line);
