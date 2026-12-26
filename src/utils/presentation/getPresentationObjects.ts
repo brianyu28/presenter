@@ -16,6 +16,7 @@ import { getObjectChildren } from "./getObjectChildren";
 import { getInitialObjectState } from "./getObjectState";
 
 interface FoundObjects {
+  readonly bySlide: readonly (readonly SlideObject[])[];
   readonly objects: readonly SlideObject[];
   readonly slides: Presentation["slides"];
   readonly version: string;
@@ -30,26 +31,37 @@ const found = new WeakMap<Presentation, FoundObjects>();
  * Useful for finding all of the content that a presentation can show.
  */
 export function getPresentationObjects(presentation: Presentation): readonly SlideObject[] {
+  return findObjects(presentation).objects;
+}
+
+/** Returns the same objects as `getPresentationObjects`, separately for each slide. */
+export function getObjectsBySlide(presentation: Presentation): FoundObjects["bySlide"] {
+  return findObjects(presentation).bySlide;
+}
+
+function findObjects(presentation: Presentation): FoundObjects {
   const previous = found.get(presentation);
   if (previous?.slides === presentation.slides && previous.version === getVersion()) {
-    return previous.objects;
+    return previous;
   }
 
-  const objects = findObjects(presentation);
+  const bySlide = findObjectsBySlide(presentation);
+  const objects = bySlide.flat();
   if (objects.some(isComputedObject)) {
     invalidateDrawings();
   }
-  found.set(presentation, { objects, slides: presentation.slides, version: getVersion() });
-  return objects;
+  const current = { bySlide, objects, slides: presentation.slides, version: getVersion() };
+  found.set(presentation, current);
+  return current;
 }
 
 function getVersion(): string {
   return `${getDrawingVersion()}:${liveStore.version}`;
 }
 
-function findObjects(presentation: Presentation): SlideObject[] {
+function findObjectsBySlide(presentation: Presentation): SlideObject[][] {
   const { size, slides } = presentation;
-  return slides.flatMap((slide, slideIndex) => {
+  return slides.map((slide, slideIndex) => {
     const objectState = getInitialObjectState(slide);
     // Variables are what they are once each build finishes
     const findAt = (buildIndex: number, find: () => Generator<SlideObject>) =>

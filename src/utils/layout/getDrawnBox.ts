@@ -38,7 +38,8 @@ function getObjectBox(originalObject: SlideObject, options: ExpandOptions): Boun
 
   const kind = getObjectKind(object);
   const box = kind?.getOverflow && kind.getBounds(object, options, originalObject);
-  return box ? expandBox(box, kind.getOverflow(object, options)) : null;
+  const overflow = box && kind.getOverflow(object, options, originalObject);
+  return box && overflow != null ? expandBox(box, overflow) : null;
 }
 
 function expandBox(box: BoundingBox, distance: number): BoundingBox {

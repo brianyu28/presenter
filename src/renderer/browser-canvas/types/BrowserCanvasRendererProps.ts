@@ -19,6 +19,12 @@ export interface BrowserCanvasRendererProps {
   readonly renderResolution?: number;
 
   /**
+   * Whether to wait for every image to load before starting. By default, the presentation starts
+   * once the images on its first slide are ready, and the rest load in the background.
+   */
+  readonly loadAllImagesBeforePresenting?: boolean;
+
+  /**
    * Makes the presentation live, for a phone remote and audience responses: `true`, or options such
    * as a relay's `url`. Presentations aren't live unless this is set.
    */

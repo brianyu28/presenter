@@ -8,6 +8,7 @@ import type { Arrow } from "../../objects/Arrow";
 import type { Circle } from "../../objects/Circle";
 import type { Image } from "../../objects/Image";
 import type { Line } from "../../objects/Line";
+import type { Path } from "../../objects/Path";
 import type { Polygon } from "../../objects/Polygon";
 import type { Rectangle } from "../../objects/Rectangle";
 import type { SVG } from "../../objects/SVG";
@@ -31,6 +32,7 @@ import { animateEquation, getEquationBounds } from "./equation/equationTransitio
 import { getGroupBounds } from "./group/groupLayout";
 import { animateImage, getImageSize } from "./image/imageSize";
 import { animateLine, isConnectedLine } from "./line/connectedLines";
+import { getPathOverflow, MAX_CORNER_REACH } from "./path/getPathOverflow";
 
 /** What sets a kind of object apart from the others, besides how it's drawn. */
 interface ObjectKind {
@@ -41,8 +43,12 @@ interface ObjectKind {
     originalObject: SlideObject,
   ) => BoundingBox | null;
 
-  /** Returns the furthest that it can be drawn past its box. Left out if that isn't known. */
-  readonly getOverflow?: (object: any, options: ExpandOptions) => number;
+  /** Returns the furthest that it can be drawn past its box, or `null` if that isn't known. */
+  readonly getOverflow?: (
+    object: any,
+    options: ExpandOptions,
+    originalObject: SlideObject,
+  ) => number | null;
 
   /** Returns how it is partway through an animation, if it does more than blend each property. */
   readonly animate?: (
@@ -140,12 +146,14 @@ const OBJECT_KINDS: Readonly<Record<ObjectType | ThreeObjectType, ObjectKind>> =
   [ObjectType.LINE]: { ...LINE, getOverflow: ({ width }: Line) => width },
   [ObjectType.LIVE_INPUT]: UNDRAWN,
   [ObjectType.MASK]: { ...BOX, getOverflow: getNoOverflow, isContainer: true },
-  [ObjectType.PATH]: BOX,
+  [ObjectType.PATH]: {
+    ...BOX,
+    getOverflow: (path: Path, _, originalObject) => getPathOverflow(path, originalObject),
+  },
   [ObjectType.POLYGON]: {
     getBounds: ({ points }: Polygon) =>
       getUnion(points.map((origin) => ({ origin, size: Size({ width: 0, height: 0 }) }))),
-    // Sharp corners can reach this far
-    getOverflow: ({ strokeWidth }: Polygon) => strokeWidth * 5,
+    getOverflow: ({ strokeWidth }: Polygon) => strokeWidth * MAX_CORNER_REACH,
   },
   [ObjectType.RECTANGLE]: { ...BOX, getOverflow: getStrokeOverflow },
   [ObjectType.SLIDE_OBJECT]: UNDRAWN,

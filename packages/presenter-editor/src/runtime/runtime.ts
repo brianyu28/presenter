@@ -161,6 +161,8 @@ export class Runtime {
       controls: false,
       interactive: false,
       textSelection: false,
+      // Slides' thumbnails are only drawn once
+      loadAllImagesBeforePresenting: true,
     };
 
     const renderCanvas = renderer.renderCanvas.bind(renderer);

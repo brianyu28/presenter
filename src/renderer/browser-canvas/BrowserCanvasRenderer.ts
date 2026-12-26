@@ -12,6 +12,7 @@ import { Size } from "../../types/Size";
 import { SlideObject } from "../../types/SlideObject";
 import { waitAtMost } from "../../utils/core/waitAtMost";
 import { createPresentationContainer } from "../../utils/presentation/createPresentationContainer";
+import { getImageLoadOrder } from "../../utils/presentation/getImageLoadOrder";
 import { getImageUrlById } from "../../utils/presentation/getImageUrlById";
 import { getObjectState } from "../../utils/presentation/getObjectState";
 import { isFullBodyPresentation } from "../../utils/presentation/isFullBodyPresentation";
@@ -41,8 +42,8 @@ import { createPath2D } from "./utils/createPath2D";
 import { DEFAULT_OBJECT_RENDERERS } from "./utils/defaultObjectRenderers";
 import { drawSlide } from "./utils/drawSlide";
 import { HandlerLayer } from "./utils/handlers/HandlerLayer";
+import { getImageLabel, ImageLoader } from "./utils/ImageLoader";
 import { loadPresentationFonts } from "./utils/loadPresentationFonts";
-import { loadPresentationImages } from "./utils/loadPresentationImages";
 import { RenderObjectError } from "./utils/RenderObjectError";
 import { resetCanvas } from "./utils/resetCanvas";
 import { ScreenResolution } from "./utils/ScreenResolution";
@@ -69,7 +70,9 @@ export class BrowserCanvasRenderer {
   /** Objects that have thrown while rendering, tracked to avoid logging an error every frame. */
   private readonly failedObjects = new WeakSet<SlideObject>();
 
-  /** Images that weren't known about when the deck started, which are loaded when first drawn. */
+  /** The presentation's images, once it has started. */
+  private images: ImageLoader | null = null;
+  /** Images that hadn't loaded when they were first drawn, which are only asked for once. */
   private readonly missingImages = new Set<string>();
 
   /** How many pixels slides are drawn with, unless `renderResolution` is set. */
@@ -134,12 +137,17 @@ export class BrowserCanvasRenderer {
       );
     }
 
-    const [imageById] = await Promise.all([
-      loadPresentationImages(getImageUrlById(presentation), {
-        timeout: IMAGE_LOAD_TIMEOUT,
-        // Computed objects can lay out differently once they can measure the image
-        onLateImage: () => this.redraw(),
-      }),
+    const loadedState = loadPresentationState(presentation, this.props.cacheDurationMinutes);
+    const images = new ImageLoader(getImageUrlById(presentation), () => {
+      // Computed objects can lay out differently once they can measure the image
+      if (!signal.aborted && this.images === images) {
+        this.redraw();
+        this.live?.updatePreview();
+      }
+    });
+
+    await Promise.all([
+      this.loadImages(images, loadedState?.slideIndex ?? 0, signal),
       waitAtMost(
         prepareObjects(presentation).catch((error) => console.error(error)),
         IMAGE_LOAD_TIMEOUT,
@@ -156,6 +164,8 @@ export class BrowserCanvasRenderer {
     if (signal.aborted) {
       return;
     }
+    this.images = images;
+    const { imageById } = images;
 
     // Redraw text once its font is available, and while live values animate to new data
     document.fonts?.addEventListener("loadingdone", () => this.redraw(), { signal });
@@ -219,12 +229,30 @@ export class BrowserCanvasRenderer {
     void this.live.start(host, signal);
     this.variables.subscribe(() => this.live?.updatePreview());
 
-    const loadedState = loadPresentationState(presentation, this.props.cacheDurationMinutes);
     if (loadedState !== null) {
       this.renderSlide(loadedState.slideIndex, loadedState.buildIndex);
     } else {
       this.renderSlide(0);
     }
+  }
+
+  /**
+   * Loads the images that a slide needs, or that the whole presentation does with
+   * `loadAllImagesBeforePresenting`, and then the rest without waiting for them.
+   */
+  private async loadImages(
+    images: ImageLoader,
+    slideIndex: number,
+    signal: AbortSignal,
+  ): Promise<void> {
+    const { presentation, loadAllImagesBeforePresenting = false } = this.props;
+    const { needed, rest } = getImageLoadOrder(presentation, slideIndex);
+    const first = loadAllImagesBeforePresenting ? [...needed, ...rest] : needed;
+    if (!(await waitAtMost(images.loadAll(first), IMAGE_LOAD_TIMEOUT))) {
+      const pending = first.filter((id) => images.imageById[id] === undefined);
+      console.warn("Starting before images have loaded:", pending.map(getImageLabel));
+    }
+    void images.loadInOrder(rest, signal);
   }
 
   /** Shows this page as the deck's navigator, which controls the deck in another window. */
@@ -341,6 +369,7 @@ export class BrowserCanvasRenderer {
     this.textLayer = null;
     this.handlerLayer = null;
     variableStore.sessions.delete(this.variables);
+    this.images = null;
     this.missingImages.clear();
     this.state.webViews?.destroy();
     this.state.container?.remove();
@@ -437,19 +466,15 @@ export class BrowserCanvasRenderer {
     this.refresh();
   }
 
-  /** Loads an image that's first needed while presenting, like one that a live value chose. */
-  private loadMissingImage(path: string): void {
-    if (this.missingImages.has(path)) {
-      return;
+  /**
+   * Loads an image right away that's needed before it has loaded, or that wasn't known about, like
+   * one that a live value chose.
+   */
+  private loadMissingImage(id: string, path: string | null = id): void {
+    if (!this.missingImages.has(id)) {
+      this.missingImages.add(id);
+      void this.images?.load(id, path);
     }
-    this.missingImages.add(path);
-    const { signal } = this.abortController;
-    void loadPresentationImages({ [path]: path }).then((images) => {
-      if (!signal.aborted) {
-        Object.assign(this.state.imageById, images);
-        this.redraw();
-      }
-    });
   }
 
   /** Redraws the current build, e.g. as live values change. */
@@ -547,7 +572,7 @@ export class BrowserCanvasRenderer {
           handlers,
           handSetValues: this.variables,
           imageById: this.state.imageById,
-          loadMissingImage: (path) => this.loadMissingImage(path),
+          loadMissingImage: (id, path) => this.loadMissingImage(id, path),
           objectRenderers: textRecorder?.watch(objectRenderers) ?? objectRenderers,
           resolution,
           scale,

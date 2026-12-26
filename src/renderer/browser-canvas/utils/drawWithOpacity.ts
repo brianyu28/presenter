@@ -24,7 +24,7 @@ const unusedCanvases: HTMLCanvasElement[] = [];
 export function drawWithOpacity(
   ctx: UnifiedCanvasContext,
   opacity: number,
-  getBox: (() => BoundingBox | null) | null,
+  getBox: () => BoundingBox | null,
   draw: (ctx: UnifiedCanvasContext, opacity: number) => void,
 ): void {
   if (opacity <= 0 || opacity >= 1) {
@@ -76,12 +76,12 @@ export function drawWithOpacity(
 /** Returns the part of the canvas that a layer needs to cover, in whole pixels. */
 function getLayerBox(
   { context }: UnifiedCanvasContext,
-  getBox: (() => BoundingBox | null) | null,
+  getBox: () => BoundingBox | null,
 ): BoundingBox {
   const { width, height } = context.canvas;
   let box: BoundingBox | null = null;
   try {
-    box = getBox?.() ?? null;
+    box = getBox();
   } catch {
     // Drawing the object reports what went wrong
   }

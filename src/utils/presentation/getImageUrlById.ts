@@ -16,14 +16,17 @@ export function getImageUrlById(presentation: Presentation): Record<string, stri
   const urlById: Record<string, string> = {};
 
   for (const object of getPresentationObjects(presentation)) {
-    const { imagePath, fallbackImagePath } = object as SlideObject & ImagePathObject;
-    const image = getObjectKind(object)?.getImage?.(object);
-    for (const url of [imagePath, fallbackImagePath, image]) {
-      if (url) {
-        urlById[url] = url;
-      }
+    for (const url of getObjectImageUrls(object)) {
+      urlById[url] = url;
     }
   }
 
   return { ...urlById, ...presentation.resources.images };
+}
+
+/** Returns the URL or raw SVG of each image that an object has itself, rather than by its ID. */
+export function getObjectImageUrls(object: SlideObject): string[] {
+  const { imagePath, fallbackImagePath } = object as SlideObject & ImagePathObject;
+  const image = getObjectKind(object)?.getImage?.(object);
+  return [imagePath, fallbackImagePath, image].filter((url) => !!url) as string[];
 }

@@ -2,17 +2,14 @@ import { Path } from "../../../objects/Path";
 import { Position } from "../../../types/Position";
 import { Size } from "../../../types/Size";
 import { getBoundingBox } from "../../../utils/layout/getBoundingBox";
+import { getDrawnBox } from "../../../utils/layout/getDrawnBox";
 import { getCurrentPathLength } from "../../../utils/objects/path/getCurrentPathLength";
+import { getPathScale } from "../../../utils/objects/path/getPathScale";
 import { BrowserCanvasObjectRenderer } from "../types/BrowserCanvasObjectRenderer";
 import { drawFillAndStroke } from "../utils/drawFillAndStroke";
 
-export const renderPath: BrowserCanvasObjectRenderer<Path> = ({
-  ctx,
-  object: path,
-  originalObject,
-  opacity,
-  createPath2D,
-}) => {
+export const renderPath: BrowserCanvasObjectRenderer<Path> = (args) => {
+  const { ctx, object: path, opacity, originalObject, createPath2D } = args;
   const targetOpacity = path.opacity * opacity;
   if (targetOpacity === 0 || (path.drawn === 0 && path.fillColor.alpha === 0)) {
     return;
@@ -23,27 +20,21 @@ export const renderPath: BrowserCanvasObjectRenderer<Path> = ({
     path.anchor,
     Size({ width: path.width, height: path.height }),
   );
-  const path2D = createPath2D(path.path);
-
-  ctx.context.save();
-  ctx.context.translate(origin.x, origin.y);
-  ctx.context.scale(path.width / path.viewboxWidth, path.height / path.viewboxHeight);
-
+  const { scaleX, scaleY } = getPathScale(path);
   drawFillAndStroke({
     ctx,
     dashGap: path.dashGap,
     dashLength: path.dashLength,
     drawn: path.drawn,
     fillColor: path.fillColor,
+    getBox: () => getDrawnBox([originalObject], args),
     isRounded: path.isRounded,
     isRoundedLineJoin: path.isRoundedLineJoin,
     opacity: targetOpacity,
-    path: path2D,
+    path: createPath2D(path.path),
     pathLength: getCurrentPathLength(path, originalObject),
     strokeColor: path.strokeColor,
     strokeWidth: path.strokeWidth,
+    transform: [scaleX, 0, 0, scaleY, origin.x, origin.y],
   });
-
-  // Undo transformations
-  ctx.context.restore();
 };

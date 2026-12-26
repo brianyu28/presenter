@@ -1,6 +1,6 @@
 import { BrowserCanvasRenderer } from "../../renderer/browser-canvas/BrowserCanvasRenderer";
 import { createCanvasElement } from "../../renderer/browser-canvas/utils/createCanvasElement";
-import { loadPresentationImages } from "../../renderer/browser-canvas/utils/loadPresentationImages";
+import { ImageLoader } from "../../renderer/browser-canvas/utils/ImageLoader";
 import { Presentation } from "../../types/Presentation";
 import { isRawSvg } from "../../utils/image/isRawSvg";
 import { isUrl } from "../../utils/image/isUrl";
@@ -54,9 +54,10 @@ export class BrowserImageRenderer {
     warnAboutPresentation(presentation);
     await prepareObjects(presentation);
 
-    const imageById = await loadPresentationImages(
+    const images = new ImageLoader(
       prefixImagePaths(getImageUrlById(presentation), this.props.resourcePathPrefix),
     );
+    await images.loadAll();
 
     if (this.props.waitForFonts) {
       await document.fonts.ready;
@@ -71,7 +72,7 @@ export class BrowserImageRenderer {
     });
     renderer.state = {
       ...renderer.state,
-      imageById,
+      imageById: images.imageById,
     };
 
     // The most recent image, which a repeated frame uses again
