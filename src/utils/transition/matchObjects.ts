@@ -1,6 +1,7 @@
 import { ThreeObjectType } from "../../3d/objects/ThreeObjectType";
 import { isComputedObject, OBJECT_DEFINITION } from "../../computed/defineObject";
 import { resolveLiveProps } from "../../live/values/resolveLiveValues";
+import { ObjectType } from "../../types/ObjectType";
 import { SlideObject } from "../../types/SlideObject";
 import { getObjectKind } from "../objects/objectKinds";
 import { getObjectChildren } from "../presentation/getObjectChildren";
@@ -16,6 +17,11 @@ export interface ObjectMatches {
   readonly fromByTo: Map<SlideObject, ObjectCopy>;
   /** The new slide's object for each of the old slide's */
   readonly toByFrom: Map<SlideObject, SlideObject>;
+  /**
+   * The old slide's object that each of the new slide's morphs from, since they have the same key
+   * but aren't the same kind of object
+   */
+  readonly morphs: ReadonlyMap<SlideObject, ObjectCopy>;
   /** The new slide's objects that are only in computed objects, like a grid's items */
   readonly inComputed: ReadonlySet<SlideObject>;
 }
@@ -49,6 +55,7 @@ export function matchObjects(
 ): ObjectMatches {
   const fromByTo = new Map<SlideObject, ObjectCopy>();
   const toByFrom = new Map<SlideObject, SlideObject>();
+  const morphs = new Map<SlideObject, ObjectCopy>();
   const computed: [from: ObjectCopy, to: SlideObject][] = [];
   const isMatched = (from: SlideObject, to: SlideObject) => toByFrom.get(from) === to;
 
@@ -93,6 +100,15 @@ export function matchObjects(
       (from, to) => (from.key == null || to.key == null) && areObjectsAlike(from, to, isMatched),
     );
 
+    for (const to of toList.filter(({ key }) => key != null)) {
+      const from = fromByTo.has(to)
+        ? undefined
+        : fromList.find((object) => object.key === to.key && !toByFrom.has(object));
+      if (from !== undefined && canMorph(from) && canMorph(to)) {
+        morphs.set(to, from);
+      }
+    }
+
     for (const [from, to] of pairs) {
       for (const list of getContentLists(from, to)) {
         matchLists(list.from, list.to);
@@ -115,7 +131,7 @@ export function matchObjects(
     matchLists([...new Set(fromChildren as ObjectCopy[])], [...new Set(toChildren)]);
     toChildren.forEach((child) => inComputed.add(child));
   }
-  return { fromByTo, toByFrom, inComputed };
+  return { fromByTo, toByFrom, morphs, inComputed };
 }
 
 /** Whether one object can become another, rather than fading into it. */
@@ -133,6 +149,20 @@ function isSameKind(from: ObjectCopy, to: SlideObject): boolean {
   // A 3D model can't turn into another model
   return to.objectType !== ThreeObjectType.MODEL || from.src === (to as ObjectCopy).src;
 }
+
+/** Whether an object can morph into another kind. Ones that aren't drawn on the slide can't. */
+function canMorph({ objectType }: SlideObject): boolean {
+  return !UNMORPHED_TYPES.has(objectType);
+}
+
+/** 3D objects are drawn as part of a scene, and the others show something live or cover the slide. */
+const UNMORPHED_TYPES: ReadonlySet<string> = new Set([
+  ...Object.values(ThreeObjectType).filter((type) => type !== ThreeObjectType.SCENE),
+  ObjectType.LIVE_INPUT,
+  ObjectType.SLIDE_OBJECT,
+  ObjectType.SPOTLIGHT,
+  ObjectType.WEB_VIEW,
+]);
 
 /**
  * Returns an ID for the part of a 3D model that an object changes, or `null` for other objects. Parts

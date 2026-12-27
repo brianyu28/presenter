@@ -6,13 +6,17 @@ import { resolveLiveProps, resolveObjectState } from "../../live/values/resolveL
 import type { Arrow } from "../../objects/Arrow";
 import type { Group } from "../../objects/Group";
 import type { Line } from "../../objects/Line";
+import type { Mask } from "../../objects/Mask";
 import { BoundingBox } from "../../types/BoundingBox";
 import { ObjectType } from "../../types/ObjectType";
+import { Position } from "../../types/Position";
+import { Size } from "../../types/Size";
 import { Slide } from "../../types/Slide";
 import { SlideObject } from "../../types/SlideObject";
 import { getAnimationSchedule } from "../animate/getAnimationSchedule";
 import { animateObject } from "../animate/updateObjectStateWithAnimation";
 import { Affine, IDENTITY, invert, multiply, transformBox } from "../layout/affine";
+import { getBoundingBox } from "../layout/getBoundingBox";
 import { getObjectBounds } from "../layout/getObjectBounds";
 import { getGroupTransform } from "../objects/group/groupLayout";
 import { getLineEnds, HeldPosition, isConnectedLine } from "../objects/line/connectedLines";
@@ -39,8 +43,8 @@ export class SlideReader {
   /** Lines with the ends that were worked out, or `undefined` while they're being worked out */
   private readonly lines = new Map<SlideObject, SlideObject | undefined>();
   private readonly parents = new Map<SlideObject, SlideObject>();
-  /** Readers of the slide as it was when lines were let go, by the state they were let go in */
-  private readonly heldReaders = new Map<unknown, SlideReader>();
+  /** Readers of the slide as it was at other times, by the state that it was in */
+  private readonly heldReaders = new Map<object, SlideReader>();
   private parentsFound: "none" | "groups" | "all" = "none";
   private fullScales: ReadonlyMap<SlideObject, object> | null = null;
 
@@ -95,6 +99,50 @@ export class SlideReader {
     return inward && multiply(inward, getOutward(parents, otherParents));
   };
 
+  /** Returns a reader of the slide's objects as they were at another time, given their state then. */
+  readonly readHeld = (objectState: ReadonlyMap<SlideObject, SlideObject>): SlideReader => {
+    let held = this.heldReaders.get(objectState);
+    if (held === undefined) {
+      // Objects that follow live values are where those put them
+      const heldState = new Map(objectState);
+      resolveObjectState(heldState, animateObject);
+      held = new SlideReader(this.args, heldState);
+      this.heldReaders.set(objectState, held);
+    }
+    return held;
+  };
+
+  /** Returns how opaque the groups around an object are together, besides any that another is in. */
+  readonly getParentOpacity = (object: SlideObject, relativeTo: SlideObject): number => {
+    const shared = this.getParents(relativeTo);
+    return this.getParents(object)
+      .filter((parent) => !shared.includes(parent))
+      .reduce((opacity, parent) => opacity * (this.getCurrentObject(parent)?.opacity ?? 1), 1);
+  };
+
+  /**
+   * Returns the box that the masks around an object cut it off at, besides any that another is in,
+   * where it is for that other object. Returns `null` if no other masks cut it off.
+   */
+  readonly getParentClip = (object: SlideObject, relativeTo: SlideObject): BoundingBox | null => {
+    const shared = this.getParents(relativeTo);
+    let clip: BoundingBox | null = null;
+    for (const parent of this.getParents(object)) {
+      const mask = this.getCurrentObject(parent);
+      const transform = this.getTransform(parent, relativeTo);
+      if (shared.includes(parent) || mask?.objectType !== ObjectType.MASK || transform === null) {
+        continue;
+      }
+      const { anchor, height, width, x, y } = mask as Mask;
+      const box = transformBox(
+        transform,
+        getBoundingBox(Position({ x, y }), anchor, Size({ width, height })),
+      );
+      clip = clip === null ? box : intersect(clip, box);
+    }
+    return clip;
+  };
+
   private disconnect(object: SlideObject, line: Line | Arrow): Line | Arrow {
     const { props, transitions } = separateTransitions(line);
     const free = { ...props, from: null, to: null };
@@ -120,15 +168,7 @@ export class SlideReader {
       if (!(position instanceof HeldPosition)) {
         return position as number;
       }
-      // Objects that follow live values are measured where those put them
-      let held = this.heldReaders.get(position.objectState);
-      if (held === undefined) {
-        const heldState = new Map(position.objectState);
-        resolveObjectState(heldState, animateObject);
-        held = new SlideReader(this.args, heldState);
-        this.heldReaders.set(position.objectState, held);
-      }
-      return (held.getCurrentObject(object) as Line)[key];
+      return (this.readHeld(position.objectState).getCurrentObject(object) as Line)[key];
     };
     const { from, to } = line;
     const fromBounds = from && this.getBoundsForLine(from, object);
@@ -249,4 +289,15 @@ function getFullScales({ slide, buildIndex, buildTime }: Moment): Map<SlideObjec
     }
   });
   return fullScales;
+}
+
+function intersect(a: BoundingBox, b: BoundingBox): BoundingBox {
+  const left = Math.max(a.origin.x, b.origin.x);
+  const top = Math.max(a.origin.y, b.origin.y);
+  const right = Math.min(a.origin.x + a.size.width, b.origin.x + b.size.width);
+  const bottom = Math.min(a.origin.y + a.size.height, b.origin.y + b.size.height);
+  return {
+    origin: { x: left, y: top },
+    size: { width: Math.max(0, right - left), height: Math.max(0, bottom - top) },
+  };
 }

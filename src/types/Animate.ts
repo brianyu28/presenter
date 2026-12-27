@@ -25,12 +25,26 @@ export interface Animate<T extends SlideObject> extends BaseUnitSlideAnimation {
 
   /**
    * The property that this shows an object with, for animations like `FadeIn`. If it's the first
-   * thing on the slide to change that property, and the property is 1, it starts at 0 instead.
+   * thing on the slide to change that property, and the property is 1, it starts at 0 instead. A
+   * `Morph` starts the objects that it shows hidden, whatever their opacity.
    */
   readonly reveals?: "opacity" | "drawn";
+
+  /**
+   * For each part of a `Morph`, all of the objects that it's between. The ones in `to` are drawn
+   * partway from the ones in `from`, which are hidden.
+   */
+  readonly morph?: MorphObjects;
 }
 
-export type AnimationParams<T extends SlideObject> = Partial<Omit<Animate<T>, "object" | "props">>;
+export interface MorphObjects {
+  readonly from: readonly SlideObject[];
+  readonly to: readonly SlideObject[];
+}
+
+export type AnimationParams<T extends SlideObject> = Partial<
+  Omit<Animate<T>, "morph" | "object" | "props">
+>;
 
 /**
  * Changes an object, or each object in a list, over time. Changes speed up and slow down smoothly,

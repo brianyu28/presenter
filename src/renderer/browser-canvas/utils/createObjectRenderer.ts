@@ -1,12 +1,15 @@
 import { COMPUTED_OBJECT_RENDERER, isComputedObject } from "../../../computed/defineObject";
 import { resolveLiveProps } from "../../../live/values/resolveLiveValues";
 import { SlideObject } from "../../../types/SlideObject";
+import { getMorphState, MorphState } from "../../../utils/animate/morphState";
 import { warnOnce } from "../../../utils/core/warnOnce";
+import type { SlideReader } from "../../../utils/presentation/SlideReader";
 import {
   BrowserCanvasObjectRenderer,
   BrowserCanvasObjectRendererArgs,
 } from "../types/BrowserCanvasObjectRenderer";
 import { UnifiedCanvasContext } from "../types/UnifiedCanvasContext";
+import { drawMorph } from "./morph/drawMorph";
 import { RenderObjectError } from "./RenderObjectError";
 
 type SharedRendererArgs = Pick<
@@ -27,16 +30,25 @@ type SharedRendererArgs = Pick<
 export interface ObjectRendererOptions extends SharedRendererArgs {
   readonly objectRenderers: Record<string, BrowserCanvasObjectRenderer<any>>;
 
+  /**
+   * Returns how to find objects as they were at another time, given their state then, for ones that
+   * morph into others. Without this, they're found as if they aren't in groups.
+   */
+  readonly readHeld?: (objectState: MorphState["objectState"]) => HeldReader;
+
   /** Objects to leave out, such as those that have already failed to render */
   readonly skippedObjects?: ReadonlySet<SlideObject>;
 }
 
+/** Finds how objects were at a time, and where. */
+export type HeldReader = Pick<
+  SlideReader,
+  "getCurrentObject" | "getParentClip" | "getParentOpacity" | "getTransform"
+>;
+
 /** Returns a function that draws an object, along with any objects it contains, to a canvas. */
-export function createObjectRenderer({
-  objectRenderers,
-  skippedObjects,
-  ...sharedArgs
-}: ObjectRendererOptions) {
+export function createObjectRenderer(options: ObjectRendererOptions) {
+  const { objectRenderers, skippedObjects, ...sharedArgs } = options;
   return (originalObject: SlideObject, opacity: number, ctx: UnifiedCanvasContext): void =>
     renderObject(originalObject, opacity, ctx);
 
@@ -64,6 +76,11 @@ export function createObjectRenderer({
     }
 
     try {
+      const morph = getMorphState(object);
+      if (morph !== null) {
+        drawMorph({ ctx, morph, opacity, options, originalObject });
+        return;
+      }
       const args: BrowserCanvasObjectRendererArgs<SlideObject> = {
         ...sharedArgs,
         ctx,

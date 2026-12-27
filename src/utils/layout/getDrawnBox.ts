@@ -7,6 +7,7 @@ import { ObjectType } from "../../types/ObjectType";
 import { Position } from "../../types/Position";
 import { Size } from "../../types/Size";
 import { SlideObject } from "../../types/SlideObject";
+import { getMorphState } from "../animate/morphState";
 import { getGroupTransform } from "../objects/group/groupLayout";
 import { getObjectKind } from "../objects/objectKinds";
 import { IDENTITY, transformBox } from "./affine";
@@ -27,6 +28,9 @@ export function getDrawnBox(
 
 function getObjectBox(originalObject: SlideObject, options: ExpandOptions): BoundingBox | null {
   const object = options.getCurrentObject(originalObject) ?? resolveLiveProps(originalObject);
+  if (getMorphState(object) !== null) {
+    return null;
+  }
   if (isComputedObject(object)) {
     return getDrawnBox(expandComputedObject(originalObject, object, options), options);
   }

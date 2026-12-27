@@ -63,6 +63,26 @@ export class EquationPainter {
     context.restore();
   }
 
+  /** Fills a path that's placed on the slide by a transform, such as one partway through a morph. */
+  fillPath(path: Path2D, paint: EquationPaint, placement: EquationTransform, opacity = 1): void {
+    const fill = this.getPaint(paint);
+    if (opacity <= 0 || fill === null) {
+      return;
+    }
+    const { context } = this;
+    context.save();
+    context.globalAlpha *= Math.min(opacity, 1);
+    context.transform(...placement);
+    context.fillStyle = fill;
+    context.fill(path);
+    context.restore();
+  }
+
+  /** Returns a new path, for the way that paths are made here. */
+  createPath(): Path2D {
+    return this.createPath2D().path;
+  }
+
   private getPaint(paint: EquationPaint): string | null {
     return paint === "currentColor" ? this.color : paint;
   }

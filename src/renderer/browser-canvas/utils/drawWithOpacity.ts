@@ -3,6 +3,7 @@ import { Position } from "../../../types/Position";
 import { Size } from "../../../types/Size";
 import { transformBox } from "../../../utils/layout/affine";
 import { CanvasContextType, UnifiedCanvasContext } from "../types/UnifiedCanvasContext";
+import { createScratchCanvas } from "./createScratchCanvas";
 import { getSlidePlacement } from "./getSlidePlacement";
 import { resetCanvas } from "./resetCanvas";
 
@@ -33,7 +34,7 @@ export function drawWithOpacity(
   }
 
   const { origin, size } = getLayerBox(ctx, getBox);
-  const layerBudget = ctx.type === CanvasContextType.Browser ? ctx.layerBudget : undefined;
+  const { layerBudget } = ctx;
   if (layerBudget !== undefined) {
     const { height, width } = getSlidePlacement(ctx).ctx.context.canvas;
     const area = Math.max(MIN_LAYER_AREA, (size.width * size.height) / (width * height));
@@ -108,17 +109,11 @@ function getLayerBox(
 }
 
 /** Returns an empty canvas for a layer on the context's canvas. */
-function createLayerCanvas({ context, type }: UnifiedCanvasContext, size: Size): HTMLCanvasElement {
-  if (type === CanvasContextType.Browser) {
-    const canvas = unusedCanvases.pop() ?? document.createElement("canvas");
-    resetCanvas(canvas, size);
-    return canvas;
+function createLayerCanvas(ctx: UnifiedCanvasContext, size: Size): HTMLCanvasElement {
+  const unused = ctx.type === CanvasContextType.Browser ? unusedCanvases.pop() : undefined;
+  if (unused === undefined) {
+    return createScratchCanvas(ctx, size);
   }
-
-  // Use the canvas's own class, since only exports can import `skia-canvas`
-  const Canvas = context.canvas.constructor as new (
-    width: number,
-    height: number,
-  ) => HTMLCanvasElement;
-  return new Canvas(size.width, size.height);
+  resetCanvas(unused, size);
+  return unused;
 }

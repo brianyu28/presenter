@@ -71,7 +71,7 @@ function drawSlideObjects({
           slideSize: size,
         })
       : slide;
-  const { getCurrentObject, getTransform } = new SlideReader({
+  const { getCurrentObject, getTransform, readHeld } = new SlideReader({
     ctx,
     imageById: options.imageById,
     slideSize: size,
@@ -84,6 +84,7 @@ function drawSlideObjects({
     buildIndex,
     getCurrentObject,
     getTransform,
+    readHeld,
     renderScale: resolution * scale,
     slide,
     slideSize: size,

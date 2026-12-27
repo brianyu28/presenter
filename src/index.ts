@@ -2,6 +2,7 @@ export { Draw } from "./animations/Draw";
 export { FadeIn } from "./animations/FadeIn";
 export { FadeOut } from "./animations/FadeOut";
 export { Hide } from "./animations/Hide";
+export { Morph, type MorphParams } from "./animations/Morph";
 export { Sequence } from "./animations/Sequence";
 export { Show } from "./animations/Show";
 export {
@@ -85,7 +86,7 @@ export { getTextContentLength } from "./text/getTextContentLength";
 export { MatchTransition } from "./transitions/MatchTransition";
 export { Alignment } from "./types/Alignment";
 export { Anchor } from "./types/Anchor";
-export { Animate, type AnimationParams } from "./types/Animate";
+export { Animate, type AnimationParams, type MorphObjects } from "./types/Animate";
 export { BoundingBox } from "./types/BoundingBox";
 export { Color } from "./types/Color";
 export { Easing } from "./types/Easing";

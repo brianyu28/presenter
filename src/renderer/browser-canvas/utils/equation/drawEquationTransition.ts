@@ -16,13 +16,18 @@ import {
 import { getEquationTransition } from "../../../../utils/objects/equation/equationTransition";
 import { getEquationChange } from "../../../../utils/objects/equation/getEquationChange";
 import { PartPair } from "../../../../utils/objects/equation/matchEquationParts";
+import { getPartsMorph, PartsMorph } from "../../../../utils/objects/equation/morphEquationParts";
+import { addContour } from "../morph/drawPieceMorph";
 import type { EquationPainter } from "./EquationPainter";
 
 /** When parts that are only in one of the equations are done fading out, or start fading in. */
 const REMOVED_END = 0.4;
 const ADDED_START = 0.6;
 
-/** When parts that replace others with the same key are done fading out, or start fading in. */
+/**
+ * When parts that replace others with the same key are done fading out, or start fading in, for
+ * those that can't morph.
+ */
 const REPLACED_END = 0.6;
 const REPLACING_START = 0.4;
 
@@ -71,6 +76,18 @@ export function drawEquationTransition(
     drawPart(painter, from, part, IDENTITY, 1 - progress / REMOVED_END);
   }
   for (const replacement of replacements) {
+    // Parts with the same key turn into each other, if they can
+    const morph = getPartsMorph(
+      equation.anchor,
+      fromLayout,
+      toLayout,
+      replacement.from,
+      replacement.to,
+    );
+    if (morph !== null) {
+      drawPartsMorph(painter, morph, to.placement, progress);
+      continue;
+    }
     const fromCenter = getCenter(from, replacement.from);
     const toCenter = getCenter(to, replacement.to);
     const [x, y] =
@@ -90,7 +107,7 @@ export function drawEquationTransition(
   for (const pair of pairs) {
     const side = passing.get(pair);
     const riseSize = side === undefined ? 0 : equation.fontSize * (side === "above" ? 1 : -1);
-    drawPair(painter, from, to, pair, progress, riseSize);
+    drawPair(painter, equation, from, to, pair, progress, riseSize);
   }
   for (const part of added) {
     drawPart(painter, to, part, IDENTITY, (progress - ADDED_START) / (1 - ADDED_START));
@@ -116,6 +133,7 @@ function drawPart(
  */
 function drawPair(
   painter: EquationPainter,
+  equation: Equation,
   from: Placed,
   to: Placed,
   [fromPart, toPart]: PartPair,
@@ -152,10 +170,17 @@ function drawPair(
     return;
   }
 
-  // Lines and brackets can have different shapes at each size, so each is stretched to fit a size
-  // in between, and one becomes the other halfway
+  // Lines and brackets can have different shapes at each size, so one morphs into the other
   const start = getPlacedEdges(from, fromPart);
   const end = getPlacedEdges(to, toPart);
+  const morph = getPartsMorph(equation.anchor, from.layout, to.layout, [fromPart], [toPart]);
+  if (morph !== null) {
+    const rise = start === null || end === null ? 0 : getRise(Math.abs(end.left - start.left));
+    const placement = multiplyTransforms([1, 0, 0, 1, 0, -rise], to.placement);
+    drawPartsMorph(painter, morph, placement, progress);
+    return;
+  }
+  // Or if they can't, each is stretched to fit a size in between, and one becomes the other halfway
   const isBefore = progress < 0.5;
   const shown = isBefore ? from : to;
   const shownPart = isBefore ? fromPart : toPart;
@@ -171,6 +196,23 @@ function drawPair(
     bottom: blend(start.bottom, end.bottom) - rise,
   };
   drawPart(painter, shown, shownPart, getFit(isBefore ? start : end, target), 1);
+}
+
+/** Draws some parts partway through morphing into others, with the new color covering the old. */
+function drawPartsMorph(
+  painter: EquationPainter,
+  { fromPaint, pieces, toPaint }: PartsMorph,
+  placement: EquationTransform,
+  progress: number,
+): void {
+  for (const contours of pieces) {
+    const path = painter.createPath();
+    contours.forEach((pair) => addContour(path, pair, progress));
+    painter.fillPath(path, fromPaint, placement);
+    if (fromPaint !== toPaint) {
+      painter.fillPath(path, toPaint, placement, clamp(progress, 0, 1));
+    }
+  }
 }
 
 function getOnlyShape({ layout }: Placed, part: number): EquationShape | null {

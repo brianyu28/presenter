@@ -1,6 +1,6 @@
 import { getLiveProps, resolveLiveProps } from "../../live/values/resolveLiveValues";
 import type { Line } from "../../objects/Line";
-import { Animate } from "../../types/Animate";
+import { Animate, MorphObjects } from "../../types/Animate";
 import { AnimationType } from "../../types/AnimationType";
 import { ObjectType } from "../../types/ObjectType";
 import { SlideAnimation } from "../../types/SlideAnimation";
@@ -10,6 +10,7 @@ import { interpolate } from "../interpolate/interpolate";
 import { getLineChange, isLine } from "../objects/line/connectedLines";
 import { getObjectKind } from "../objects/objectKinds";
 import { getAnimationSchedule, ScheduledAnimation } from "./getAnimationSchedule";
+import { getMorphObjects, morphObject } from "./morphState";
 import { getParentChangeHandler } from "./parentChanges";
 
 /**
@@ -32,9 +33,12 @@ export function updateObjectStateWithAnimation(
   }
 
   const schedule = getAnimationSchedule(slideAnimation);
-  // The state before the build is only needed when an object is attached to another, or detached
-  const needsStartState = schedule.some(({ animation }) =>
-    ["parent", "from", "to"].some((key) => key in animation.props),
+  // The state before the build is only needed when an object is attached to another, or detached, or
+  // while one morphs into another
+  const needsStartState = schedule.some(
+    ({ animation }) =>
+      ["parent", "from", "to"].some((key) => key in animation.props) ||
+      (buildTime !== null && getMorphObjects(animation) !== undefined),
   );
   const build: Build = {
     schedule,
@@ -90,6 +94,19 @@ function applySchedule(
 
     const proportion =
       buildTime !== null ? getAnimationProportion(buildTime - changeTime, animation.duration) : 1;
+    const { morph } = animation;
+    if (morph !== undefined) {
+      const morphed = morphObject(
+        currentObject,
+        animation,
+        morph,
+        proportion,
+        // Every part starts from how the objects were before any of them
+        () => getStateBefore(build, getFirstPart(build, morph)),
+      );
+      objectState.set(animation.object, morphed);
+      continue;
+    }
     objectState.set(
       animation.object,
       animateWithLiveValues(currentObject, animation, animation.easing(proportion), proportion),
@@ -132,6 +149,11 @@ function getParentChange(build: Build, index: number): Partial<SlideObject> | nu
     return null;
   }
   return handler(object, parent, <T extends SlideObject>(other: T) => state.get(other) as T);
+}
+
+/** Returns the index of the first of a build's changes that's part of a morph. */
+function getFirstPart({ schedule }: Build, morph: MorphObjects): number {
+  return schedule.findIndex(({ animation }) => getMorphObjects(animation) === morph);
 }
 
 /** Returns how a build's objects are just before one of its changes, when that change starts. */

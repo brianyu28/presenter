@@ -4,6 +4,7 @@ import { ComputedObject, getObjectDefinition, isComputedObject } from "../../com
 import { expandComputedObject, ExpandOptions } from "../../computed/expandComputedObject";
 import { animateComputedObject } from "../../computed/transitions";
 import type { Equation } from "../../equation/Equation";
+import { animatePath, animatePolygon } from "../../morph/pathMorph";
 import type { Arrow } from "../../objects/Arrow";
 import type { Circle } from "../../objects/Circle";
 import type { Image } from "../../objects/Image";
@@ -149,11 +150,15 @@ const OBJECT_KINDS: Readonly<Record<ObjectType | ThreeObjectType, ObjectKind>> =
   [ObjectType.PATH]: {
     ...BOX,
     getOverflow: (path: Path, _, originalObject) => getPathOverflow(path, originalObject),
+    animate: animatePath,
+    contentKeys: ["path"],
   },
   [ObjectType.POLYGON]: {
     getBounds: ({ points }: Polygon) =>
       getUnion(points.map((origin) => ({ origin, size: Size({ width: 0, height: 0 }) }))),
     getOverflow: ({ strokeWidth }: Polygon) => strokeWidth * MAX_CORNER_REACH,
+    animate: animatePolygon,
+    contentKeys: ["points"],
   },
   [ObjectType.RECTANGLE]: { ...BOX, getOverflow: getStrokeOverflow },
   [ObjectType.SLIDE_OBJECT]: UNDRAWN,

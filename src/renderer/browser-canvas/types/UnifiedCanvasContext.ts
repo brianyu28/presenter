@@ -43,6 +43,10 @@ export interface NodeCanvasContext {
     /** Draws a canvas like `drawImage`, but keeps its shapes as shapes in PDFs */
     drawCanvas(canvas: HTMLCanvasElement, x: number, y: number): void;
   };
+
+  /** Exports have time for any number of layers, so there's usually no limit. */
+  readonly layerBudget?: { remaining: number } | undefined;
+
   readonly layerOf?: LayerPlacement | undefined;
 }
 

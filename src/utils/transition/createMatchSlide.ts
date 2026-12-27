@@ -1,3 +1,4 @@
+import { Morph } from "../../animations/Morph";
 import { isComputedObject } from "../../computed/defineObject";
 import type { ExpandOptions } from "../../computed/expandComputedObject";
 import { resolveLiveProps } from "../../live/values/resolveLiveValues";
@@ -160,10 +161,20 @@ class MatchBuilder {
 
   /** Merges two lists of objects and animates them. */
   private merge(from: readonly ObjectCopy[], to: readonly SlideObject[]): SlideObject[] {
+    const [entering, leaving] = [new Set(to), new Set<SlideObject>(from)];
+    const morphed = new Set<SlideObject>();
+    for (const [object, partner] of this.matches.morphs) {
+      if (entering.has(object) && leaving.has(partner) && this.morph(partner, object)) {
+        morphed.add(object).add(partner);
+      }
+    }
     return this.getDrawingOrder(from, to).flatMap((object) => {
       const partner = this.matches.fromByTo.get(object);
       if (partner !== undefined) {
         return this.blend(partner, object);
+      }
+      if (morphed.has(object)) {
+        return [object];
       }
       if (this.oldObjects.has(object)) {
         this.fadeOut(object);
@@ -216,6 +227,19 @@ class MatchBuilder {
       const start = object === this.newBackground ? 0 : 1 - FADE_FRACTION;
       this.fade(object, opacity, start, 1);
     }
+  }
+
+  /** Morphs one object into another, and returns whether both of them can be seen to do that. */
+  private morph(from: ObjectCopy, to: SlideObject): boolean {
+    const canMorph = [from, this.getStart(to)].every(
+      (object) => resolveLiveProps(object).opacity !== 0 && !this.isBackground(object),
+    );
+    if (canMorph) {
+      const { duration, easing } = this.transition;
+      this.update(to, { opacity: 0 });
+      this.changes.push(...Morph(from, to, { duration, easing }));
+    }
+    return canMorph;
   }
 
   /** Fades an object over part of the transition. */

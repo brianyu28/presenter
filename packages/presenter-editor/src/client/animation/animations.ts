@@ -31,6 +31,9 @@ export function getAnimationName(animation: Animation): string {
   if (animation.type === "Pause") {
     return "Pause";
   }
+  if (animation.type === "Animate" && animation.morph !== undefined) {
+    return "Morph";
+  }
   const isInstant = animation.type === "Update";
   const props = animation.props as Record<string, unknown>;
   const keys = Object.keys(props);

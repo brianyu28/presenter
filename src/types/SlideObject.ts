@@ -9,7 +9,8 @@ export interface SlideObject {
   readonly description: string | null;
   /**
    * Says that objects on consecutive slides are the same thing, so that a `MatchTransition` moves
-   * one to the other. It should be unique within its slide, or within the group that it's in.
+   * one to the other, or morphs it if they're different kinds of objects. It should be unique
+   * within its slide, or within the group that it's in.
    */
   readonly key?: string | null;
   readonly objectType: string;

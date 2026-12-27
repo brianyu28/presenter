@@ -15,7 +15,8 @@ export interface MatchTransition {
 /**
  * A slide's `transition` that moves the objects it shares with the slide before it, from where they
  * ended up to where they start, and fades the rest. Objects match if they have the same `key`, are
- * the same object, or look exactly alike.
+ * the same object, or look exactly alike. Different kinds of objects with the same `key`, like an
+ * equation and a circle, morph from one to the other.
  */
 export function MatchTransition(
   props: Partial<Omit<MatchTransition, "type">> | null = null,
