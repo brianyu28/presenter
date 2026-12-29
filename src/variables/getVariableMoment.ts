@@ -4,7 +4,7 @@ import type { Interpolator } from "../types/Interpolator";
 import type { Presentation } from "../types/Presentation";
 import { getAnimationSchedule, ScheduledAnimation } from "../utils/animate/getAnimationSchedule";
 import { getAnimationProportion } from "../utils/animate/updateObjectStateWithAnimation";
-import { interpolateColor } from "../utils/interpolate/interpolateColor";
+import { interpolateFill } from "../utils/interpolate/interpolateFill";
 import { interpolateNumber } from "../utils/interpolate/interpolateNumber";
 import { isVariable } from "./Variable";
 import { AnyVariable, VariableChange, VariableMoment, variableStore } from "./variableStore";
@@ -98,7 +98,7 @@ export class MomentBuilder implements VariableMoment {
       this.changes.delete(variable);
       return;
     }
-    const interpolator = [...(interpolators ?? []), interpolateNumber, interpolateColor].find(
+    const interpolator = [...(interpolators ?? []), interpolateNumber, interpolateFill].find(
       ({ check }) => check(from, "value") && check(to, "value"),
     );
     const isBlended = interpolator !== undefined;

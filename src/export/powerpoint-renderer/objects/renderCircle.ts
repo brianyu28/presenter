@@ -1,6 +1,7 @@
 import { Circle } from "../../../objects/Circle";
 import { Position } from "../../../types/Position";
 import { Size } from "../../../types/Size";
+import { isGradient } from "../../../utils/gradient/fill";
 import { PowerPointObjectRenderer } from "../types/PowerPointObjectRenderer";
 import { getPptxBounds } from "../utils/getPptxBounds";
 import { getPptxFillColor } from "../utils/getPptxFillColor";
@@ -22,8 +23,9 @@ export const renderCircle: PowerPointObjectRenderer<Circle> = ({
     return;
   }
 
-  // PowerPoint can't draw part of an outline
-  if (circle.drawn > 0 && circle.drawn < 1) {
+  // PowerPoint can't draw part of an outline, and `pptxgenjs` can't add gradients
+  const isPartial = circle.drawn > 0 && circle.drawn < 1;
+  if (isPartial || isGradient(circle.fillColor)) {
     renderAsImage(originalObject, transform, opacity);
     return;
   }

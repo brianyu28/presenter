@@ -1585,6 +1585,36 @@ details.group:not([open]) > summary {
   font-size: 11px;
 }
 
+.fill-input {
+  display: grid;
+  gap: 6px;
+}
+
+.fill-color {
+  align-items: center;
+  display: flex;
+  gap: 6px;
+}
+
+.fill-color .color-field {
+  flex: 1;
+}
+
+.fill-angle {
+  align-items: center;
+  color: var(--muted);
+  display: flex;
+  flex: 1;
+  font-size: 11px;
+  gap: 6px;
+  min-width: 0;
+}
+
+.fill-angle input {
+  min-width: 0;
+  width: 100%;
+}
+
 /* Fields for the lines that the cursor is on, right below the text */
 .bullet-fields {
   grid-column: 1 / -1;
@@ -1872,6 +1902,7 @@ li button .icon {
 dl {
   display: grid;
   gap: 3px;
+  grid-template-columns: minmax(0, 1fr);
   margin: 8px 0;
 }
 

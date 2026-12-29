@@ -1,8 +1,9 @@
 import { WebView } from "../../../../objects/WebView";
 import { Color } from "../../../../types/Color";
+import { Fill } from "../../../../types/Fill";
 import { ObjectType } from "../../../../types/ObjectType";
 import { Presentation } from "../../../../types/Presentation";
-import { getRgbStringForColor } from "../../../../utils/color/getRgbStringForColor";
+import { getCssForFill } from "../../../../utils/gradient/getCssForFill";
 import { UnifiedCanvasContext } from "../../types/UnifiedCanvasContext";
 import { getSlidePlacement } from "../getSlidePlacement";
 import { getSlideTransform } from "../getSlideTransform";
@@ -38,7 +39,7 @@ export class WebViewLayers {
   private position: BuildPosition = { slideIndex: 0, buildIndex: 0 };
   private hasBelow = false;
   /** The color behind the slide in this frame */
-  private backgroundColor: Color = Color.TRANSPARENT;
+  private backgroundColor: Fill = Color.TRANSPARENT;
   private isEndingFrame = false;
 
   constructor(
@@ -59,7 +60,7 @@ export class WebViewLayers {
     );
   }
 
-  startFrame(position: BuildPosition, backgroundColor: Color): void {
+  startFrame(position: BuildPosition, backgroundColor: Fill): void {
     this.position = position;
     this.backgroundColor = backgroundColor;
     this.drawn.clear();
@@ -105,8 +106,8 @@ export class WebViewLayers {
       this.canvas.style.pointerEvents = this.hasBelow ? "none" : "";
     }
     // Shows around the edges of holes in the canvas, which are slightly see-through
-    this.layers.below.host.style.backgroundColor = this.hasBelow
-      ? getRgbStringForColor(this.backgroundColor)
+    this.layers.below.host.style.background = this.hasBelow
+      ? getCssForFill(this.backgroundColor)
       : "";
 
     this.isEndingFrame = true;

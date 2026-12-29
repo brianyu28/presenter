@@ -1,6 +1,7 @@
 import { Rectangle } from "../../../objects/Rectangle";
 import { Position } from "../../../types/Position";
 import { Size } from "../../../types/Size";
+import { isGradient } from "../../../utils/gradient/fill";
 import { clampCornerRadius } from "../../../utils/objects/rectangle/clampCornerRadius";
 import { PowerPointObjectRenderer } from "../types/PowerPointObjectRenderer";
 import { getPptxBounds } from "../utils/getPptxBounds";
@@ -24,8 +25,9 @@ export const renderRectangle: PowerPointObjectRenderer<Rectangle> = ({
     return;
   }
 
-  // PowerPoint can't draw part of an outline
-  if (rectangle.drawn > 0 && rectangle.drawn < 1) {
+  // PowerPoint can't draw part of an outline, and `pptxgenjs` can't add gradients
+  const isPartial = rectangle.drawn > 0 && rectangle.drawn < 1;
+  if (isPartial || isGradient(rectangle.fillColor)) {
     renderAsImage(originalObject, transform, opacity);
     return;
   }

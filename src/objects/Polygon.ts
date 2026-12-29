@@ -1,5 +1,6 @@
 import { LiveProps } from "../live/values/LiveValue";
 import { Color, DEFAULT_COLOR } from "../types/Color";
+import { Fill } from "../types/Fill";
 import { ObjectType } from "../types/ObjectType";
 import { Position } from "../types/Position";
 import { SlideObject } from "../types/SlideObject";
@@ -11,7 +12,7 @@ export interface Polygon extends SlideObject {
   readonly strokeWidth: number;
   readonly drawn: number;
   readonly points: readonly Position[];
-  readonly fillColor: Color;
+  readonly fillColor: Fill;
 }
 
 export function Polygon(props: LiveProps<Polygon> | null = null): Polygon {

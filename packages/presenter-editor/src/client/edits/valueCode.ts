@@ -1,8 +1,8 @@
-import type { TextContent, TextParagraph, TextUnit } from "presenter";
+import type { LinearGradient, TextContent, TextParagraph, TextUnit } from "presenter";
 
 import { Expression, TEXT_CONTENT } from "../../shared/protocol";
 import { isPlainFormat } from "../text/numberText";
-import { areEqual, ENUMS, getHexString, isColor } from "../values";
+import { areEqual, ENUMS, getHexString, isColor, isGradient } from "../values";
 
 type TextLineCode = Extract<Expression, { kind: "text" }>["lines"][number];
 
@@ -28,6 +28,9 @@ const FONT_WEIGHT_NAMES = new Map([
 export function getValueCode(key: string, value: unknown): ValueCode | null {
   if (isColor(value)) {
     return { text: `Color("${getHexString(value)}")`, imports: ["Color"] };
+  }
+  if (isGradient(value)) {
+    return getGradientCode(value);
   }
   const { name, values } = ENUMS[key] ?? {};
   if (name !== undefined && typeof value === "string" && values?.includes(value)) {
@@ -55,6 +58,19 @@ export function getValueCode(key: string, value: unknown): ValueCode | null {
   return value === null || ["string", "boolean"].includes(typeof value)
     ? { text: JSON.stringify(value), imports: [] }
     : null;
+}
+
+/** Returns code for a gradient, without what's the same as it is by default. */
+function getGradientCode({ angle, colors, stops }: LinearGradient): ValueCode {
+  const options = [
+    ...(angle === 0 ? [] : [`angle: ${angle}`]),
+    `colors: [${colors.map((color) => `Color("${getHexString(color)}")`).join(", ")}]`,
+    ...(stops === null ? [] : [`stops: [${stops.join(", ")}]`]),
+  ];
+  return {
+    text: `LinearGradient({ ${options.join(", ")} })`,
+    imports: ["Color", "LinearGradient"],
+  };
 }
 
 /** Returns code for an object of plain values, like a number format's options or a slide to link to. */
@@ -175,9 +191,13 @@ const PRESENTER_CONSTANT = new RegExp(
     .join("|")})\\.[A-Z_]+$)`,
 );
 
+/** Matches a gradient that only has colors from Presenter.js itself, and numbers. */
+const PLAIN_GRADIENT =
+  /^LinearGradient\(\{(\s|,|(angle|colors|stops):|\[|\]|-?\d+(\.\d+)?\b|null|Color(\([^()]*\)|\.[A-Z_]+))*\}\)$/;
+
 /** Whether code is a constant from Presenter.js, like `Anchor.CENTER` or `Color("#fff")`. */
 export function isPresenterConstant(code: string): boolean {
-  return PRESENTER_CONSTANT.test(code);
+  return PRESENTER_CONSTANT.test(code) || PLAIN_GRADIENT.test(code);
 }
 
 /** Whether code is only a number, like `40`, rather than something calculated. */
@@ -190,6 +210,7 @@ export function isPlainCode(code: string): boolean {
   return (
     (/^["'\d\-[]/.test(code) && !code.includes("(")) ||
     /^[A-Z]\w*\.[A-Z_]+$/.test(code) ||
+    PLAIN_GRADIENT.test(code) ||
     /^(true|false|null|Color\([^()]*\)|\{[^(){}]*\})$/.test(code) ||
     // LaTeX, which keeps its backslashes as they're written
     (/^String\.raw`[^`]*`$/.test(code) && !code.includes("${"))

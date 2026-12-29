@@ -74,8 +74,9 @@ describe("Morph", () => {
     const [shape, ...others] = draw([slide], 500);
     expect(others).toEqual([]);
     expect(getShapeEdges(shape!)).toEqual([100, 0, 200, 100]);
-    expect(shape!.fill!.red).toBeCloseTo(128, -1);
-    expect(shape!.fill!.blue).toBeCloseTo(128, -1);
+    const { blue, red } = shape!.fill as Color;
+    expect(red).toBeCloseTo(128, -1);
+    expect(blue).toBeCloseTo(128, -1);
   });
 
   it("leaves the final object as it is once it's done", () => {
@@ -137,7 +138,7 @@ describe("Morph", () => {
     const slide = Slide({ objects: [from, to], animations: [Morph(from, to, LINEAR)] });
     const shape = draw([slide], 500).at(-1)!;
     expect(getShapeEdges(shape)).toEqual([100, 0, 200, 100]);
-    expect(shape.fill!.alpha * shape.opacity).toBeCloseTo(0.5);
+    expect((shape.fill as Color).alpha * shape.opacity).toBeCloseTo(0.5);
   });
 
   it("only blocks and has notes once", () => {
@@ -166,7 +167,7 @@ describe("MatchTransition", () => {
     ];
     const shapes = draw(slides, 500, 0);
     expect(shapes.map(getShapeEdges)).toEqual([[100, 0, 200, 100]]);
-    expect(shapes[0]!.opacity * shapes[0]!.fill!.alpha).toBe(1);
+    expect(shapes[0]!.opacity * (shapes[0]!.fill as Color).alpha).toBe(1);
   });
 
   it("still fades ones that start out hidden, or have other keys", () => {

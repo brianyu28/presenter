@@ -1,5 +1,5 @@
+import { BoundingBox } from "../../../types/BoundingBox";
 import { Presentation } from "../../../types/Presentation";
-import { getRgbStringForColor } from "../../../utils/color/getRgbStringForColor";
 import { getShownSlides } from "../../../utils/presentation/getShownSlides";
 import { SlideReader } from "../../../utils/presentation/SlideReader";
 import { getBackgroundColor } from "../../../utils/slide/getBackgroundColor";
@@ -8,6 +8,7 @@ import { getTransitionSlide } from "../../../utils/transition/getTransitionSlide
 import { atMoment, HandSetValues } from "../../../variables/getVariableMoment";
 import { UnifiedCanvasContext } from "../types/UnifiedCanvasContext";
 import { createObjectRenderer, ObjectRendererOptions } from "./createObjectRenderer";
+import { getFillStyle } from "./getFillStyle";
 
 interface Args extends Pick<
   ObjectRendererOptions,
@@ -100,7 +101,9 @@ function drawSlideObjects({
 
   const backgroundColor =
     drawnSlide.backgroundColor ?? getBackgroundColor(presentation, slideIndex, transitionTime);
-  ctx.context.fillStyle = getRgbStringForColor(backgroundColor);
+  ctx.context.fillStyle = getFillStyle(ctx.context, backgroundColor, 1, () =>
+    BoundingBox({ size }),
+  );
   // Up to a pixel more than the slide, since a canvas can only have a whole number of them
   ctx.context.fillRect(0, 0, size.width + 1 / resolution, size.height + 1 / resolution);
 

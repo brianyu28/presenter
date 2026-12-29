@@ -4,7 +4,7 @@ import type { ThemeGroup, ThemeValue } from "../../shared/protocol";
 import { api } from "../api";
 import type { Editor } from "../editor";
 import { createElement } from "../interface/dom";
-import { isColor } from "../values";
+import { isColor, isGradient } from "../values";
 import { getPalette, PaletteColor } from "./colorInput";
 import { FONT_LIST_ID } from "./propertyInput";
 
@@ -36,8 +36,8 @@ export class DeckStyles {
       const colors: Color[] = [];
       visitObjects(session.presentation, (object) => {
         for (const [key, value] of Object.entries(object)) {
-          if (/color$/i.test(key) && key !== "previewColor" && isColor(value)) {
-            colors.push(value);
+          if (/color$/i.test(key) && key !== "previewColor") {
+            colors.push(...(isGradient(value) ? value.colors : isColor(value) ? [value] : []));
           }
         }
       });

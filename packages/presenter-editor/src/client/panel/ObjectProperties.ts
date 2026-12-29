@@ -20,6 +20,7 @@ import { createCodeHint } from "./panelParts";
 import { createPropertyInput } from "./propertyInput";
 import { isPlainCode } from "../edits/valueCode";
 import { getThreeApi } from "../three/threeApi";
+import { isColor, isGradient } from "../values";
 
 /** Properties that aren't about how an object looks. */
 const HIDDEN_KEYS = new Set(["objectType", "description"]);
@@ -277,7 +278,8 @@ function isSimpleValue(key: string, value: unknown, objectType: string): boolean
     (value === null && getObjectKind({ objectType }).emptyLabels?.[key] !== undefined) ||
     key === "text" ||
     ["string", "number", "boolean"].includes(typeof value) ||
-    (typeof value === "object" && value !== null && "red" in value)
+    isColor(value) ||
+    isGradient(value)
   );
 }
 

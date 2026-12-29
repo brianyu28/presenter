@@ -65,14 +65,21 @@ export interface Project {
   readonly packages: string[];
 }
 
+/** Values that options can have instead of their usual kind, which are only set in code */
+const OTHER_VALUES: ReadonlySet<string | undefined> = new Set([
+  "LinearGradient",
+  "LiveValue",
+  "Variable",
+]);
+
 /**
  * Returns what kind of value an option has, which says how it can be edited. An option that could
- * also be a live value, from the audience or a variable, is edited as the kind of value that it otherwise is.
+ * also be something else, like a live value from the audience, is edited as the kind that it usually is.
  */
 export function getOptionType(ts: TypeScript, project: Project, fullType: ts.Type): OptionType {
   const { checker, constants } = project;
   const types = (fullType.isUnion() ? fullType.types : [fullType]).filter(
-    ({ symbol }) => symbol?.name !== "LiveValue" && symbol?.name !== "Variable",
+    ({ aliasSymbol, symbol }) => !OTHER_VALUES.has((aliasSymbol ?? symbol)?.name),
   );
   if (types.length === 0) {
     return { kind: "other" };

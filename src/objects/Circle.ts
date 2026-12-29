@@ -1,6 +1,7 @@
 import { LiveProps } from "../live/values/LiveValue";
 import { Anchor } from "../types/Anchor";
 import { Color, DEFAULT_COLOR } from "../types/Color";
+import { Fill } from "../types/Fill";
 import { ObjectType } from "../types/ObjectType";
 import { SlideObject } from "../types/SlideObject";
 import { defined } from "../utils/core/defined";
@@ -14,7 +15,7 @@ export interface Circle extends SlideObject {
   readonly strokeColor: Color;
   readonly strokeWidth: number;
   readonly drawn: number;
-  readonly fillColor: Color;
+  readonly fillColor: Fill;
   readonly radius: number;
   readonly x: number;
   readonly y: number;

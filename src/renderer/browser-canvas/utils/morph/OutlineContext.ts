@@ -3,7 +3,8 @@ import { OutlinedShape, ShapeStroke } from "../../../../morph/pieces";
 import { BoundingBox } from "../../../../types/BoundingBox";
 import { Color } from "../../../../types/Color";
 import { Position } from "../../../../types/Position";
-import { Affine, IDENTITY, multiply } from "../../../../utils/layout/affine";
+import { isPaintVisible, Paint, transformGradient } from "../../../../utils/gradient/paint";
+import { Affine, IDENTITY, multiply, transformPoint } from "../../../../utils/layout/affine";
 import type { PathCurve } from "../../../../utils/objects/path/getPathCurves";
 import { UnifiedCanvasContext } from "../../types/UnifiedCanvasContext";
 import { getTextContours } from "./getTextContours";
@@ -32,6 +33,20 @@ const DEFAULT_PROPERTIES: Readonly<Record<string, unknown>> = {
   textAlign: "start",
   textBaseline: "alphabetic",
 };
+
+/** Stands in for a canvas's gradient, whose colors can't be read back. */
+class OutlineGradient {
+  readonly stops: { readonly color: string; readonly position: number }[] = [];
+
+  constructor(
+    readonly start: Position,
+    readonly end: Position,
+  ) {}
+
+  addColorStop(position: number, color: string): void {
+    this.stops.push({ color, position });
+  }
+}
 
 /** Properties that change how text looks, which measuring it needs too. */
 export const TEXT_PROPERTIES = [
@@ -242,7 +257,7 @@ export class OutlineContext {
   fill(...args: [path?: unknown, rule?: CanvasFillRule]): void {
     const path = this.getPath(args[0]);
     const fillRule = args.find((arg) => arg === "evenodd") ?? "nonzero";
-    const shape = this.addShape(this.getContours(path), this.getColor("fillStyle"), null, fillRule);
+    const shape = this.addShape(this.getContours(path), this.getPaint("fillStyle"), null, fillRule);
     this.lastFill = shape && {
       shape,
       path,
@@ -257,7 +272,7 @@ export class OutlineContext {
       .properties as unknown as CanvasRenderingContext2D;
     const [a, b, c, d] = this.state.transform;
     const scale = Math.sqrt(Math.abs(a * d - b * c));
-    const color = this.getColor("strokeStyle");
+    const color = this.getPaint("strokeStyle");
     if (color === null || lineWidth * scale === 0) {
       return;
     }
@@ -302,7 +317,7 @@ export class OutlineContext {
   }
 
   fillText(text: string, x: number, y: number, maxWidth?: number): void {
-    const color = this.getColor("fillStyle");
+    const color = this.getPaint("fillStyle");
     if (text.trim() === "" || color === null) {
       return;
     }
@@ -316,7 +331,7 @@ export class OutlineContext {
     const transform = multiply(this.state.transform, [1, 0, 0, 1, x, y]);
     for (const letters of words) {
       this.addShape(
-        letters.map((letter) => mapContour(letter, (point) => transformPoint(point, transform))),
+        letters.map((letter) => mapContour(letter, (point) => transformPoint(transform, point))),
         color,
         null,
       );
@@ -343,7 +358,7 @@ export class OutlineContext {
 
   private addShape(
     contours: readonly Contour[],
-    fill: Color | null,
+    fill: Paint | null,
     stroke: ShapeStroke | null,
     fillRule: CanvasFillRule = "nonzero",
   ): OutlinedShape | null {
@@ -393,14 +408,32 @@ export class OutlineContext {
     }
   }
 
-  /** Returns the color that a property is set to, or `null` if it's transparent. */
-  private getColor(key: "fillStyle" | "strokeStyle"): Color | null {
+  /** Returns what a property is set to draw with, or `null` if it's transparent. */
+  private getPaint(key: "fillStyle" | "strokeStyle"): Paint | null {
     const style = this.state.properties[key];
-    if (typeof style !== "string") {
-      throw new UnsupportedDrawingError("a gradient or a pattern");
+    if (typeof style !== "string" && !(style instanceof OutlineGradient)) {
+      throw new UnsupportedDrawingError("a radial gradient or a pattern");
     }
-    const color = readColor(style) ?? this.readNamedColor(style);
-    return color.alpha === 0 ? null : color;
+    const paint =
+      typeof style === "string"
+        ? this.readColor(style)
+        : transformGradient(this.state.transform, {
+            start: style.start,
+            end: style.end,
+            stops: style.stops.map(({ color, position }) => ({
+              color: this.readColor(color),
+              position,
+            })),
+          });
+    return isPaintVisible(paint) ? paint : null;
+  }
+
+  createLinearGradient(x0: number, y0: number, x1: number, y1: number): OutlineGradient {
+    return new OutlineGradient({ x: x0, y: y0 }, { x: x1, y: y1 });
+  }
+
+  private readColor(style: string): Color {
+    return readRgbColor(style) ?? this.readNamedColor(style);
   }
 
   /** Reads a color like `red`, which a canvas writes in one of two ways. */
@@ -409,7 +442,7 @@ export class OutlineContext {
     context.save();
     context.fillStyle = "#000000";
     context.fillStyle = style;
-    const color = readColor(String(context.fillStyle));
+    const color = readRgbColor(String(context.fillStyle));
     context.restore();
     if (color === null) {
       throw new UnsupportedDrawingError(`the color ${style}`);
@@ -418,7 +451,7 @@ export class OutlineContext {
   }
 }
 
-function readColor(style: string): Color | null {
+function readRgbColor(style: string): Color | null {
   if (/^#([0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(style)) {
     return Color(style);
   }
@@ -430,10 +463,6 @@ function readColor(style: string): Color | null {
   return Color(red, green, blue, alpha);
 }
 
-function transformPoint({ x, y }: Position, [a, b, c, d, e, f]: Affine): Position {
-  return { x: a * x + c * y + e, y: b * x + d * y + f };
-}
-
 function transformStep(step: PathCurve, transform: Affine): PathCurve {
   switch (step.type) {
     case "close":
@@ -441,12 +470,12 @@ function transformStep(step: PathCurve, transform: Affine): PathCurve {
     case "cubic":
       return {
         type: "cubic",
-        control1: transformPoint(step.control1, transform),
-        control2: transformPoint(step.control2, transform),
-        to: transformPoint(step.to, transform),
+        control1: transformPoint(transform, step.control1),
+        control2: transformPoint(transform, step.control2),
+        to: transformPoint(transform, step.to),
       };
     default:
-      return { type: step.type, to: transformPoint(step.to, transform) };
+      return { type: step.type, to: transformPoint(transform, step.to) };
   }
 }
 

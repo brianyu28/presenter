@@ -1,13 +1,14 @@
 import type { ComputedObject } from "../computed/defineObject";
 import { defineMark, MarkedArea } from "../computed/markedArea";
 import { Color, DEFAULT_COLOR } from "../types/Color";
+import { Fill } from "../types/Fill";
 import { Rectangle } from "./Rectangle";
 
 export interface OutlineProps extends MarkedArea {
   readonly strokeColor: Color;
   readonly strokeWidth: number;
   readonly drawn: number;
-  readonly fillColor: Color;
+  readonly fillColor: Fill;
   readonly cornerRadius: number;
 }
 

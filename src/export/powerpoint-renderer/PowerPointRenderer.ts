@@ -44,8 +44,8 @@ import { DEFAULT_OBJECT_RENDERERS, renderObjectAsImage } from "./utils/defaultOb
 import { getContentBounds } from "./utils/getContentBounds";
 import { getInnerTransform } from "./utils/getInnerTransform";
 import { getPlainNotes } from "./utils/getPlainNotes";
+import { getPptxBackground } from "./utils/getPptxBackground";
 import { getPptxBounds } from "./utils/getPptxBounds";
-import { getPptxFillColor } from "./utils/getPptxFillColor";
 import { getInchesFromPixels } from "./utils/getUnitsFromPixels";
 import { linkSlide } from "./utils/linkSlide";
 import { removeInvalidCharacters } from "./utils/removeInvalidCharacters";
@@ -156,7 +156,10 @@ export class PowerPointRenderer {
     });
 
     const pptxSlide = powerpoint.addSlide();
-    pptxSlide.background = getPptxFillColor(getBackgroundColor(presentation, slideIndex));
+    pptxSlide.background = getPptxBackground(
+      getBackgroundColor(presentation, slideIndex),
+      presentation.size,
+    );
 
     // Include the notes for any builds since the previous PowerPoint slide
     const previousBuildIndex =

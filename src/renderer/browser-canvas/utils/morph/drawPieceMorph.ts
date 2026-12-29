@@ -3,10 +3,14 @@ import { PieceMorph } from "../../../../morph/matchPieces";
 import { ContourPair } from "../../../../morph/pairContours";
 import { ShapeStroke, ShapeStyle } from "../../../../morph/pieces";
 import { BoundingBox } from "../../../../types/BoundingBox";
-import { Color } from "../../../../types/Color";
-import { getRgbStringForColor } from "../../../../utils/color/getRgbStringForColor";
 import { clamp } from "../../../../utils/core/clamp";
-import { interpolateColor } from "../../../../utils/interpolate/interpolateColor";
+import {
+  blendPaints,
+  getClearPaint,
+  getPaintStyle,
+  isPaintVisible,
+  Paint,
+} from "../../../../utils/gradient/paint";
 import { UnifiedCanvasContext } from "../../types/UnifiedCanvasContext";
 import { UnifiedPath2D } from "../../types/UnifiedPath2D";
 import { drawWithOpacity } from "../drawWithOpacity";
@@ -22,7 +26,7 @@ export function drawPieceMorph(
   progress: number,
   opacity: number,
 ): void {
-  // Outlines can go past where they end up, with easing that does, but nothing else can
+  // Outlines and gradients can go past where they end up, with easing that does, but nothing else can
   const amount = clamp(progress, 0, 1);
   const pieceOpacity = opacity * mix(from.opacity, to.opacity, amount);
   if (pieceOpacity <= 0) {
@@ -31,8 +35,8 @@ export function drawPieceMorph(
   const { path } = createPath2D();
   contours.forEach((pair) => addContour(path, pair, progress));
 
-  const fill = getFill(from, to, amount);
-  const stroke = getStroke({ contours, from, to }, amount);
+  const fill = getFill(from, to, progress);
+  const stroke = getStroke({ contours, from, to }, progress);
   const clip = getClip({ contours, from, to }, amount);
   // Holes in dashed shapes keep their direction for the dashes, so they can go around either way
   const isDashed = [from, to].some(({ stroke }) => (stroke?.dashes.length ?? 0) > 0);
@@ -45,11 +49,11 @@ export function drawPieceMorph(
       context.clip();
     }
     if (fill !== null) {
-      context.fillStyle = getRgbStringForColor(fill, drawnOpacity);
+      context.fillStyle = getPaintStyle(context, fill, drawnOpacity);
       context.fill(path, fillRule);
     }
     if (stroke !== null) {
-      context.strokeStyle = getRgbStringForColor(stroke.color, drawnOpacity);
+      context.strokeStyle = getPaintStyle(context, stroke.color, drawnOpacity);
       context.lineWidth = stroke.width;
       context.lineCap = stroke.cap;
       context.lineJoin = stroke.join;
@@ -89,18 +93,18 @@ export function addContour(
   }
 }
 
-function getFill(from: ShapeStyle, to: ShapeStyle, amount: number): Color | null {
+function getFill(from: ShapeStyle, to: ShapeStyle, progress: number): Paint | null {
   if (from.fill === null && to.fill === null) {
     return null;
   }
   // A fill that comes or goes has the color of the stroke that's there without it
-  const start = from.fill ?? { ...(from.stroke?.color ?? to.fill!), alpha: 0 };
-  const end = to.fill ?? { ...(to.stroke?.color ?? from.fill!), alpha: 0 };
-  const fill = interpolateColor.interpolate(start, end, amount);
-  return fill.alpha === 0 ? null : fill;
+  const start = from.fill ?? getClearPaint(from.stroke?.color ?? to.fill!);
+  const end = to.fill ?? getClearPaint(to.stroke?.color ?? from.fill!);
+  const fill = blendPaints(start, end, progress);
+  return isPaintVisible(fill) ? fill : null;
 }
 
-function getStroke({ contours, from, to }: PieceMorph, amount: number): ShapeStroke | null {
+function getStroke({ contours, from, to }: PieceMorph, progress: number): ShapeStroke | null {
   if (from.stroke === null && to.stroke === null) {
     return null;
   }
@@ -108,13 +112,14 @@ function getStroke({ contours, from, to }: PieceMorph, amount: number): ShapeStr
     from.stroke ?? { ...to.stroke!, color: from.fill ?? to.stroke!.color, width: 0, dashes: [] },
     to.stroke ?? { ...from.stroke!, color: to.fill ?? from.stroke!.color, width: 0, dashes: [] },
   ];
+  const amount = clamp(progress, 0, 1);
   const width = mix(start.width, end.width, amount);
   if (width <= 0) {
     return null;
   }
   const nearest = amount < 0.5 ? start : end;
   return {
-    color: interpolateColor.interpolate(start.color, end.color, amount),
+    color: blendPaints(start.color, end.color, progress),
     width,
     join: nearest.join,
     miterLimit: mix(LEAST_MITER_LIMIT, nearest.miterLimit, Math.abs(2 * amount - 1) ** 4),

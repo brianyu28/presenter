@@ -1,6 +1,7 @@
 import { Path } from "../../../objects/Path";
 import { Position } from "../../../types/Position";
 import { Size } from "../../../types/Size";
+import { isGradient, isVisible } from "../../../utils/gradient/fill";
 import { getPathCurves } from "../../../utils/objects/path/getPathCurves";
 import { PowerPointObjectRenderer } from "../types/PowerPointObjectRenderer";
 import { getPptxDashType } from "../utils/getPptxDashType";
@@ -21,7 +22,7 @@ export const renderPath: PowerPointObjectRenderer<Path> = ({
 }) => {
   const targetOpacity = path.opacity * opacity;
   const isStroked = path.strokeWidth > 0 && path.strokeColor.alpha > 0 && path.drawn > 0;
-  const isFilled = path.fillColor.alpha > 0;
+  const isFilled = isVisible(path.fillColor);
   if (targetOpacity === 0 || (!isStroked && !isFilled)) {
     return;
   }
@@ -36,10 +37,17 @@ export const renderPath: PowerPointObjectRenderer<Path> = ({
   const scaleY = box.size.height / path.viewboxHeight;
   const curves = getPathCurves(path.path);
 
-  // PowerPoint can't draw part of an outline, or one that's been stretched
+  // PowerPoint can't draw part of an outline, or one that's been stretched, and `pptxgenjs` can't add
+  // gradients
   const isPartial = path.drawn > 0 && path.drawn < 1;
   const isStretched = isStroked && Math.abs(scaleX - scaleY) > 1e-6;
-  if (curves === null || curves[0]?.type !== "move" || isPartial || isStretched) {
+  if (
+    curves === null ||
+    curves[0]?.type !== "move" ||
+    isPartial ||
+    isStretched ||
+    isGradient(path.fillColor)
+  ) {
     renderAsImage(originalObject, transform, opacity);
     return;
   }

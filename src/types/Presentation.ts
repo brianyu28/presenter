@@ -1,5 +1,6 @@
 import { defined } from "../utils/core/defined";
 import { Color } from "./Color";
+import { Fill } from "./Fill";
 import { Resources } from "./Resources";
 import { Size } from "./Size";
 import { Slide } from "./Slide";
@@ -9,7 +10,7 @@ import { Soundtrack } from "./Soundtrack";
 
 export interface Presentation {
   /** The color behind every slide, except for ones with their own `backgroundColor`. */
-  readonly backgroundColor: Color;
+  readonly backgroundColor: Fill;
 
   /**
    * Objects behind every slide's own, like a texture, or a function that makes them for each slide.

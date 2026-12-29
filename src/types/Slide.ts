@@ -1,6 +1,6 @@
 import { checkListItems } from "../utils/core/checkListItems";
 import { defined } from "../utils/core/defined";
-import { Color } from "./Color";
+import { Fill } from "./Fill";
 import { SlideAnimation } from "./SlideAnimation";
 import { SlideLayer } from "./SlideLayer";
 import { SlideObject } from "./SlideObject";
@@ -12,7 +12,7 @@ export interface Slide {
   /** What's behind the slide's objects instead of the presentation's `background`. `null` is nothing. */
   readonly background?: SlideLayer | null;
   /** The color behind everything on the slide. Without one, it's the presentation's. */
-  readonly backgroundColor?: Color;
+  readonly backgroundColor?: Fill;
   /** What's in front of them instead of the presentation's `foreground`. `null` is nothing. */
   readonly foreground?: SlideLayer | null;
   /**

@@ -1,9 +1,11 @@
 import { Text } from "../objects/Text";
 import { Color, DEFAULT_COLOR } from "../types/Color";
+import { Fill } from "../types/Fill";
 import { DEFAULT_VERTICAL_ALIGNMENT, VerticalAlignment } from "../types/VerticalAlignment";
+import { isVisible } from "../utils/gradient/fill";
 
 export interface TextBoxStyle {
-  readonly backgroundColor: Color;
+  readonly backgroundColor: Fill;
   readonly borderColor: Color;
   readonly borderWidth: number;
   readonly cornerRadius: number;
@@ -36,7 +38,7 @@ export function isTextBoxVisible({
   borderColor,
   borderWidth,
 }: TextBoxStyle): boolean {
-  return backgroundColor.alpha > 0 || (borderWidth > 0 && borderColor.alpha > 0);
+  return isVisible(backgroundColor) || (borderWidth > 0 && borderColor.alpha > 0);
 }
 
 /** How far down the space left over in a box the text goes, from 0 at the top to 1 at the bottom. */

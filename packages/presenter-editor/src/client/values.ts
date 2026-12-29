@@ -1,4 +1,4 @@
-import type { Color } from "presenter";
+import type { Color, LinearGradient } from "presenter";
 
 /** Properties whose values are written as constants, like `Anchor.CENTER`. */
 const ANCHOR = {
@@ -37,6 +37,10 @@ export function getChoiceLabel(value: string): string {
 
 export function isColor(value: unknown): value is Color {
   return typeof value === "object" && value !== null && "red" in value && "alpha" in value;
+}
+
+export function isGradient(value: unknown): value is LinearGradient {
+  return typeof value === "object" && value !== null && "colors" in value && "stops" in value;
 }
 
 export function getHexString({ alpha, blue, green, red }: Color): string {

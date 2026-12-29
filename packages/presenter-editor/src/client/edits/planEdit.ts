@@ -12,7 +12,7 @@ import {
 } from "../../shared/protocol";
 import { Holder } from "../session/objects";
 import { HelperTarget, solveHelper } from "./solveHelper";
-import { areEqual, removeNoise, simplifyNumber } from "../values";
+import { areEqual, isGradient, removeNoise, simplifyNumber } from "../values";
 import { getTextCode, getValueCode, isPresenterConstant } from "./valueCode";
 
 /** A way to change the code that gives a property its value. */
@@ -50,6 +50,8 @@ interface Choice {
   readonly subject: string | null;
   /** How many copies of the object change */
   readonly copyCount: number;
+  /** Whether it changes a constant, like a theme's color, which other things can use too */
+  readonly isConstant: boolean;
   readonly item: LibraryItem | null;
 }
 
@@ -150,7 +152,9 @@ export function getPropertySource(
         ? `all of ${step.component}`
         : null;
     const copyCount = isShared(step) ? 1 : getCount(step);
-    return edits.length === 0 ? null : { edits, subject, copyCount, item: null };
+    return edits.length === 0
+      ? null
+      : { edits, subject, copyCount, isConstant: isShared(step), item: null };
   };
 
   const allSteps = value === null ? steps : [...steps, value];
@@ -223,7 +227,8 @@ export function getNewPropertySource(
     return NO_SOURCE;
   }
   const copyCount = runtime.callCounts.get(step.site) ?? 1;
-  const choice = { edits: getEdits(step, false, false), subject: null, copyCount, item: null };
+  const edits = getEdits(step, false, false);
+  const choice = { edits, subject: null, copyCount, isConstant: false, item: null };
   return { ...NO_SOURCE, site: step.site, choice };
 }
 
@@ -248,14 +253,18 @@ function getLibraryChoices(
   value: TraceStep | null,
   isNumber: boolean,
 ): Choice[] {
-  const createChoice = (step: TraceStep | undefined, name: string | null): Choice[] => {
+  const createChoice = (
+    step: TraceStep | undefined,
+    name: string | null,
+    isConstant: boolean = false,
+  ): Choice[] => {
     const edits = step?.isEditable ? getEdits(step, isNumber, false) : [];
     if (step === undefined || edits.length === 0) {
       return [];
     }
     const library = step.library ?? "";
     const item = { library, module: step.module, name: name ?? "" };
-    return [{ edits, subject: `${name ?? "this"} in ${library}`, copyCount: 1, item }];
+    return [{ edits, subject: `${name ?? "this"} in ${library}`, copyCount: 1, isConstant, item }];
   };
 
   if (value === null) {
@@ -278,7 +287,7 @@ function getLibraryChoices(
   );
   return [
     ...createChoice(componentStep, componentStep?.owner ?? null),
-    ...(canChangeInPlace(value) ? createChoice(value, name) : []),
+    ...(canChangeInPlace(value) ? createChoice(value, name, true) : []),
   ];
 }
 
@@ -379,18 +388,25 @@ export function planEdit(
   targets: Target[],
   settings: EditSettings,
 ): { edit: PlannedEdit; alternative: PlannedEdit | null } | null {
+  // Something else that uses a constant might not be able to use a gradient instead of its color
+  const choices = targets.map(({ currentValue, source, value }) => {
+    const isOtherKind = isGradient(value) !== isGradient(currentValue);
+    const [choice, alternative] = [source.choice, source.alternative].map((option) =>
+      option?.isConstant && isOtherKind ? null : option,
+    ) as [Choice | null, Choice | null];
+    return { choice, alternative };
+  });
   const edit = planChoices(
     runtime,
     targets,
-    targets.map(({ source }) => source.choice),
+    choices.map(({ choice }) => choice),
     settings,
   );
-  const hasAlternative = targets.some(({ source }) => source.alternative !== null);
-  const alternative = hasAlternative
+  const alternative = choices.some(({ alternative }) => alternative !== null)
     ? planChoices(
         runtime,
         targets,
-        targets.map(({ source }) => source.alternative ?? source.choice),
+        choices.map(({ alternative, choice }) => alternative ?? choice),
         settings,
       )
     : null;

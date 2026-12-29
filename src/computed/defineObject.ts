@@ -121,11 +121,11 @@ export interface ObjectDefinition<P extends object> {
   readonly describe?: (object: ComputedObject<P>) => string;
 
   /**
-   * An optional shortcut: number and color properties that `draw` should see at
-   * the value they're changing to, rather than blended partway.
+   * An optional shortcut: number, color and gradient properties that `draw` should
+   * see at the value they're changing to, rather than blended partway.
    *
-   * While an object animates, its number and color properties are blended,
-   * along with any that `interpolators` blends, and every other property is
+   * While an object animates, its number, color and gradient properties are
+   * blended, along with any that `interpolators` blends, and every other property is
    * already at its new value. That suits most properties, but not numbers that
    * only make sense whole. Listing them here means `draw` can read them plainly
    * and still find where they're changing from with `ctx.transition`.

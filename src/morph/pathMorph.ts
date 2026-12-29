@@ -3,6 +3,7 @@ import type { Polygon } from "../objects/Polygon";
 import { Color } from "../types/Color";
 import { Interpolator } from "../types/Interpolator";
 import { Position } from "../types/Position";
+import { isVisible } from "../utils/gradient/fill";
 import { interpolate } from "../utils/interpolate/interpolate";
 import type { PathCurve } from "../utils/objects/path/getPathCurves";
 import { getPathCurves } from "../utils/objects/path/getPathCurves";
@@ -154,7 +155,7 @@ export function animatePath(
   interpolators: Interpolator<any>[] | null,
 ): Path {
   const { fillColor = object.fillColor } = props;
-  const isFilled = object.fillColor.alpha > 0 || fillColor.alpha > 0;
+  const isFilled = isVisible(object.fillColor) || isVisible(fillColor);
   return interpolate(object, props, proportion, [
     ...(interpolators ?? []),
     getPathInterpolator(isFilled),

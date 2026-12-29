@@ -4,6 +4,7 @@ import { Anchor, DEFAULT_ANCHOR } from "../types/Anchor";
 import { Animate, AnimationParams } from "../types/Animate";
 import { Color, DEFAULT_COLOR } from "../types/Color";
 import { Easing } from "../types/Easing";
+import { Fill } from "../types/Fill";
 import { TextFormat } from "../types/NumberFormat";
 import { ObjectType } from "../types/ObjectType";
 import { SlideObject } from "../types/SlideObject";
@@ -31,7 +32,7 @@ export interface Text extends SlideObject, TextStyle {
   readonly anchor: Anchor;
 
   /** The color that fills the box behind the text. */
-  readonly backgroundColor: Color;
+  readonly backgroundColor: Fill;
 
   /** The color of the line around the box. */
   readonly borderColor: Color;

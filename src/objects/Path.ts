@@ -1,6 +1,7 @@
 import { isLiveValue, LiveProps } from "../live/values/LiveValue";
 import { Anchor, DEFAULT_ANCHOR } from "../types/Anchor";
 import { Color, DEFAULT_COLOR } from "../types/Color";
+import { Fill } from "../types/Fill";
 import { ObjectType } from "../types/ObjectType";
 import { SlideObject } from "../types/SlideObject";
 import { Transparent } from "../utils/color/Transparent";
@@ -19,7 +20,7 @@ export interface Path extends SlideObject {
   readonly dashLength: number;
 
   readonly drawn: number;
-  readonly fillColor: Color;
+  readonly fillColor: Fill;
   readonly height: number;
   readonly isRounded: boolean;
   readonly isRoundedLineJoin: boolean;

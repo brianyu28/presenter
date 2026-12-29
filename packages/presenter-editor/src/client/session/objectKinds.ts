@@ -16,6 +16,8 @@ interface ObjectKind {
   readonly isPickedInBox?: boolean;
   /** Whether it's measured by its box, rather than by everything it draws */
   readonly isMeasuredByBox?: boolean;
+  /** The color that can be a gradient instead */
+  readonly fillKey?: string;
   /** What the panel shows for properties that can be left empty */
   readonly emptyLabels?: Readonly<Record<string, string>>;
 }
@@ -43,7 +45,7 @@ const MARKED_AREA: ObjectKind = {
 const OBJECT_KINDS: Partial<Record<string, ObjectKind>> = {
   Arrow: { ...LINE, icon: "arrow" },
   Chart: { isPickedInBox: true },
-  Circle: { icon: "circle", getHandles: () => CORNERS },
+  Circle: { icon: "circle", fillKey: "fillColor", getHandles: () => CORNERS },
   Equation: { icon: "equation", getHandles: () => CORNERS, isPickedInBox: true },
   Group: {
     getHandles: ({ skewX, skewY }: Group) => (skewX === 0 && skewY === 0 ? CORNERS : []),
@@ -60,15 +62,17 @@ const OBJECT_KINDS: Partial<Record<string, ObjectKind>> = {
     emptyLabels: { width: "Auto", height: "Auto" },
   },
   Line: { ...LINE, icon: "line" },
-  Outline: MARKED_AREA,
-  Path: { getHandles: () => CORNERS },
-  Rectangle: { icon: "rectangle", getHandles: () => CORNERS_AND_SIDES },
+  Outline: { ...MARKED_AREA, fillKey: "fillColor" },
+  Path: { fillKey: "fillColor", getHandles: () => CORNERS },
+  Polygon: { fillKey: "fillColor" },
+  Rectangle: { icon: "rectangle", fillKey: "fillColor", getHandles: () => CORNERS_AND_SIDES },
   // It dims the rest of the slide, which would otherwise count as part of it
   Spotlight: { ...MARKED_AREA, isMeasuredByBox: true },
   SVG: { getHandles: () => CORNERS },
   Table: { isPickedInBox: true },
   Text: {
     icon: "text",
+    fillKey: "backgroundColor",
     getHandles: (text: Text) =>
       hasTextBox(text)
         ? CORNERS_AND_SIDES

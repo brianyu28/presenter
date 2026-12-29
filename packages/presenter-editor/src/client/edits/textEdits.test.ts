@@ -274,3 +274,16 @@ it("divides numbers by 100 when they become percentages, unless they're fraction
   expect(calculated.code).toContain("Text(TOTAL / 2, ");
   expect(calculated.note).toContain("couldn’t be divided by 100");
 });
+
+it("doesn't turn a color that other things use into a gradient", async () => {
+  const body = `import { Color } from "presenter";
+const BLUE = Color("#00f");
+const texts = [1, 2].map((y) => Text("Hello", { y, backgroundColor: BLUE, color: BLUE }));
+export const slide = Slide({ objects: texts });
+`;
+  const { BLUE, RED } = presenter.Color;
+  const gradient = presenter.LinearGradient({ colors: [RED, BLUE] });
+  const { code, note } = await edit(body, change({ backgroundColor: gradient }));
+  expect(HEADER + body).toContain(code);
+  expect(note).toContain("cannot be edited");
+});

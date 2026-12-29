@@ -1,4 +1,5 @@
 import { createColorInput, PaletteColor } from "./colorInput";
+import { createFillInput } from "./fillInput";
 import { createElement } from "../interface/dom";
 import { getObjectKind } from "../session/objectKinds";
 import {
@@ -8,7 +9,7 @@ import {
   replaceString,
   withPlaceholder,
 } from "../text/styledText";
-import { areEqual, ENUMS, getChoiceLabel, isColor } from "../values";
+import { areEqual, ENUMS, getChoiceLabel, isColor, isGradient } from "../values";
 
 /**
  * Properties with a few choices that are written as text, rather than as constants. A custom object
@@ -133,6 +134,9 @@ export function createPropertyInput(
     return input;
   }
 
+  if (isGradient(value) || (isColor(value) && getObjectKind({ objectType }).fillKey === key)) {
+    return createFillInput(value, getPalette, submit);
+  }
   if (isColor(value)) {
     return createColorInput(value, getPalette, submit);
   }

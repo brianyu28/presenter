@@ -1,20 +1,28 @@
-import { BoundingBox } from "../../../types/BoundingBox";
 import { Color } from "../../../types/Color";
+import { Fill } from "../../../types/Fill";
+import { PathWithLength } from "../../../types/PathWithLength";
+import { SlideObject } from "../../../types/SlideObject";
+import { isVisible } from "../../../utils/gradient/fill";
 import { Affine, IDENTITY } from "../../../utils/layout/affine";
+import { getOwnDrawnBox } from "../../../utils/layout/getDrawnBox";
+import { BrowserCanvasObjectRendererArgs } from "../types/BrowserCanvasObjectRenderer";
 import { UnifiedCanvasContext } from "../types/UnifiedCanvasContext";
 import { UnifiedPath2D } from "../types/UnifiedPath2D";
 import { drawStroke } from "./drawStroke";
 import { drawWithOpacity } from "./drawWithOpacity";
-import { fillPath } from "./fillPath";
+import { getFillStyle } from "./getFillStyle";
 
-interface Args {
-  readonly ctx: UnifiedCanvasContext;
+interface Shape extends SlideObject {
+  readonly drawn: number;
+  readonly fillColor: Fill;
+  readonly strokeColor: Color;
+  readonly strokeWidth: number;
+}
+
+interface Options {
   readonly dashGap?: number | null;
   readonly dashLength?: number;
-  readonly drawn: number;
-  readonly fillColor: Color;
-  /** Returns a box that the shape is drawn inside of, if that's known, in the coordinates it's in. */
-  readonly getBox: () => BoundingBox | null;
+  readonly getPath: () => PathWithLength;
   /**
    * Returns the part of the shape that its whole stroke doesn't cover, in the coordinates that it's
    * in, or `undefined` if it's all covered. An opaque stroke only needs that much filled, which is
@@ -23,35 +31,34 @@ interface Args {
   readonly getUncoveredPath?: () => UnifiedPath2D | undefined;
   readonly isRounded?: boolean;
   readonly isRoundedLineJoin?: boolean;
-  readonly opacity: number;
-  readonly path: UnifiedPath2D;
-  readonly pathLength: number;
-  readonly strokeColor: Color;
-  readonly strokeWidth: number;
   /** What takes the path's coordinates to the ones that the shape is in. */
   readonly transform?: Affine;
 }
 
 /** Draws a shape whose stroke overlaps its fill, without the fill showing through the stroke. */
-export function drawFillAndStroke({
-  ctx,
-  fillColor,
-  getBox,
-  getUncoveredPath,
-  opacity,
-  path,
-  strokeColor,
-  strokeWidth,
-  transform = IDENTITY,
-  ...strokeArgs
-}: Args): void {
-  const hasFill = fillColor.alpha > 0;
-  const hasStroke = strokeColor.alpha > 0 && strokeWidth > 0 && strokeArgs.drawn > 0;
+export function drawFillAndStroke(
+  args: BrowserCanvasObjectRendererArgs<Shape>,
+  { getPath, getUncoveredPath, transform = IDENTITY, ...strokeOptions }: Options,
+): void {
+  const { ctx, object, originalObject, place } = args;
+  const { drawn, fillColor, strokeColor, strokeWidth } = object;
+  const opacity = object.opacity * args.opacity;
+  const hasFill = isVisible(fillColor);
+  const hasStroke = strokeColor.alpha > 0 && strokeWidth > 0 && drawn > 0;
+  if (opacity === 0 || (!hasFill && !hasStroke)) {
+    return;
+  }
+  const { path, length } = getPath();
 
-  const drawFill = (ctx: UnifiedCanvasContext, opacity: number) =>
-    fillPath({ ctx, path, color: fillColor, opacity });
+  const drawFill = ({ context }: UnifiedCanvasContext, opacity: number) => {
+    context.fillStyle = getFillStyle(context, fillColor, opacity, place.getBox, transform);
+    context.fill(path.path);
+  };
   const drawOutline = (ctx: UnifiedCanvasContext, opacity: number) =>
-    drawStroke({ ...strokeArgs, ctx, path, color: strokeColor, opacity, width: strokeWidth });
+    drawStroke({
+      ...strokeOptions,
+      ...{ ctx, color: strokeColor, drawn, opacity, path, pathLength: length, width: strokeWidth },
+    });
   const draw = (ctx: UnifiedCanvasContext, opacity: number) => {
     ctx.context.save();
     ctx.context.transform(...transform);
@@ -60,7 +67,7 @@ export function drawFillAndStroke({
     ctx.context.restore();
   };
 
-  const isStrokeOpaque = strokeColor.alpha === 1 && strokeArgs.drawn === 1;
+  const isStrokeOpaque = strokeColor.alpha === 1 && drawn === 1;
   if (hasFill && hasStroke && opacity < 1 && isStrokeOpaque && getUncoveredPath) {
     const uncoveredPath = getUncoveredPath();
     if (uncoveredPath !== undefined) {
@@ -71,7 +78,7 @@ export function drawFillAndStroke({
     }
     drawOutline(ctx, opacity);
   } else if (hasFill && hasStroke) {
-    drawWithOpacity(ctx, opacity, getBox, draw);
+    drawWithOpacity(ctx, opacity, () => getOwnDrawnBox(object, args, originalObject), draw);
   } else {
     draw(ctx, opacity);
   }

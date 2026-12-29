@@ -1,3 +1,5 @@
+import { isColor, isGradient } from "../values";
+
 /** The parts of a text object that say whether it has a box, and where its text goes in it. */
 export interface TextBoxValues {
   readonly backgroundColor?: unknown;
@@ -14,8 +16,8 @@ export interface TextBoxValues {
  * resized by its box. Text without one is resized and measured by its letters, as it always was.
  */
 export function hasTextBox(text: TextBoxValues): boolean {
-  const isShown = (color: unknown) =>
-    typeof color === "object" && color !== null && "alpha" in color && Number(color.alpha) > 0;
+  const isShown = (fill: unknown): boolean =>
+    isGradient(fill) ? fill.colors.some(isShown) : isColor(fill) && fill.alpha > 0;
   return (
     isShown(text.backgroundColor) ||
     (Number(text.borderWidth ?? 0) > 0 && isShown(text.borderColor)) ||

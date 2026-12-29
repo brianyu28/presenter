@@ -9,14 +9,15 @@ import type { Video } from "../../objects/Video";
 import type { MatchTransition } from "../../transitions/MatchTransition";
 import { Animate } from "../../types/Animate";
 import { BoundingBox } from "../../types/BoundingBox";
-import { Color } from "../../types/Color";
 import { Easing } from "../../types/Easing";
+import { Fill } from "../../types/Fill";
 import { ObjectType } from "../../types/ObjectType";
 import { Slide } from "../../types/Slide";
 import { UnitSlideAnimation } from "../../types/SlideAnimation";
 import { SlideObject } from "../../types/SlideObject";
 import { Update } from "../../types/Update";
-import { interpolateColor } from "../interpolate/interpolateColor";
+import { isOpaque } from "../gradient/fill";
+import { interpolateFill } from "../interpolate/interpolateFill";
 import { interpolateNumber } from "../interpolate/interpolateNumber";
 import { getObjectBounds } from "../layout/getObjectBounds";
 import { getGroupLayout, type HeldGroup } from "../objects/group/groupLayout";
@@ -40,7 +41,7 @@ type MeasureOptions = Omit<ExpandOptions, "getCurrentObject">;
 
 export interface MatchSlideOptions extends MeasureOptions {
   /** The color behind slides without their own */
-  readonly backgroundColor: Color;
+  readonly backgroundColor: Fill;
 }
 
 /**
@@ -454,7 +455,7 @@ class MatchBuilder {
     const { cornerRadius, fillColor, opacity, rotation } = this.getStart(object) as Rectangle;
     const isSolid =
       object.objectType === ObjectType.IMAGE ||
-      (object.objectType === ObjectType.RECTANGLE && fillColor?.alpha === 1 && cornerRadius === 0);
+      (object.objectType === ObjectType.RECTANGLE && isOpaque(fillColor) && cornerRadius === 0);
     const bounds = isSolid && opacity === 1 && !rotation ? this.getBounds(object) : null;
     const { width, height } = this.options.slideSize;
     return (
@@ -493,7 +494,7 @@ class MatchBuilder {
 /** Whether a property can change gradually from one object's value to another's. */
 function canBlend(from: SlideObject, to: SlideObject, key: string): boolean {
   const values = [from, to].map((object) => resolveLiveProps(pick(object, [key]))[key]);
-  return [interpolateNumber, interpolateColor].some(({ check }) =>
+  return [interpolateNumber, interpolateFill].some(({ check }) =>
     values.every((value) => check(value, key)),
   );
 }

@@ -1,3 +1,4 @@
+import { Rectangle } from "../../../objects/Rectangle";
 import { Text } from "../../../objects/Text";
 import type { UnifiedCanvasContext } from "../../../renderer/browser-canvas/types/UnifiedCanvasContext";
 import { getTextBlock, TextBlock } from "../../../text/getTextBlock";
@@ -17,6 +18,7 @@ import { BoundingBox } from "../../../types/BoundingBox";
 import { Position } from "../../../types/Position";
 import { Size } from "../../../types/Size";
 import { VerticalAlignment } from "../../../types/VerticalAlignment";
+import { isGradient, isVisible } from "../../../utils/gradient/fill";
 import { Affine, transformBox } from "../../../utils/layout/affine";
 import { getBoundingBox } from "../../../utils/layout/getBoundingBox";
 import { clampCornerRadius } from "../../../utils/objects/rectangle/clampCornerRadius";
@@ -188,17 +190,29 @@ const renderTextBox: PowerPointObjectRenderer<Text> = (args) => {
   const cornerRadius = clampCornerRadius(boxStyle.cornerRadius * scale, bounds.size);
   const toPoints = (pixels: number) => getPointsFromPixels(Math.max(0, pixels), pixelsPerInch);
 
+  const { backgroundColor, borderColor, borderWidth } = boxStyle;
+  // `pptxgenjs` can't add gradients, so the box goes behind the text as an image
+  const isBoxImage = isGradient(backgroundColor);
+  if (isBoxImage) {
+    const { origin, size } = localBounds;
+    const box = Rectangle({
+      ...{ ...origin, ...size, cornerRadius: boxStyle.cornerRadius, opacity: text.opacity },
+      ...{ fillColor: backgroundColor, strokeColor: borderColor, strokeWidth: borderWidth },
+    });
+    args.renderAsImage(box, transform, opacity);
+  }
+
   slide.addText(isTextShown ? getPptxTextForBlock(args, block, targetOpacity) : "", {
     ...getPptxBounds(bounds, pixelsPerInch),
     shape: cornerRadius > 0 ? powerpoint.ShapeType.roundRect : powerpoint.ShapeType.rect,
     rectRadius: getInchesFromPixels(cornerRadius, pixelsPerInch),
-    ...(boxStyle.backgroundColor.alpha > 0
-      ? { fill: getPptxFillColor(boxStyle.backgroundColor, targetOpacity) }
+    ...(!isBoxImage && isVisible(backgroundColor)
+      ? { fill: getPptxFillColor(backgroundColor, targetOpacity) }
       : {}),
     line: getPptxStroke(
-      boxStyle.borderColor,
+      borderColor,
       targetOpacity,
-      boxStyle.borderWidth * scale,
+      isBoxImage ? 0 : borderWidth * scale,
       pixelsPerInch,
     ),
     // PowerPoint's margins go left, right, bottom, then top

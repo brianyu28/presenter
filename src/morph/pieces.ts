@@ -1,6 +1,6 @@
 import { BoundingBox } from "../types/BoundingBox";
-import { Color } from "../types/Color";
 import { Position } from "../types/Position";
+import { Paint } from "../utils/gradient/paint";
 import {
   Contour,
   Edges,
@@ -13,7 +13,7 @@ import {
 } from "./contours";
 
 export interface ShapeStroke {
-  readonly color: Color;
+  readonly color: Paint;
   readonly width: number;
   readonly cap: CanvasLineCap;
   readonly join: CanvasLineJoin;
@@ -24,7 +24,7 @@ export interface ShapeStroke {
 }
 
 export interface ShapeStyle {
-  readonly fill: Color | null;
+  readonly fill: Paint | null;
   readonly stroke: ShapeStroke | null;
   /** How opaque its fill and stroke are together */
   readonly opacity: number;
