@@ -49,6 +49,16 @@
   color: var(--accent);
 }
 
+.banner.blank {
+  background: #000;
+  color: #fff;
+}
+
+.banner.blank .button {
+  background: #fff;
+  color: #000;
+}
+
 .banner.warning {
   background: var(--warning-soft);
   color: var(--warning);

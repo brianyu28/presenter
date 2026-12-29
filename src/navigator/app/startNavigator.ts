@@ -3,7 +3,7 @@ import { createClock } from "../../controller/clock";
 import { ControllerState } from "../../controller/ControllerState";
 import controlStyles from "../../controller/controls.css?inline";
 import { createNotes } from "../../controller/notes";
-import { fullBanner, sampleDataBanner } from "../../controller/widgets";
+import { blankBanner, fullBanner, sampleDataBanner } from "../../controller/widgets";
 import type { LiveSessionStatus } from "../../live/client/LiveSession";
 import { BuildPosition } from "../../live/protocol/channels";
 import { ServerMessage } from "../../live/protocol/messages";
@@ -354,7 +354,7 @@ export function startNavigator(host: NavigatorHost): NavigatorView {
               "Open the presentation",
             ),
           )
-        : null,
+        : blankBanner(state),
       session !== null && state.remote?.sampleData ? sampleDataBanner(state) : null,
       session !== null ? fullBanner(state) : null,
     );
@@ -411,6 +411,7 @@ export function startNavigator(host: NavigatorHost): NavigatorView {
         state.command({ action: "goto", slide: slide ?? at.slide, build, returning });
       },
       onShowNavigator: () => window.close(),
+      onToggleBlank: () => state.command({ action: "blank", on: state.remote?.blank !== true }),
     },
     { keyEventTarget: window, signal },
   );

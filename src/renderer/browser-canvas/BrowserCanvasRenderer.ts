@@ -37,6 +37,7 @@ import {
   getAccessibleDescription,
   updateAccessibleDescription,
 } from "./utils/accessibility/accessibleDescription";
+import { BlankScreen } from "./utils/controls/BlankScreen";
 import { createCanvasElement } from "./utils/createCanvasElement";
 import { createPath2D } from "./utils/createPath2D";
 import { DEFAULT_OBJECT_RENDERERS } from "./utils/defaultObjectRenderers";
@@ -83,6 +84,7 @@ export class BrowserCanvasRenderer {
   variables: VariableSession;
   private live: LiveConnection | null = null;
   private controls: DeckControls | null = null;
+  private blankScreen: BlankScreen | null = null;
   /** How far into the current build it's shown, in milliseconds, or `null` once it has finished. */
   private buildTime: number | null = null;
   /** Text over the canvas that people can select, unless `textSelection` is off. */
@@ -348,6 +350,8 @@ export class BrowserCanvasRenderer {
       },
       isJoinScreenShown: () => this.live?.isJoinScreenShown ?? false,
       setJoinScreen: (shown) => this.live?.setJoinScreen(shown),
+      isBlank: () => this.isBlank,
+      setBlank: (blank) => this.setBlank(blank),
     };
   }
 
@@ -368,6 +372,8 @@ export class BrowserCanvasRenderer {
     this.controls = null;
     this.textLayer = null;
     this.handlerLayer = null;
+    this.blankScreen?.destroy();
+    this.blankScreen = null;
     variableStore.sessions.delete(this.variables);
     this.images = null;
     this.missingImages.clear();
@@ -598,14 +604,50 @@ export class BrowserCanvasRenderer {
     textLayer?.show(textRecorder?.lines ?? []);
   }
 
+  /** Goes to the next build, or only shows the slide again if the screen is black. */
   next(skipIntermediateBuilds: boolean = false): void {
     this.hideCursor();
-    this.playback.next(skipIntermediateBuilds);
+    if (this.isBlank) {
+      this.setBlank(false);
+    } else {
+      this.playback.next(skipIntermediateBuilds);
+    }
   }
 
+  /** Goes to the previous build, or only shows the slide again if the screen is black. */
   previous(skipIntermediateBuilds: boolean = false): void {
     this.hideCursor();
-    this.playback.previous(skipIntermediateBuilds);
+    if (this.isBlank) {
+      this.setBlank(false);
+    } else {
+      this.playback.previous(skipIntermediateBuilds);
+    }
+  }
+
+  /** Whether the screen is black, with the slides hidden. */
+  get isBlank(): boolean {
+    return this.blankScreen?.isShown ?? false;
+  }
+
+  /**
+   * Fades to black, so that people look at the speaker, or back to the slides. The build that's
+   * playing waits until the slides are back.
+   */
+  setBlank(blank: boolean): void {
+    const { container } = this.state;
+    if (blank === this.isBlank || container === null) {
+      return;
+    }
+    this.blankScreen ??= new BlankScreen(container);
+    if (blank) {
+      this.hideCursor();
+      this.state.webViews?.releaseKeyboard();
+      this.blankScreen.show();
+    } else {
+      this.blankScreen.hide();
+    }
+    this.bridge?.update();
+    this.live?.update();
   }
 
   /** Whether there's anything after the build that's showing. */

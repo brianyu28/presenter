@@ -56,6 +56,10 @@ export class DeckControls {
           playback.goTo({ slide: slideIndex ?? slide, build: buildIndex }, isReturning);
         },
         onShowNavigator: () => showNavigator?.(),
+        onToggleBlank: () => {
+          this.strip?.hide();
+          renderer.setBlank(!renderer.isBlank);
+        },
       },
       { focusOnPointerDown: !isFullBody, keyEventTarget: keyTarget, signal },
     );
@@ -139,8 +143,9 @@ export class DeckControls {
   }
 
   /**
-   * Keys beyond changing slides: `?` lists the shortcuts, F goes full screen, R puts variables back,
-   * and Q shows the audience page's QR code over the slides, for joining a live talk.
+   * Keys beyond changing slides: Escape closes the help or brings the slides back, `?` lists the
+   * shortcuts, F goes full screen, R puts variables back, and Q shows the audience page's QR code
+   * over the slides, for joining a live talk.
    */
   private setupKeys(target: HTMLElement | Window, signal: AbortSignal): void {
     target.addEventListener(
@@ -169,10 +174,15 @@ export class DeckControls {
             return;
           case "q":
           case "Q":
-            this.live.setJoinScreen(!this.live.isJoinScreenShown);
+            // One that's behind the black screen is shown again
+            this.live.setJoinScreen(this.renderer.isBlank || !this.live.isJoinScreenShown);
             return;
           case "Escape":
-            this.help.hide();
+            if (this.help.isShown) {
+              this.help.hide();
+            } else {
+              this.renderer.setBlank(false);
+            }
             if (this.live.isJoinCodeShown) {
               this.live.setJoinScreen(false);
             }

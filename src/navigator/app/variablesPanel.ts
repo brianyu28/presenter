@@ -56,7 +56,7 @@ export function createVariablesPanel(
     element,
     update,
     // Arrow keys change slides again after a slider is dragged
-    destroy: keepKeyboard(element, { releasesPages: () => false, onRelease: () => {} }),
+    destroy: keepKeyboard(element, { releasesPages: () => false, onRelease: () => {} }).destroy,
   };
 }
 

@@ -58,6 +58,8 @@ export interface RemoteChannel extends BuildPosition {
   readonly audienceUrl: string | null;
   /** Whether the presentation is showing the join screen, with the audience page's QR code. */
   readonly joinScreen: boolean;
+  /** Whether the presentation's screen is black. Presentations before 0.20 leave this out. */
+  readonly blank?: boolean;
 }
 
 export interface PreviewChannel extends BuildPosition {
@@ -80,7 +82,8 @@ export type CommandChannel =
   /** Opens or closes an input, overriding the slide until the slide changes. */
   | { readonly action: "input"; readonly id: string; readonly open: boolean }
   | { readonly action: "sample-data"; readonly on: boolean }
-  | { readonly action: "join-screen"; readonly on: boolean };
+  | { readonly action: "join-screen"; readonly on: boolean }
+  | { readonly action: "blank"; readonly on: boolean };
 
 /** Where the pointer is, as fractions of the slide's width and height, or `null` to hide it. */
 export type PointerChannel = { readonly x: number; readonly y: number } | null;

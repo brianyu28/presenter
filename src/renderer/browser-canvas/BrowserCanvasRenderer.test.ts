@@ -115,4 +115,26 @@ describe("BrowserCanvasRenderer", () => {
     renderer.next();
     expect(renderSlide).toHaveBeenLastCalledWith(1, 1, 0);
   });
+
+  test("advancing while the screen is black only shows the slide again", () => {
+    const { renderer } = createRenderer();
+    renderer.state.container = document.createElement("div");
+    renderer.setBlank(true);
+    renderer.next();
+    expect([renderer.isBlank, renderer.state.buildIndex]).toEqual([false, 0]);
+    renderer.next();
+    expect(renderer.state.buildIndex).toBe(1);
+  });
+
+  test("a build waits while the screen is black", () => {
+    const { renderer, renderSlide } = createRenderer();
+    renderer.state.container = document.createElement("div");
+    renderer.next();
+    runFrame(300);
+    renderer.setBlank(true);
+    runFrame(5000);
+    renderer.setBlank(false);
+    runFrame(5100);
+    expect(renderSlide).toHaveBeenLastCalledWith(0, 1, 400);
+  });
 });

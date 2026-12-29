@@ -5,15 +5,24 @@ interface Options {
   readonly onRelease: () => void;
 }
 
+interface KeyboardKeeper {
+  /** Gives the keyboard back now, if something in the web view has it. */
+  readonly release: () => void;
+  readonly destroy: () => void;
+}
+
 const CONTROL_INPUT_TYPES: ReadonlySet<string> = new Set([
   ...["button", "checkbox", "file", "image", "radio", "range", "reset", "submit"],
 ]);
 
 /**
  * Gives the keyboard back to the presentation after someone uses a web view, since keys go to
- * whatever was clicked last. Returns a function that stops doing so.
+ * whatever was clicked last.
  */
-export function keepKeyboard(root: HTMLElement, { onRelease, releasesPages }: Options): () => void {
+export function keepKeyboard(
+  root: HTMLElement,
+  { onRelease, releasesPages }: Options,
+): KeyboardKeeper {
   const controller = new AbortController();
   const { signal } = controller;
   const getFocused = () => (root.contains(document.activeElement) ? document.activeElement : null);
@@ -67,9 +76,12 @@ export function keepKeyboard(root: HTMLElement, { onRelease, releasesPages }: Op
     { signal },
   );
 
-  return () => {
-    controller.abort();
-    release();
+  return {
+    release,
+    destroy: () => {
+      controller.abort();
+      release();
+    },
   };
 }
 

@@ -376,6 +376,7 @@ export class LiveSession {
       sampleData: liveStore.isSampleData,
       audienceUrl: this.getAudienceUrl(),
       joinScreen: this.host.isJoinScreenShown(),
+      blank: this.host.isBlank(),
     };
   }
 

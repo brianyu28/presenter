@@ -15,6 +15,8 @@ interface Callbacks {
     isReturning: boolean,
   ) => void;
   readonly onShowNavigator: () => void;
+  /** Turns the screen black, or shows the slides again. */
+  readonly onToggleBlank: () => void;
 }
 
 interface Options {
@@ -29,7 +31,7 @@ export function setupKeyEventListeners(
   presentation: Presentation,
   element: HTMLElement,
   shortcutState: ShortcutState,
-  { onNext, onPrevious, onRenderSlide, onShowNavigator }: Callbacks,
+  { onNext, onPrevious, onRenderSlide, onShowNavigator, onToggleBlank }: Callbacks,
   { focusOnPointerDown = false, keyEventTarget = element, signal }: Options = {},
 ) {
   shortcutState.shortcuts = getPresentationShortcuts(presentation);
@@ -70,6 +72,16 @@ export function setupKeyEventListeners(
       if (event.target === element && getNavigationDirection(event) !== null) {
         event.preventDefault();
       }
+    },
+    listenerOptions,
+  );
+
+  // A modifier can be let go before the key that it's for
+  let isModified = false;
+  keyEventTarget.addEventListener(
+    "keydown",
+    (event) => {
+      isModified = hasModifierKey(event as KeyboardEvent);
     },
     listenerOptions,
   );
@@ -124,17 +136,26 @@ export function setupKeyEventListeners(
         return;
       }
 
-      // Start a new text command, unless it's a shortcut of the browser's, like the one for finding
-      // the next match
-      if (keyEvent.key === "g" && !hasModifierKey(keyEvent)) {
+      // The rest could be shortcuts of the browser's, like the one for finding the next match
+      if (isModified || hasModifierKey(keyEvent)) {
+        return;
+      }
+
+      // Start a new text command
+      if (keyEvent.key === "g") {
         shortcutState.textCommand = "";
         return;
       }
 
       // Show navigator
-      if (keyEvent.key === "`" && !hasModifierKey(keyEvent)) {
+      if (keyEvent.key === "`") {
         onShowNavigator();
         return;
+      }
+
+      // Blank the screen, with the keys that other presentation tools and clickers use
+      if (["b", "B", "."].includes(keyEvent.key)) {
+        onToggleBlank();
       }
     },
     listenerOptions,

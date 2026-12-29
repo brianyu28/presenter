@@ -64,6 +64,26 @@ export function sampleDataBanner(state: ControllerState): HTMLElement {
   );
 }
 
+/** Says that the screen is black, if it is, with a button to show the slides again. */
+export function blankBanner(state: ControllerState): HTMLElement | null {
+  return state.remote?.blank
+    ? h(
+        "div",
+        { class: "banner blank", role: "status" },
+        h("p", null, h("strong", null, "The screen is black")),
+        h(
+          "button",
+          {
+            class: "button small",
+            type: "button",
+            onclick: () => state.command({ action: "blank", on: false }),
+          },
+          "Show the slide",
+        ),
+      )
+    : null;
+}
+
 /** Says that answers are being turned away, if they are. */
 export function fullBanner({ presence }: ControllerState): HTMLElement | null {
   return presence?.isFull

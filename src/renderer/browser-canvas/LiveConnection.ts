@@ -117,7 +117,13 @@ export class LiveConnection {
   /** Shows or hides the join screen, or the deck's own join slide, while the deck is live. */
   setJoinScreen(shown: boolean): void {
     const { live, presentation } = this.renderer.props;
-    if (this.overlay === null || shown === this.isJoinScreenShown) {
+    if (this.overlay === null) {
+      return;
+    }
+    if (shown) {
+      this.renderer.setBlank(false);
+    }
+    if (shown === this.isJoinScreenShown) {
       return;
     }
     const options = typeof live === "object" ? (live.joinScreen ?? {}) : {};

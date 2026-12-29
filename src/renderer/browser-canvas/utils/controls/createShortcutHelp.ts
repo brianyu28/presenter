@@ -2,6 +2,7 @@ import { variableStore } from "../../../../variables/variableStore";
 import { CONTROLS_ATTRIBUTE } from "./createControlStrip";
 
 export interface ShortcutHelp {
+  readonly isShown: boolean;
   toggle(): void;
   hide(): void;
   destroy(): void;
@@ -92,6 +93,7 @@ export function createShortcutHelp(container: HTMLElement, options: Options): Sh
       [`${keys("Alt")} ${keys("S")} / ${keys("E")}`, "First or last slide"],
       [`${keys("Alt")} ${keys("C")}`, "Start of this slide"],
       [`${keys("Alt")} ${keys("B")}`, "Back to where you jumped from"],
+      [`${keys("B")} or ${keys(".")}`, "Black screen, or back to the slide"],
       [keys("F"), "Full screen"],
     ];
     if (options.hasNavigator) {
@@ -136,6 +138,9 @@ export function createShortcutHelp(container: HTMLElement, options: Options): Sh
   };
 
   return {
+    get isShown() {
+      return element !== null;
+    },
     toggle: () => (element === null ? open() : close()),
     hide: close,
     destroy: close,

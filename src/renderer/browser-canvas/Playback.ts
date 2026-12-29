@@ -74,6 +74,7 @@ export class Playback {
   goTo({ slide, build }: BuildPosition, isReturning: boolean = false): void {
     const target = this.renderer.props.presentation.slides[slide];
     if (target !== undefined) {
+      this.renderer.setBlank(false);
       // Remember where this was, so that a shortcut can go back to it
       const { position } = this;
       this.renderer.state.shortcutState.previousPosition = {
@@ -129,9 +130,14 @@ export class Playback {
     const { screenResolution, variables } = this.renderer;
     variables.forgetAfter({ slide: slideIndex, build: buildIndex });
     screenResolution.startAnimation();
-    const startTime = performance.now();
+    let startTime = performance.now();
+    let lastTime = startTime;
     const run = (this.run = {});
     const animate = (currentTime: number) => {
+      if (this.renderer.isBlank) {
+        startTime += Math.max(0, currentTime - lastTime);
+      }
+      lastTime = currentTime;
       // A frame's timestamp can be slightly earlier than when the key was pressed
       const elapsed = Math.max(0, currentTime - startTime);
 

@@ -6,7 +6,7 @@ import { createAudiencePanel } from "../../../controller/audiencePanel";
 import { createClock } from "../../../controller/clock";
 import { ControllerState, slideTitle } from "../../../controller/ControllerState";
 import { createNotes } from "../../../controller/notes";
-import { fullBanner, sampleDataBanner } from "../../../controller/widgets";
+import { blankBanner, fullBanner, sampleDataBanner } from "../../../controller/widgets";
 import { Child, h, icon, replace } from "../../../ui/dom";
 import { openSheet } from "../../../ui/sheet";
 import { update } from "../../../ui/update";
@@ -181,7 +181,7 @@ function drawTop(): void {
 // Banners
 
 function drawBanners(): void {
-  const children: Child[] = [];
+  const children: Child[] = [blankBanner(state)];
   if (state.remote?.sampleData) {
     children.push(sampleDataBanner(state));
   }

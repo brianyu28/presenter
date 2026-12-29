@@ -37,7 +37,7 @@ export class LiveWebView {
   private url: string | null = null;
 
   private readonly lastPositions = new Map<BuildListener, BuildPosition | null>();
-  private readonly releaseKeyboard: () => void;
+  private readonly keyboard: ReturnType<typeof keepKeyboard>;
   private cleanup: (() => void) | null = null;
   private isMounted = false;
   private isRemoved = false;
@@ -60,7 +60,7 @@ export class LiveWebView {
       this.showPage(object.url);
       this.root.append(this.page);
     }
-    this.releaseKeyboard = keepKeyboard(this.root, {
+    this.keyboard = keepKeyboard(this.root, {
       releasesPages: () => this.object.releaseKeyboard,
       onRelease: actions.focus,
     });
@@ -80,8 +80,9 @@ export class LiveWebView {
       height: `${height}px`,
       transform: `matrix(${transform.join(", ")})`,
       zIndex: String(order),
-      // Its page can load while it's invisible, but it can't be clicked
-      visibility: opacity > 0 ? "visible" : "hidden",
+      // Its page can load while it's invisible, but it can't be clicked. It's hidden with the slide
+      // while the screen is black.
+      visibility: opacity > 0 ? "inherit" : "hidden",
       opacity: String(opacity),
       overflow,
       borderRadius: `${Math.max(0, object.cornerRadius)}px`,
@@ -104,6 +105,11 @@ export class LiveWebView {
         this.showPage(object.url);
       }
     }
+  }
+
+  /** Makes key presses go to the presentation, if they were going to the web view. */
+  releaseKeyboard(): void {
+    this.keyboard.release();
   }
 
   hide(): void {
@@ -144,7 +150,7 @@ export class LiveWebView {
     } catch (error) {
       console.error("Could not clean up a WebView:", this.object, error);
     }
-    this.releaseKeyboard();
+    this.keyboard.destroy();
     this.frame.remove();
   }
 

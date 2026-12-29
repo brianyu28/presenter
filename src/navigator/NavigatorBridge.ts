@@ -189,6 +189,7 @@ export class NavigatorBridge {
       sampleData: false,
       audienceUrl: null,
       joinScreen: false,
+      blank: this.host.isBlank(),
     };
   }
 

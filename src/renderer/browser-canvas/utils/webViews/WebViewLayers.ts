@@ -145,6 +145,11 @@ export class WebViewLayers {
     }
   }
 
+  /** Makes key presses go to the presentation, if they were going to a web view. */
+  releaseKeyboard(): void {
+    this.shown.forEach((view) => view.releaseKeyboard());
+  }
+
   private find({ index, key, source }: WebViewIdentity, object: WebView): LiveWebView | undefined {
     const candidates = [...this.shown].filter(
       (view) => !this.drawn.has(view) && view.canShow(object),

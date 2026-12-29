@@ -25,6 +25,9 @@ export interface DeckHost {
   isJoinScreenShown(): boolean;
   /** Shows or hides the audience page's QR code, while the deck is live. */
   setJoinScreen(shown: boolean): void;
+  isBlank(): boolean;
+  /** Turns the screen black, or shows the slides again. */
+  setBlank(blank: boolean): void;
 }
 
 /** The deck's outline, for remotes and navigators. */
@@ -55,6 +58,9 @@ export function runDeckCommand(host: DeckHost, command: CommandChannel): void {
       return;
     case "join-screen":
       host.setJoinScreen(command.on === true);
+      return;
+    case "blank":
+      host.setBlank(command.on === true);
       return;
     default:
       return;
