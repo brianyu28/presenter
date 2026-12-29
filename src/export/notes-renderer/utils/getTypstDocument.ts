@@ -1,4 +1,6 @@
 import { NotesEntry } from "../types/NotesEntry";
+import { getTypstNotes } from "./getTypstNotes";
+import { toTypstString } from "./toTypstString";
 
 interface GetTypstDocumentProps {
   readonly author: string | null;
@@ -31,12 +33,10 @@ export function getTypstDocument({
       #align(right)[#text(size: 9pt)[Page #counter(page).display("1 of 1", both: true)]]
     ],
   )
+  #show link: underline
 
-  #let notes-entry(image-path, caption, title: none, notes: none) = block(
-    breakable: false,
-    width: 100%,
-  )[
-    #grid(
+  #let notes-entry(image-path, caption, title: none, notes: none) = layout(page => {
+    let entry = grid(
       columns: (${slideWidthPercentage}%, 1fr),
       gutter: 1cm,
       align: top,
@@ -50,11 +50,14 @@ export function getTypstDocument({
         pad(top: 3pt)[
           #if title != none { strong(title) }
           #if title != none and notes != none { v(0.7em) }
-          #if notes != none { text(notes) }
+          #if notes != none { notes }
         ]
       },
     )
-  ]
+    // Notes that are too long for a page go on to the next one
+    let is-long = measure(entry, width: page.width).height > page.height
+    block(breakable: is-long, width: 100%, entry)
+  })
 
   #block(width: 100%)[
     #text(size: 20pt, weight: "bold", document-title)
@@ -88,7 +91,7 @@ export function getTypstDocument({
 
 function getEntryMarkup({ caption, imageFilename, notes, title }: NotesEntry): string {
   const titleArgument = title === null ? "" : `, title: ${toTypstString(title)}`;
-  const notesArgument = notes === null ? "" : `, notes: ${toTypstString(notes)}`;
+  const notesArgument = notes === null ? "" : `, notes: ${getTypstNotes(notes)}`;
   return `#notes-entry(${toTypstString(imageFilename)}, ${toTypstString(caption)}${titleArgument}${notesArgument})`;
 }
 
@@ -98,8 +101,4 @@ function getCurrentRenderDate(): string {
     month: "long",
     year: "numeric",
   });
-}
-
-function toTypstString(value: string): string {
-  return JSON.stringify(value);
 }

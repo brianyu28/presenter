@@ -34,6 +34,7 @@ import {
 import { correctPowerPointFile } from "./utils/correctPowerPointFile";
 import { DEFAULT_OBJECT_RENDERERS, renderObjectAsImage } from "./utils/defaultObjectRenderers";
 import { getContentBounds } from "./utils/getContentBounds";
+import { getPlainNotes } from "./utils/getPlainNotes";
 import { getPptxBounds } from "./utils/getPptxBounds";
 import { getPptxFillColor } from "./utils/getPptxFillColor";
 import { getInchesFromPixels } from "./utils/getUnitsFromPixels";
@@ -146,7 +147,7 @@ export class PowerPointRenderer {
         .at(-1) ?? -1;
     const notes = getSpeakerNotesForBuildRange(slide, previousBuildIndex + 1, buildIndex);
     if (notes !== null) {
-      pptxSlide.addNotes(removeInvalidCharacters(notes));
+      pptxSlide.addNotes(removeInvalidCharacters(getPlainNotes(notes)));
     }
 
     const drawnSlide = slide;

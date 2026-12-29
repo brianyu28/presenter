@@ -74,9 +74,63 @@
 .notes-text {
   font-size: 18px;
   line-height: 1.5;
-  white-space: pre-wrap;
+  overflow-wrap: break-word;
   user-select: text;
   -webkit-user-select: text;
+}
+
+.notes-text > :first-child {
+  margin-top: 0;
+}
+
+.notes-text > :last-child {
+  margin-bottom: 0;
+}
+
+.notes-text :is(p, ul, ol, blockquote, pre, h3) {
+  margin: 0 0 0.6em;
+}
+
+.notes-text h3 {
+  font-size: 1.1em;
+}
+
+.notes-text :is(ul, ol) {
+  padding-left: 1.4em;
+}
+
+.notes-text :is(ul, ol) :is(ul, ol, p) {
+  margin-bottom: 0;
+}
+
+.notes-text blockquote {
+  padding-left: 0.8em;
+  border-left: 3px solid var(--border-strong);
+}
+
+.notes-text :is(code, pre) {
+  border-radius: 4px;
+  background: var(--surface-2);
+  font-size: 0.88em;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.notes-text code {
+  padding: 1px 4px;
+}
+
+.notes-text pre {
+  padding: 6px 10px;
+  white-space: pre-wrap;
+}
+
+.notes-text a {
+  color: var(--accent);
+}
+
+.notes-text hr {
+  border: none;
+  border-top: 1px solid var(--border-strong);
 }
 
 .notes-text.none {

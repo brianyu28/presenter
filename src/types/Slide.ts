@@ -23,6 +23,7 @@ export interface Slide {
   readonly isAllKey: boolean;
   readonly isEndKey: boolean;
   readonly isStartKey: boolean;
+  /** Speaker notes, which can have Markdown. */
   readonly notes: string | null;
   readonly shortcut: string | string[] | null;
   /** Where the slide is written, if that isn't in code, like the line of a Markdown file. */
