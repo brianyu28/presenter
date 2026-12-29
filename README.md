@@ -1,5 +1,7 @@
 # Presenter.js
 
+[![Presenter.js: Build animated slides with code](https://presenter.js.org/img/presenter-social-card.png)](https://presenter.js.org)
+
 Presenter.js is a presentation tool for programmatically building animated slides.
 
 [View Documentation](https://presenter.js.org)

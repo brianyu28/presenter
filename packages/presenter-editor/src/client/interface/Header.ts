@@ -186,7 +186,9 @@ function createSeparator(): HTMLElement {
 function createLogo(): HTMLElement {
   const icon = document.querySelector<HTMLLinkElement>("link[rel='icon']");
   if (icon !== null) {
-    icon.href = `data:image/svg+xml,${encodeURIComponent(LOGO_SVG)}`;
+    // The browser's tabs don't have the editor's own appearance
+    const svg = LOGO_SVG.replace("<svg ", '<svg style="color-scheme: light dark" ');
+    icon.href = `data:image/svg+xml,${encodeURIComponent(svg)}`;
   }
   const logo = createElement("span", { className: "logo", ariaHidden: "true" });
   logo.innerHTML = LOGO_SVG;
