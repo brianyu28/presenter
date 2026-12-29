@@ -1,5 +1,6 @@
 import { Line } from "../../../objects/Line";
-import { getLinePath } from "../../../utils/objects/line/getLinePath";
+import { getLineCurves } from "../../../utils/objects/line/connectedLines";
+import { getCurvesPath } from "../../../utils/objects/line/getCurvesPath";
 import { BrowserCanvasObjectRenderer } from "../types/BrowserCanvasObjectRenderer";
 import { drawStroke } from "../utils/drawStroke";
 
@@ -14,7 +15,7 @@ export const renderLine: BrowserCanvasObjectRenderer<Line> = ({
     return;
   }
 
-  const { path, length } = getLinePath(line, createPath2D);
+  const { path, length } = getCurvesPath(getLineCurves(line), createPath2D);
 
   drawStroke({
     color: line.color,
@@ -24,6 +25,7 @@ export const renderLine: BrowserCanvasObjectRenderer<Line> = ({
     drawn: line.drawn,
     isDrawnFromCenter: line.isDrawnFromCenter,
     isRounded: line.isRounded,
+    isRoundedLineJoin: line.isRounded,
     path,
     pathLength: length,
     opacity: targetOpacity,

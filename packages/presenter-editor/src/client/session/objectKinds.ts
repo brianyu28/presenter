@@ -26,7 +26,12 @@ const ENDS: Handle[] = ["start", "end"];
 
 const LINE: ObjectKind = {
   getHandles: () => ENDS,
-  emptyLabels: { fromAnchor: "Automatic", toAnchor: "Automatic" },
+  emptyLabels: {
+    fromAnchor: "Automatic",
+    toAnchor: "Automatic",
+    startAngle: "Automatic",
+    endAngle: "Automatic",
+  },
 };
 
 /** What marks part of a slide, which only has a size of its own while it isn't around an object */

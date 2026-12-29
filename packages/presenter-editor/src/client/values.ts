@@ -21,6 +21,7 @@ export const ENUMS: Record<string, { readonly name: string; readonly values: str
   anchor: ANCHOR,
   fromAnchor: ANCHOR,
   toAnchor: ANCHOR,
+  route: { name: "LineRoute", values: ["straight", "elbow", "curved"] },
   fontStyle: { name: "FontStyle", values: ["normal", "italic", "oblique"] },
   verticalAlignment: { name: "VerticalAlignment", values: ["top", "middle", "bottom"] },
 };

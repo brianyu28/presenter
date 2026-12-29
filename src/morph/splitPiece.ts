@@ -1,11 +1,11 @@
 import { Position } from "../types/Position";
 import {
   Contour,
-  Curve,
   getCenter,
   getDistance,
   getEdges,
   getLine,
+  isStraight,
   MeasuredContour,
 } from "./contours";
 import { getPieceEdges, MorphPiece } from "./pieces";
@@ -113,11 +113,6 @@ function getOutlinePoints(contour: Contour): Position[] {
     const measured = new MeasuredContour({ curves: [curve], isClosed: false });
     return measured.getPoints(steps + 1).slice(0, -1);
   });
-}
-
-function isStraight([a, b, c, d]: Curve): boolean {
-  const length = getDistance(a, d);
-  return Math.abs(getDistance(a, b) + getDistance(b, c) + getDistance(c, d) - length) < 0.01;
 }
 
 function getPolygon(points: readonly Position[]): Contour {

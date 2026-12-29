@@ -31,16 +31,26 @@ const SIZE_KEYS = ["width", "height", "maxWidth", "radius", "fontSize", "scale"]
 /** The smallest size that something can be dragged to, compared to its original size. */
 const MINIMUM_SCALE = 0.02;
 
+/** Whether an object is a line that goes through some points on its way. */
+export function isThroughPoints(object: object): boolean {
+  return (
+    "startX" in object &&
+    "points" in object &&
+    Array.isArray(object.points) &&
+    object.points.length > 0
+  );
+}
+
 /**
  * Returns the properties that change when an object is moved, given how it looks now, other than for
  * the ends of a line that follow something else that's moving. An outline that's around another
- * object doesn't have any.
+ * object doesn't have any, and neither does a line that goes through points, which aren't numbers.
  */
 export function getMovement(
   object: Record<string, unknown>,
   movingObjects: SlideObject[],
 ): Record<string, GetValue> {
-  if (object["around"] != null) {
+  if (object["around"] != null || isThroughPoints(object)) {
     return {};
   }
   const isMoving = (target: unknown) =>

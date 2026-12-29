@@ -282,9 +282,16 @@ function isOffset({ from, to }: Record<string, unknown>, key: string): boolean {
   return (/^start[XY]$/.test(key) && from != null) || (/^end[XY]$/.test(key) && to != null);
 }
 
-/** Whether a property only matters for lines that are attached to something, which this one isn't. */
-function isUnusedByLine({ from, to }: Record<string, unknown>, key: string): boolean {
+/** Whether a property doesn't matter for a line, given what it's attached to and how it gets there. */
+function isUnusedByLine(
+  { from, points, route, to }: Record<string, unknown>,
+  key: string,
+): boolean {
+  const isStraight = route === "straight";
+  const hasCorners = route === "elbow" || (isStraight && (points as unknown[]).length > 0);
   return (
+    (route !== undefined && key === "cornerRadius" && !hasCorners) ||
+    (isStraight && (key === "startAngle" || key === "endAngle")) ||
     (key === "fromAnchor" && from === null) ||
     (key === "toAnchor" && to === null) ||
     (key === "gap" && from === null && to === null)

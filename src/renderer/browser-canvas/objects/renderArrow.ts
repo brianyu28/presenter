@@ -1,6 +1,8 @@
 import { Arrow } from "../../../objects/Arrow";
 import { getOwnDrawnBox } from "../../../utils/layout/getDrawnBox";
-import { getArrowPoints } from "../../../utils/objects/arrow/getArrowPoints";
+import { getArrowParts } from "../../../utils/objects/arrow/getArrowParts";
+import { getLineCurves } from "../../../utils/objects/line/connectedLines";
+import { getCurvesPath } from "../../../utils/objects/line/getCurvesPath";
 import { BrowserCanvasObjectRenderer } from "../types/BrowserCanvasObjectRenderer";
 import { drawStroke } from "../utils/drawStroke";
 import { drawWithOpacity } from "../utils/drawWithOpacity";
@@ -14,7 +16,8 @@ export const renderArrow: BrowserCanvasObjectRenderer<Arrow> = (args) => {
     return;
   }
 
-  const { arrowPoints, arrowheadPoints, doubledArrowheadPoints } = getArrowPoints(arrow);
+  const curves = getLineCurves(arrow);
+  const { drawnCurves, arrowheadPoints, doubledArrowheadPoints } = getArrowParts(arrow, curves);
 
   // The arrowhead overlaps the end of the line, so apply the color's transparency to both together
   const color = { ...arrow.color, alpha: 1 };
@@ -22,13 +25,8 @@ export const renderArrow: BrowserCanvasObjectRenderer<Arrow> = (args) => {
   drawWithOpacity(ctx, targetOpacity * arrow.color.alpha, getBox, (ctx, opacity) => {
     // Dashes are placed along the whole arrow, so that they stay in place as it's drawn
     const isDashed = arrow.dashLength > 0;
-    const { path: arrowPath, length: arrowLength } = getPathFromPositions(
-      isDashed
-        ? [
-            { x: arrow.startX, y: arrow.startY },
-            { x: arrow.endX, y: arrow.endY },
-          ]
-        : arrowPoints,
+    const { path: arrowPath, length: arrowLength } = getCurvesPath(
+      isDashed ? curves : drawnCurves,
       createPath2D,
     );
     const { path: arrowheadPath } = getPathFromPositions(arrowheadPoints, createPath2D);

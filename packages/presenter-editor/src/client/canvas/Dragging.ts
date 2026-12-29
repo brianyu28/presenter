@@ -4,7 +4,14 @@ import { DRAG_SETTINGS, EditSettings, PropertySource, RESIZE_SETTINGS } from "..
 import type { Editor } from "../editor";
 import { isNumberCode } from "../edits/valueCode";
 import { simplifyNumber } from "../values";
-import { getGrowthInPlace, getMovement, getResize, GetValue, Handle } from "./handles";
+import {
+  getGrowthInPlace,
+  getMovement,
+  getResize,
+  GetValue,
+  Handle,
+  isThroughPoints,
+} from "./handles";
 import { Bounds, isVisible, Point } from "./hitTesting";
 import { restoreProperty } from "./Preview";
 import { Gap, getGaps, getSnapTargets, Guide, snap } from "./snapping";
@@ -321,7 +328,9 @@ export class Dragging {
       messages.showNote(
         "around" in object && object.around !== null
           ? "This follows what it’s around, so it can’t be dragged."
-          : "This object’s position isn’t set by numbers, so it can’t be dragged.",
+          : isThroughPoints(object)
+            ? "This goes through points that are set in the code, so only its ends can be dragged."
+            : "This object’s position isn’t set by numbers, so it can’t be dragged.",
       );
       return false;
     }

@@ -1,11 +1,11 @@
 import { isLiveValue, LiveProps } from "../live/values/LiveValue";
 import { Color, DEFAULT_COLOR } from "../types/Color";
-import { getDefaultLineEnds, LineEnds } from "../types/LineEnds";
+import { getDefaultLineCourse, LineCourse } from "../types/LineCourse";
 import { ObjectType } from "../types/ObjectType";
 import { SlideObject } from "../types/SlideObject";
 import { defined } from "../utils/core/defined";
 
-export interface Arrow extends SlideObject, LineEnds {
+export interface Arrow extends SlideObject, LineCourse {
   readonly objectType: typeof ObjectType.ARROW;
   readonly arrowheadSize: number;
   readonly color: Color;
@@ -25,7 +25,8 @@ export interface Arrow extends SlideObject, LineEnds {
 
 /**
  * An arrow from one point to another, or from one object to another, like
- * `Arrow({ from: box, to: circle, gap: 20 })`, which it stays connected to.
+ * `Arrow({ from: box, to: circle, gap: 20 })`, which it stays connected to. It's straight, unless its
+ * `route` is `"elbow"` or `"curved"`.
  */
 export function Arrow(props: LiveProps<Arrow> | null = null): Arrow {
   const { arrowheadSize: inputArrowheadSize, width = 10, ...rest } = props || {};
@@ -43,7 +44,7 @@ export function Arrow(props: LiveProps<Arrow> | null = null): Arrow {
     isArrowheadFilled: false,
     isDrawnFromCenter: false,
     width,
-    ...getDefaultLineEnds(rest),
+    ...getDefaultLineCourse(rest),
     ...defined(rest as Partial<Arrow>),
   }) as Arrow;
 }

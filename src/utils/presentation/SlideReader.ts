@@ -1,8 +1,8 @@
 import { isComputedObject } from "../../computed/defineObject";
 import { expandComputedObject, ExpandOptions } from "../../computed/expandComputedObject";
 import { getSides, separateTransitions } from "../../computed/transitions";
-import { blend } from "../../computed/weighted";
 import { resolveLiveProps, resolveObjectState } from "../../live/values/resolveLiveValues";
+import type { Curve } from "../../morph/contours";
 import type { Arrow } from "../../objects/Arrow";
 import type { Group } from "../../objects/Group";
 import type { Line } from "../../objects/Line";
@@ -14,7 +14,14 @@ import { getAnimationSchedule } from "../animate/getAnimationSchedule";
 import { animateObject } from "../animate/updateObjectStateWithAnimation";
 import { Affine, IDENTITY, invert, multiply, transformBox } from "../layout/affine";
 import { getObjectBounds } from "../layout/getObjectBounds";
-import { getLineEnds, HeldPosition, isConnectedLine } from "../objects/line/connectedLines";
+import { blendCurves } from "../objects/line/blendCurves";
+import {
+  getCourseKeys,
+  getCurvesBetween,
+  HeldValue,
+  isConnectedLine,
+  placeLine,
+} from "../objects/line/connectedLines";
 import { getObjectPlace } from "../objects/objectKinds";
 import { getObjectState } from "./getObjectState";
 
@@ -28,10 +35,6 @@ interface Moment {
 
 interface Args extends Moment, Pick<ExpandOptions, "ctx" | "imageById" | "slideSize"> {}
 
-const LINE_KEYS = [
-  ...(["from", "to", "fromAnchor", "toAnchor", "gap"] as const),
-  ...(["startX", "startY", "endX", "endY"] as const),
-];
 const SCALE_KEYS = ["scale", "scaleX", "scaleY"] as const;
 
 /** Finds how the objects on a slide are at a moment in one of its builds, and where they are. */
@@ -39,6 +42,8 @@ export class SlideReader {
   /** Lines with the ends that were worked out, or `undefined` while they're being worked out */
   private readonly lines = new Map<SlideObject, SlideObject | undefined>();
   private readonly parents = new Map<SlideObject, SlideObject>();
+  /** How to go out of each group, by how objects were read, since many lines can be in the same ones */
+  private readonly outward = new Map<GetCurrentObject, Map<SlideObject, Affine>>();
   /** Readers of the slide as it was at other times, by the state that it was in */
   private readonly heldReaders = new Map<object, SlideReader>();
   private parentsFound: "none" | "groups" | "all" = "none";
@@ -84,14 +89,24 @@ export class SlideReader {
       list
         // The groups that both are in make no difference
         .filter((parent) => !otherList.includes(parent))
-        .map((parent) => {
-          const options = { ...this.args, getCurrentObject };
-          return getObjectPlace(getCurrentObject(parent) ?? parent, options, parent).transform;
-        })
+        .map((parent) => this.getOutwardTransform(parent, getCurrentObject))
         .reduce((inner, outer) => multiply(outer, inner), IDENTITY);
     const inward = invert(getOutward(otherParents, parents));
     return inward && multiply(inward, getOutward(parents, otherParents));
   };
+
+  /** Returns how to go from the coordinates of what's in a group to those that the group is in. */
+  private getOutwardTransform(parent: SlideObject, getCurrentObject: GetCurrentObject): Affine {
+    const transforms = this.outward.get(getCurrentObject) ?? new Map<SlideObject, Affine>();
+    this.outward.set(getCurrentObject, transforms);
+    let transform = transforms.get(parent);
+    if (transform === undefined) {
+      const options = { ...this.args, getCurrentObject };
+      ({ transform } = getObjectPlace(getCurrentObject(parent) ?? parent, options, parent));
+      transforms.set(parent, transform);
+    }
+    return transform;
+  }
 
   /** Returns a reader of the slide's objects as they were at another time, given their state then. */
   readonly readHeld = (objectState: ReadonlyMap<SlideObject, SlideObject>): SlideReader => {
@@ -136,52 +151,48 @@ export class SlideReader {
 
   private disconnect(object: SlideObject, line: Line | Arrow): Line | Arrow {
     const { props, transitions } = separateTransitions(line);
-    const free = { ...props, from: null, to: null };
-    const sides = getSides(props, transitions, LINE_KEYS).flatMap(({ value, weight }) => {
-      const ends = this.getEnds(object, value);
-      return ends === null ? [] : [{ value: ends, weight }];
-    });
+    const sides = getSides(props, transitions, getCourseKeys(transitions)).flatMap(
+      ({ value, weight }) => {
+        const curves = this.getCurves(object, value);
+        return curves === null ? [] : [{ value: curves, weight }];
+      },
+    );
     // There's nowhere to draw a line to an image that hasn't loaded, for example
     return sides.length === 0
-      ? { ...free, opacity: 0 }
-      : {
-          ...free,
-          startX: blend(sides, ({ startX }) => startX),
-          startY: blend(sides, ({ startY }) => startY),
-          endX: blend(sides, ({ endX }) => endX),
-          endY: blend(sides, ({ endY }) => endY),
-        };
+      ? { ...props, from: null, to: null, opacity: 0 }
+      : placeLine(props, blendCurves(sides));
   }
 
-  private getEnds(object: SlideObject, line: Line | Arrow): ReturnType<typeof getLineEnds> | null {
-    const getPosition = (key: "startX" | "startY" | "endX" | "endY"): number => {
-      const position: unknown = line[key];
-      if (!(position instanceof HeldPosition)) {
-        return position as number;
-      }
-      return (this.readHeld(position.objectState).getCurrentObject(object) as Line)[key];
-    };
+  /** Returns where a line goes, or `null` if it isn't known where one of its objects is. */
+  private getCurves(object: SlideObject, line: Line | Arrow): readonly Curve[] | null {
     const { from, to } = line;
     const fromBounds = from && this.getBoundsForLine(from, object);
     const toBounds = to && this.getBoundsForLine(to, object);
     if ((from && fromBounds === null) || (to && toBounds === null)) {
       return null;
     }
-    const positions = {
-      ...{ startX: getPosition("startX"), startY: getPosition("startY") },
-      ...{ endX: getPosition("endX"), endY: getPosition("endY") },
-    };
-    return getLineEnds({ ...line, ...positions }, fromBounds, toBounds);
+    const placed = Object.fromEntries(
+      Object.entries(line).map(([key, value]) => {
+        if (!(value instanceof HeldValue)) {
+          return [key, value];
+        }
+        const held = this.readHeld(value.objectState).getCurrentObject(object) as Line;
+        return [key, held[key as keyof Line]];
+      }),
+    ) as Line | Arrow;
+    return getCurvesBetween(placed, fromBounds, toBounds);
   }
+
+  /** An object that grows from nothing already counts as its full size, so that lines to it stay still */
+  private readonly getFullObject: GetCurrentObject = (object) => {
+    const fullScales = (this.fullScales ??= getFullScales(this.args));
+    const state = this.getCurrentObject(object);
+    return state && { ...state, ...fullScales.get(object) };
+  };
 
   /** Returns the box of an object that a line is connected to, in the line's coordinates. */
   private getBoundsForLine(object: SlideObject, line: SlideObject): BoundingBox | null {
-    // An object that grows from nothing already counts as its full size, so that the line stays still
-    const fullScales = (this.fullScales ??= getFullScales(this.args));
-    const getCurrentObject: GetCurrentObject = (other) => {
-      const state = this.getCurrentObject(other);
-      return state && { ...state, ...fullScales.get(other) };
-    };
+    const getCurrentObject = this.getFullObject;
     try {
       const bounds = getObjectBounds(
         getCurrentObject(object) ?? resolveLiveProps(object),

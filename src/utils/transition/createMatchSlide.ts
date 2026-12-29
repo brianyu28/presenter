@@ -17,7 +17,7 @@ import { interpolateColor } from "../interpolate/interpolateColor";
 import { interpolateNumber } from "../interpolate/interpolateNumber";
 import { getObjectBounds } from "../layout/getObjectBounds";
 import { getGroupLayout, type HeldGroup } from "../objects/group/groupLayout";
-import { HeldPosition } from "../objects/line/connectedLines";
+import { HeldValue } from "../objects/line/connectedLines";
 import { getObjectKind } from "../objects/objectKinds";
 import { getHiddenStarts } from "../presentation/getHiddenStarts";
 import { getObjectChildren, getReferenceKeys } from "../presentation/getObjectChildren";
@@ -52,7 +52,7 @@ export function createMatchSlide(
     buildTime: null,
   });
   const { copies, originals } = copyObjects(from.objects, objectState);
-  fixHeldPositions(originals, from, options);
+  fixHeldValues(originals, from, options);
   const matches = matchObjects(copies, to.objects, originals);
   const builder = new MatchBuilder(to, transition, matches, new Set(originals.keys()), options);
   builder.unmatchFadingChildren();
@@ -66,7 +66,7 @@ export function createMatchSlide(
 }
 
 /** Gives copies of lines that were detached the positions that they had, as numbers. */
-function fixHeldPositions(
+function fixHeldValues(
   originals: ReadonlyMap<SlideObject, SlideObject>,
   slide: Slide,
   options: MeasureOptions,
@@ -74,7 +74,7 @@ function fixHeldPositions(
   const buildIndex = slide.animations.length;
   const reader = new SlideReader({ ...options, slide, buildIndex, buildTime: null });
   for (const [copy, original] of originals as ReadonlyMap<ObjectCopy, SlideObject>) {
-    for (const key of Object.keys(copy).filter((key) => copy[key] instanceof HeldPosition)) {
+    for (const key of Object.keys(copy).filter((key) => copy[key] instanceof HeldValue)) {
       Object.assign(copy, { [key]: (reader.getCurrentObject(original) as ObjectCopy)[key] });
     }
   }

@@ -1,4 +1,6 @@
+import { BoundingBox } from "../types/BoundingBox";
 import { Position } from "../types/Position";
+import { Size } from "../types/Size";
 import type { PathCurve } from "../utils/objects/path/getPathCurves";
 
 /** A cubic curve, as its start, its two control points, and its end. Lines are curves too. */
@@ -14,7 +16,7 @@ export interface Contour {
 /** The left, top, right and bottom of something. */
 export type Edges = readonly [left: number, top: number, right: number, bottom: number];
 
-/** How many steps each curve is measured in. */
+/** How many steps each curve is measured in, unless it needs to be more exact. */
 const STEPS = 8;
 
 /** How close two points are when they count as the same. */
@@ -29,7 +31,9 @@ export function mixPoints(from: Position, to: Position, amount: number): Positio
 }
 
 export function getDistance(from: Position, to: Position): number {
-  return Math.hypot(to.x - from.x, to.y - from.y);
+  const [x, y] = [to.x - from.x, to.y - from.y];
+  // Lines and arrows are measured each time that they're drawn, and Math.hypot is a lot slower
+  return Math.sqrt(x * x + y * y);
 }
 
 export function isSamePoint(from: Position, to: Position): boolean {
@@ -43,6 +47,37 @@ export function getLine(from: Position, to: Position): Curve {
 /** Returns an outline that's only a point, for something to grow from or shrink into. */
 export function getDot(point: Position): Contour {
   return { curves: [[point, point, point, point]], isClosed: true };
+}
+
+export function isStraight([a, b, c, d]: Curve): boolean {
+  const length = getDistance(a, d);
+  return Math.abs(getDistance(a, b) + getDistance(b, c) + getDistance(c, d) - length) < 0.01;
+}
+
+/** Returns the smallest box around a curve. */
+export function getCurveBounds(curve: Curve): BoundingBox {
+  const [a, , , d] = curve;
+  // It's furthest at its ends, or where it turns back
+  const turns = (["x", "y"] as const).flatMap((axis) => {
+    const [p0, p1, p2, p3] = curve.map((point) => point[axis]) as [number, number, number, number];
+    return getRoots(p3 - 3 * p2 + 3 * p1 - p0, 2 * (p2 - 2 * p1 + p0), p1 - p0);
+  });
+  const amounts = turns.filter((amount) => amount > 0 && amount < 1);
+  const points = amounts.map((amount) => getPointOnCurve(curve, amount));
+  const [left, top, right, bottom] = getEdges([a, d, ...points]);
+  return BoundingBox({
+    origin: Position({ x: left, y: top }),
+    size: Size({ width: right - left, height: bottom - top }),
+  });
+}
+
+/** Returns where `ax² + bx + c` is 0. */
+function getRoots(a: number, b: number, c: number): number[] {
+  if (Math.abs(a) < 1e-9) {
+    return b === 0 ? [] : [-c / b];
+  }
+  const root = Math.sqrt(b * b - 4 * a * c);
+  return Number.isNaN(root) ? [] : [(-b + root) / (2 * a), (-b - root) / (2 * a)];
 }
 
 /** Cuts a curve in two, without changing its shape. */
@@ -61,12 +96,10 @@ export function splitCurve([a, b, c, d]: Curve, amount: number): [Curve, Curve] 
 
 export function getPointOnCurve([a, b, c, d]: Curve, amount: number): Position {
   const rest = 1 - amount;
-  const [wa, wb, wc, wd] = [
-    rest * rest * rest,
-    3 * rest * rest * amount,
-    3 * rest * amount * amount,
-    amount * amount * amount,
-  ];
+  const wa = rest * rest * rest;
+  const wb = 3 * rest * rest * amount;
+  const wc = 3 * rest * amount * amount;
+  const wd = amount * amount * amount;
   return {
     x: wa * a.x + wb * b.x + wc * c.x + wd * d.x,
     y: wa * a.y + wb * b.y + wc * c.y + wd * d.y,
@@ -149,8 +182,11 @@ function isSmoothJoin(curve: Curve, next: Curve): boolean {
   return end.x * start.x + end.y * start.y < -0.999;
 }
 
-/** Returns which way a curve sets off from its start, as a unit vector. */
-function getDirection([start, ...rest]: Curve): Position | null {
+/** Returns which way a curve, or a list of points, sets off from its start, as a unit vector. */
+export function getDirection([start, ...rest]: readonly [
+  Position,
+  ...Position[],
+]): Position | null {
   const next = rest.find((point) => !isSamePoint(point, start));
   if (next === undefined) {
     return null;
@@ -200,17 +236,20 @@ export class MeasuredContour {
   /** How far along each curve each of its steps is */
   private readonly steps: readonly (readonly number[])[];
 
-  constructor(readonly contour: Contour) {
+  constructor(
+    readonly contour: Contour,
+    private readonly stepCount = STEPS,
+  ) {
     const starts = [0];
     this.steps = contour.curves.map((curve) => {
       const distances = [0];
       let previous = curve[0];
-      for (let step = 1; step <= STEPS; step++) {
-        const point = getPointOnCurve(curve, step / STEPS);
+      for (let step = 1; step <= stepCount; step++) {
+        const point = getPointOnCurve(curve, step / stepCount);
         distances.push(distances[step - 1]! + getDistance(previous, point));
         previous = point;
       }
-      starts.push(starts.at(-1)! + distances[STEPS]!);
+      starts.push(starts.at(-1)! + distances[stepCount]!);
       return distances;
     });
     this.starts = starts;
@@ -270,6 +309,7 @@ export class MeasuredContour {
 
   /** Returns which curve a fraction of the length is on, and how far along the curve it is. */
   private locate(fraction: number): [index: number, amount: number] {
+    const { stepCount } = this;
     const distance = fraction * this.length;
     let [low, high] = [0, this.steps.length - 1];
     while (low < high) {
@@ -283,12 +323,12 @@ export class MeasuredContour {
     const steps = this.steps[low]!;
     const rest = distance - this.starts[low]!;
     let step = 1;
-    while (step < STEPS && steps[step]! < rest) {
+    while (step < stepCount && steps[step]! < rest) {
       step++;
     }
     const [start, end] = [steps[step - 1]!, steps[step]!];
     const part = end === start ? 1 : (rest - start) / (end - start);
-    return [low, Math.min(1, Math.max(0, (step - 1 + part) / STEPS))];
+    return [low, Math.min(1, Math.max(0, (step - 1 + part) / stepCount))];
   }
 }
 

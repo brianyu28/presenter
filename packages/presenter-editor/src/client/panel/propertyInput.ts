@@ -70,7 +70,8 @@ export function createPropertyInput(
 
   const emptyLabel = EMPTY_LABELS[key] ?? getObjectKind({ objectType }).emptyLabels?.[key];
   const options = ENUMS[key]?.values;
-  if (options !== undefined && (typeof value === "string" || emptyLabel !== undefined)) {
+  const isChoice = typeof value === "string" ? options?.includes(value) : emptyLabel !== undefined;
+  if (options !== undefined && isChoice) {
     const select = createElement(
       "select",
       { onchange: () => submit(select.value || null) },

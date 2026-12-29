@@ -103,6 +103,7 @@ export type { EasingFunction } from "./types/EasingFunction";
 export { FontStyle } from "./types/FontStyle";
 export { FontWeight } from "./types/FontWeight";
 export type { Interpolator } from "./types/Interpolator";
+export { LineRoute } from "./types/LineRoute";
 export type { NumberFormat, TextFormat } from "./types/NumberFormat";
 export type { ObjectEvent, ObjectEventHandler } from "./types/ObjectEvent";
 export type { LoadingStatus, ObjectLoader } from "./types/ObjectLoader";

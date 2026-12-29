@@ -4,6 +4,7 @@ import { ComputedObject, getObjectDefinition, isComputedObject } from "../../com
 import { expandComputedObject, ExpandOptions } from "../../computed/expandComputedObject";
 import { animateComputedObject } from "../../computed/transitions";
 import type { Equation } from "../../equation/Equation";
+import { getCurveBounds } from "../../morph/contours";
 import { animatePath, animatePolygon } from "../../morph/pathMorph";
 import type { Arrow } from "../../objects/Arrow";
 import type { Circle } from "../../objects/Circle";
@@ -21,20 +22,20 @@ import { getStyledUnits } from "../../text/getStyledUnits";
 import { getTextBox } from "../../text/getTextBox";
 import { Animate } from "../../types/Animate";
 import { BoundingBox } from "../../types/BoundingBox";
+import { LineRoute } from "../../types/LineRoute";
 import { ObjectLoader } from "../../types/ObjectLoader";
 import { ObjectType } from "../../types/ObjectType";
 import { Position } from "../../types/Position";
 import { Size } from "../../types/Size";
 import { SlideObject } from "../../types/SlideObject";
 import { getBoundingBox } from "../layout/getBoundingBox";
-import { getLineBoundingBox } from "../layout/getLineBoundingBox";
 import { getObjectBounds } from "../layout/getObjectBounds";
 import { getUnion } from "../layout/getUnion";
 import { getPlaceFromBox, ObjectPlace } from "../layout/objectPlace";
 import { animateEquation, getEquationBounds } from "./equation/equationTransition";
 import { getGroupPlace } from "./group/groupLayout";
 import { animateImage, getImageSize } from "./image/imageSize";
-import { animateLine, isConnectedLine } from "./line/connectedLines";
+import { animateLine, COURSE_KEYS, getLineCurves, isConnectedLine } from "./line/connectedLines";
 import { getPathOverflow, MAX_CORNER_REACH } from "./path/getPathOverflow";
 
 /** What sets a kind of object apart from the others, besides how it's drawn. */
@@ -118,13 +119,15 @@ const BOX: ObjectKind = { getPlace: placeBox(getAnchoredBox) };
 const LINE: ObjectKind = {
   getPlace: placeBox((line: Line) =>
     // What a line is connected to is still being measured, if its ends aren't known
-    isConnectedLine(line)
-      ? null
-      : getLineBoundingBox(line.startX, line.startY, line.endX, line.endY),
+    isConnectedLine(line) ? null : getUnion(getLineCurves(line).map(getCurveBounds)),
   ),
   animate: animateLine,
-  contentKeys: ["from", "to", "fromAnchor", "toAnchor"],
+  contentKeys: ["from", "to", "fromAnchor", "toAnchor", ...COURSE_KEYS],
 };
+/** A line with corners can reach past them. */
+const getLineOverflow = (line: Line | Arrow) =>
+  line.width *
+  (line.route === LineRoute.STRAIGHT && line.points.length === 0 ? 2 : MAX_CORNER_REACH);
 const getNoOverflow = () => 0;
 const getStrokeOverflow = ({ strokeWidth }: Rectangle | Circle) => strokeWidth;
 const UNDRAWN: ObjectKind = { getPlace: placeBox(() => null) };
@@ -152,7 +155,7 @@ const COMPUTED_OBJECT: ObjectKind = {
 const OBJECT_KINDS: Readonly<Record<ObjectType | ThreeObjectType, ObjectKind>> = {
   [ObjectType.ARROW]: {
     ...LINE,
-    getOverflow: ({ arrowheadSize, width }: Arrow) => arrowheadSize + 2 * width,
+    getOverflow: (arrow: Arrow) => arrow.arrowheadSize + getLineOverflow(arrow),
   },
   [ObjectType.CIRCLE]: {
     getPlace: placeBox(({ x, y, anchor, radius }: Circle) =>
@@ -185,7 +188,7 @@ const OBJECT_KINDS: Readonly<Record<ObjectType | ThreeObjectType, ObjectKind>> =
     // The size that an image leaves out comes from its file
     contentKeys: ["width", "height"],
   },
-  [ObjectType.LINE]: { ...LINE, getOverflow: ({ width }: Line) => width },
+  [ObjectType.LINE]: { ...LINE, getOverflow: getLineOverflow },
   [ObjectType.LIVE_INPUT]: UNDRAWN,
   [ObjectType.MASK]: { ...BOX, getOverflow: getNoOverflow, isContainer: true },
   [ObjectType.PATH]: {
