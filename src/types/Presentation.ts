@@ -3,12 +3,25 @@ import { Color } from "./Color";
 import { Resources } from "./Resources";
 import { Size } from "./Size";
 import { Slide } from "./Slide";
+import { SlideLayer } from "./SlideLayer";
 import { SlideTransition } from "./SlideTransition";
 import { Soundtrack } from "./Soundtrack";
 
 export interface Presentation {
-  /** The background color of the presentation. */
+  /** The color behind every slide, except for ones with their own `backgroundColor`. */
   readonly backgroundColor: Color;
+
+  /**
+   * Objects behind every slide's own, like a texture, or a function that makes them for each slide.
+   * A slide can have its own `background` instead, or `null` for none.
+   */
+  readonly background: SlideLayer | null;
+
+  /**
+   * Objects in front of every slide's own, like a logo, or a function that makes them for each
+   * slide, like its number. A slide can have its own `foreground` instead, or `null` for none.
+   */
+  readonly foreground: SlideLayer | null;
 
   /** The slides to present as part of the presentation. */
   readonly slides: Slide[];
@@ -32,6 +45,8 @@ export interface Presentation {
 export function Presentation(props: Partial<Presentation> | null = null): Presentation {
   return {
     backgroundColor: Color.WHITE,
+    background: null,
+    foreground: null,
     slides: [],
     title: "Presentation",
     size: Size({ width: 3840, height: 2160 }),

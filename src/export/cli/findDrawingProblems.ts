@@ -37,6 +37,7 @@ import {
   type PresentationProblem,
 } from "../../utils/presentation/findPresentationProblems";
 import { getPresentationObjects } from "../../utils/presentation/getPresentationObjects";
+import { getShownSlides } from "../../utils/presentation/getShownSlides";
 import { prepareObjects } from "../../utils/presentation/prepareObjects";
 import { createCanvasElement } from "../utils/createCanvasElement";
 import { createPath2D } from "../utils/createPath2D";
@@ -53,6 +54,9 @@ const TOLERANCE = 2;
 
 /** Names for fonts that stand for whichever one a computer has. */
 const GENERIC_FONT = /^(serif|sans-serif|monospace|cursive|fantasy|system-ui|ui-[\w-]+)$/;
+
+/** Reports a problem with an object on the slide, or something in it. */
+type ObjectReport = (object: SlideObject, problem: Omit<PresentationProblem, "slideIndex">) => void;
 
 /** Draws every build without showing it, to report what's wrong with how the slides look. */
 export async function findDrawingProblems(
@@ -72,8 +76,24 @@ export async function findDrawingProblems(
     [ThreeObjectType.SCENE]: () => {},
     ...config.objectRenderers,
   };
-  presentation.slides.forEach((slide, slideIndex) => {
-    const check = new SlideCheck(slide, (problem) => report({ slideIndex, ...problem }));
+  // Problems with what's behind or in front of every slide, which are only reported once
+  const layerProblems = new Set<string>();
+  getShownSlides(presentation).forEach((slide, slideIndex) => {
+    const ownObjects = new Set(presentation.slides[slideIndex]!.objects);
+    const isRepeated = (object: SlideObject, message: string): boolean => {
+      if (ownObjects.has(object)) {
+        return false;
+      }
+      const isReported = layerProblems.has(message);
+      layerProblems.add(message);
+      return isReported;
+    };
+    const reportOnce: ObjectReport = (object, problem) => {
+      if (!isRepeated(object, problem.message)) {
+        report({ slideIndex, ...problem });
+      }
+    };
+    const check = new SlideCheck(slide, reportOnce);
     const skippedObjects = new Set<SlideObject>();
     const draw = (buildIndex: number, buildTime: number | null): void => {
       try {
@@ -93,8 +113,7 @@ export async function findDrawingProblems(
           throw error;
         }
         const cause = error.cause instanceof Error ? error.cause.message : String(error.cause);
-        report({
-          slideIndex,
+        reportOnce(check.slideObject ?? error.object, {
           buildIndex,
           message: `${describeObject(error.object)} couldn't be drawn: ${cause}`,
         });
@@ -120,7 +139,10 @@ export async function findDrawingProblems(
         }
       }
     });
-    for (const message of getHiddenMessages(check.findHidden())) {
+    const hidden = check
+      .findHidden()
+      .filter((object) => !isRepeated(object, `${describeObject(object)} is never visible.`));
+    for (const message of getHiddenMessages(hidden)) {
       report({ slideIndex, message });
     }
   });
@@ -163,11 +185,13 @@ class SlideCheck {
   private isScrolled = false;
   /** What's drawing the current object, like a `Code` */
   private computedObject: SlideObject | null = null;
+  /** The object on the slide that's being drawn, or that holds what is */
+  slideObject: SlideObject | null = null;
   private readonly movingObjects: ReadonlySet<SlideObject>;
 
   constructor(
     private readonly slide: Slide,
-    private readonly report: (problem: Omit<PresentationProblem, "slideIndex">) => void,
+    private readonly report: ObjectReport,
   ) {
     this.movingObjects = new Set(
       slide.animations
@@ -188,10 +212,12 @@ class SlideCheck {
     // An object that couldn't be drawn could have left this set
     this.isScrolled = false;
     this.computedObject = null;
+    this.slideObject = null;
     const watch =
       (render: BrowserCanvasObjectRenderer<any>): BrowserCanvasObjectRenderer<any> =>
       (args) => {
-        const { computedObject, isScrolled } = this;
+        const { computedObject, isScrolled, slideObject } = this;
+        this.slideObject ??= args.originalObject;
         if (isComputedObject(args.object)) {
           this.computedObject = args.object;
         }
@@ -199,7 +225,7 @@ class SlideCheck {
         this.checkObject(args, isBuildDone);
         this.isScrolled ||= args.object.objectType === ObjectType.MASK;
         render(args);
-        Object.assign(this, { computedObject, isScrolled });
+        Object.assign(this, { computedObject, isScrolled, slideObject });
       };
     // Renderers for computed objects are found by a symbol
     return Object.fromEntries(
@@ -243,7 +269,9 @@ class SlideCheck {
 
     const name = describeObject(object);
     if (object.objectType === ObjectType.WEB_VIEW && (object as WebView).poster === null) {
-      this.report({ message: `${name} has no poster, so exports leave it blank.` });
+      this.report(this.slideObject!, {
+        message: `${name} has no poster, so exports leave it blank.`,
+      });
     }
     const isText =
       object.objectType === ObjectType.TEXT &&
@@ -266,7 +294,10 @@ class SlideCheck {
     ].filter(([distance]) => distance > TOLERANCE);
     for (const [distance, where] of problems) {
       const source = isMasked ? describeObject(this.computedObject!) : name;
-      this.report({ buildIndex, message: `${source} goes ${Math.round(distance)} px ${where}.` });
+      this.report(this.slideObject!, {
+        buildIndex,
+        message: `${source} goes ${Math.round(distance)} px ${where}.`,
+      });
     }
     // What's in it is past the edge too
     this.isScrolled ||= problems.length > 0;

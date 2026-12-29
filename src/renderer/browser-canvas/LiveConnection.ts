@@ -8,6 +8,7 @@ import type { BuildPosition } from "../../live/protocol/channels";
 import type { NavigatorBridge } from "../../navigator/NavigatorBridge";
 import { Presentation } from "../../types/Presentation";
 import { warnOnce } from "../../utils/core/warnOnce";
+import { getShownSlides } from "../../utils/presentation/getShownSlides";
 import type { BrowserCanvasRenderer } from "./BrowserCanvasRenderer";
 
 /** Connects a presentation to its relay, if it has one, and shows its join screen and reactions. */
@@ -163,7 +164,7 @@ export class LiveConnection {
 
 /** Points out that a deck's inputs can't be answered, since the deck isn't live. */
 function warnAboutInputs(presentation: Presentation): void {
-  const hasInputs = presentation.slides.some((slide) => slide.objects.some(isLiveInput));
+  const hasInputs = getShownSlides(presentation).some((slide) => slide.objects.some(isLiveInput));
   if (hasInputs) {
     warnOnce(
       "This presentation has inputs for the audience, but isn't live, so nobody can answer them. " +

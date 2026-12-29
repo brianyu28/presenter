@@ -1,4 +1,4 @@
-import type { BrowserCanvasRenderer, Presentation } from "presenter";
+import { type BrowserCanvasRenderer, getShownSlides, type Presentation } from "presenter";
 
 import { getSlideStates } from "../session/slideChanges";
 import { drawSlide } from "../session/slideImages";
@@ -187,5 +187,7 @@ function getDrawnStates(presentation: Presentation): string[] {
   } catch {
     return presentation.slides.map(() => "");
   }
-  return getSlideStates(presentation).map((state) => (state === "" ? "" : options + state));
+  // Functions that make a background or foreground can change without the slides changing
+  const shown = { ...presentation, slides: [...getShownSlides(presentation)] };
+  return getSlideStates(shown).map((state) => (state === "" ? "" : options + state));
 }

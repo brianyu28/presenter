@@ -25,6 +25,7 @@ function drawTransition(from: Slide, to: Slide) {
     to,
     MatchTransition({ duration: DURATION, easing: Easing.LINEAR }),
     {
+      backgroundColor: Color.WHITE,
       ctx: null as unknown as UnifiedCanvasContext,
       imageById: {},
       slideSize: Size({ width: 1000, height: 500 }),

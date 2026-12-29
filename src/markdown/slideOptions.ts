@@ -22,6 +22,9 @@ const SLIDE_OPTIONS: Readonly<Record<string, (value: string) => Partial<Slide>>>
     }),
   transition: (value) =>
     choose(value, { match: { transition: MatchTransition() }, none: { transition: null } }),
+  // Turns off the presentation's own. Other values can be for a layout that isn't built in.
+  background: (value) => choose(value, { none: { background: null } }),
+  foreground: (value) => choose(value, { none: { foreground: null } }),
   builds: (value) => choose(value, { items: {} }),
   layout: () => ({}),
 };
@@ -52,10 +55,11 @@ export function getSlideOptions(
   }
 
   const props = Object.entries(options).map(([key, value]) => {
+    const isLayer = (key === "background" || key === "foreground") && value !== "none";
+    if (Object.hasOwn(layouts, name) && (isLayer || !Object.hasOwn(SLIDE_OPTIONS, key))) {
+      return {};
+    }
     if (!Object.hasOwn(SLIDE_OPTIONS, key)) {
-      if (Object.hasOwn(layouts, name)) {
-        return {};
-      }
       const keys = Object.keys(SLIDE_OPTIONS).join(", ");
       throw new Error(`${file}:${line}: There's no option "${key}". The options are ${keys}.`);
     }

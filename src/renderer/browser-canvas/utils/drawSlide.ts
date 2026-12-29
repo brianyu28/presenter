@@ -1,6 +1,8 @@
 import { Presentation } from "../../../types/Presentation";
 import { getRgbStringForColor } from "../../../utils/color/getRgbStringForColor";
+import { getShownSlides } from "../../../utils/presentation/getShownSlides";
 import { SlideReader } from "../../../utils/presentation/SlideReader";
+import { getBackgroundColor } from "../../../utils/slide/getBackgroundColor";
 import { getSlideTransition } from "../../../utils/transition/getSlideTransition";
 import { getTransitionSlide } from "../../../utils/transition/getTransitionSlide";
 import { atMoment, HandSetValues } from "../../../variables/getVariableMoment";
@@ -55,17 +57,19 @@ function drawSlideObjects({
   scale = 1,
   ...options
 }: Omit<Args, "handSetValues">): void {
-  const { backgroundColor, size } = presentation;
-  const slide = presentation.slides[slideIndex];
+  const { size } = presentation;
+  const slides = getShownSlides(presentation);
+  const slide = slides[slideIndex];
   if (slide === undefined) {
     return;
   }
-  const previousSlide = presentation.slides[slideIndex - 1];
-  const transition =
-    buildIndex === 0 && buildTime !== null ? getSlideTransition(presentation, slideIndex) : null;
+  const previousSlide = slides[slideIndex - 1];
+  const transitionTime = buildIndex === 0 ? buildTime : null;
+  const transition = transitionTime !== null ? getSlideTransition(presentation, slideIndex) : null;
   const drawnSlide =
     transition !== null && previousSlide !== undefined
       ? getTransitionSlide(previousSlide, slide, transition, {
+          backgroundColor: presentation.backgroundColor,
           ctx,
           imageById: options.imageById,
           slideSize: size,
@@ -93,6 +97,8 @@ function drawSlideObjects({
   ctx.context.save();
   ctx.context.scale(resolution, resolution);
 
+  const backgroundColor =
+    drawnSlide.backgroundColor ?? getBackgroundColor(presentation, slideIndex, transitionTime);
   ctx.context.fillStyle = getRgbStringForColor(backgroundColor);
   // Up to a pixel more than the slide, since a canvas can only have a whole number of them
   ctx.context.fillRect(0, 0, size.width + 1 / resolution, size.height + 1 / resolution);

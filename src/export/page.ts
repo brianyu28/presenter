@@ -5,8 +5,9 @@ import { BrowserCanvasObjectRenderer } from "../renderer/browser-canvas/types/Br
 import { DEFAULT_OBJECT_RENDERERS } from "../renderer/browser-canvas/utils/defaultObjectRenderers";
 import { Presentation } from "../types/Presentation";
 import { Slide } from "../types/Slide";
+import { getObjectsBySlide } from "../utils/presentation/getPresentationObjects";
 import { BrowserImageRenderer } from "./browser-image-renderer/BrowserImageRenderer";
-import { getSceneKey, hasThreeScenes } from "./cli/threeScenes";
+import { getSceneKey, isThreeScene } from "./cli/threeScenes";
 import type { BrowserTask } from "./cli/types";
 import { ExportConfig } from "./types/ExportConfig";
 
@@ -120,18 +121,22 @@ async function renderScenes(
     renderScene?.(args);
     const canvas = getRenderedThreeSceneCanvas(args.originalObject as ThreeScene, resolution);
     if (canvas !== null) {
-      canvasBySceneKey.set(getSceneKey(presentation, args), canvas);
+      canvasBySceneKey.set(getSceneKey(drawnPresentation, args), canvas);
     }
   };
 
   // Leave out slides without any scenes, but keep the position of every other slide
   const emptySlide = Slide({ isEndKey: false });
-  const slides = presentation.slides.map((slide) =>
-    hasThreeScenes({ ...presentation, slides: [slide] }) ? slide : emptySlide,
-  );
+  const objectsBySlide = getObjectsBySlide(presentation);
+  const drawnPresentation = {
+    ...presentation,
+    slides: presentation.slides.map((slide, index) =>
+      objectsBySlide[index]!.some(isThreeScene) ? slide : emptySlide,
+    ),
+  };
 
   await new BrowserImageRenderer({
-    presentation: { ...presentation, slides },
+    presentation: drawnPresentation,
     objectRenderers: { ...objectRenderers, [ThreeObjectType.SCENE]: renderAndCaptureScene },
     resolution,
     onRenderImage: async () => {

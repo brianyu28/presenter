@@ -1,5 +1,6 @@
 /** @jest-environment jsdom */
 import { WebView, WebViewContext } from "../../../../objects/WebView";
+import { Color } from "../../../../types/Color";
 import { Presentation } from "../../../../types/Presentation";
 import { UnifiedCanvasContext } from "../../types/UnifiedCanvasContext";
 import { WebViewLayers } from "./WebViewLayers";
@@ -23,7 +24,7 @@ function createLayers() {
   const actions = { focus: jest.fn(), next: jest.fn(), previous: jest.fn(), goTo: jest.fn() };
   const layers = new WebViewLayers(canvas, Presentation({ title: "Test", slides: [] }), actions);
   const draw = (slideIndex: number, buildIndex: number, views: WebView[]) => {
-    layers.startFrame({ slideIndex, buildIndex });
+    layers.startFrame({ slideIndex, buildIndex }, Color.WHITE);
     for (const object of views) {
       layers.show({ ctx, drawnBy: undefined, object, opacity: 1, originalObject: object });
     }

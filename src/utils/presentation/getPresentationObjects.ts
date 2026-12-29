@@ -6,6 +6,7 @@ import { resolveLiveProps } from "../../live/values/resolveLiveValues";
 import { AnimationType } from "../../types/AnimationType";
 import { Presentation } from "../../types/Presentation";
 import { Size } from "../../types/Size";
+import { Slide } from "../../types/Slide";
 import { SlideAnimation } from "../../types/SlideAnimation";
 import { SlideObject } from "../../types/SlideObject";
 import { atMoment } from "../../variables/getVariableMoment";
@@ -14,11 +15,12 @@ import { getAnimationParts } from "../animate/getAnimationParts";
 import { updateObjectStateWithAnimation } from "../animate/updateObjectStateWithAnimation";
 import { getObjectChildren } from "./getObjectChildren";
 import { getInitialObjectState } from "./getObjectState";
+import { getShownSlides } from "./getShownSlides";
 
 interface FoundObjects {
   readonly bySlide: readonly (readonly SlideObject[])[];
   readonly objects: readonly SlideObject[];
-  readonly slides: Presentation["slides"];
+  readonly slides: readonly Slide[];
   readonly version: string;
 }
 
@@ -40,8 +42,9 @@ export function getObjectsBySlide(presentation: Presentation): FoundObjects["byS
 }
 
 function findObjects(presentation: Presentation): FoundObjects {
+  const slides = getShownSlides(presentation);
   const previous = found.get(presentation);
-  if (previous?.slides === presentation.slides && previous.version === getVersion()) {
+  if (previous?.slides === slides && previous.version === getVersion()) {
     return previous;
   }
 
@@ -50,7 +53,7 @@ function findObjects(presentation: Presentation): FoundObjects {
   if (objects.some(isComputedObject)) {
     invalidateDrawings();
   }
-  const current = { bySlide, objects, slides: presentation.slides, version: getVersion() };
+  const current = { bySlide, objects, slides, version: getVersion() };
   found.set(presentation, current);
   return current;
 }
@@ -60,8 +63,8 @@ function getVersion(): string {
 }
 
 function findObjectsBySlide(presentation: Presentation): SlideObject[][] {
-  const { size, slides } = presentation;
-  return slides.map((slide, slideIndex) => {
+  const { size } = presentation;
+  return getShownSlides(presentation).map((slide, slideIndex) => {
     const objectState = getInitialObjectState(slide);
     // Variables are what they are once each build finishes
     const findAt = (buildIndex: number, find: () => Generator<SlideObject>) =>

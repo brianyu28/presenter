@@ -115,6 +115,7 @@ export type { Resources } from "./types/Resources";
 export { Size } from "./types/Size";
 export { Slide } from "./types/Slide";
 export type { SlideAnimation, UnitSlideAnimation } from "./types/SlideAnimation";
+export type { SlideLayer, SlideLayerInfo } from "./types/SlideLayer";
 export { SlideObject } from "./types/SlideObject";
 export type { SlideTransition } from "./types/SlideTransition";
 export { Soundtrack } from "./types/Soundtrack";
@@ -138,6 +139,7 @@ export { type CenteredPosition, getSizingFunctions } from "./utils/layout/getSiz
 export { histogram, type HistogramOptions } from "./utils/objects/chart/histogram";
 export { QRErrorCorrection } from "./utils/objects/qr/qrEncoder";
 export { getObjectChildren } from "./utils/presentation/getObjectChildren";
+export { getShownSlides } from "./utils/presentation/getShownSlides";
 export { extendSlide } from "./utils/slide/extendSlide";
 export { getKeySlideBuildIndices } from "./utils/slide/getKeySlideBuildIndices";
 export {

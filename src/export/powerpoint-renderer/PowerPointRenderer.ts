@@ -14,9 +14,11 @@ import { SlideObject } from "../../types/SlideObject";
 import { isFlat } from "../../utils/layout/affine";
 import { getObjectPlace } from "../../utils/objects/objectKinds";
 import { getImageUrlById } from "../../utils/presentation/getImageUrlById";
+import { getShownSlides } from "../../utils/presentation/getShownSlides";
 import { prepareObjects } from "../../utils/presentation/prepareObjects";
 import { SlideReader } from "../../utils/presentation/SlideReader";
 import { warnAboutPresentation } from "../../utils/presentation/warnAboutPresentation";
+import { getBackgroundColor } from "../../utils/slide/getBackgroundColor";
 import { getKeySlideBuildIndices } from "../../utils/slide/getKeySlideBuildIndices";
 import { getSpeakerNotesForBuildRange } from "../../utils/slide/getSpeakerNotes";
 import { atMoment } from "../../variables/getVariableMoment";
@@ -126,7 +128,7 @@ export class PowerPointRenderer {
   ): void {
     const { canvasObjectRenderers, objectRenderers, presentation, pixelsPerInch } = this.props;
     const { imageById, imagePathById } = this.state;
-    const slide = presentation.slides[slideIndex];
+    const slide = getShownSlides(presentation)[slideIndex];
     if (slide === undefined) {
       return;
     }
@@ -141,7 +143,7 @@ export class PowerPointRenderer {
     });
 
     const pptxSlide = powerpoint.addSlide();
-    pptxSlide.background = getPptxFillColor(presentation.backgroundColor);
+    pptxSlide.background = getPptxFillColor(getBackgroundColor(presentation, slideIndex));
 
     // Include the notes for any builds since the previous PowerPoint slide
     const previousBuildIndex =

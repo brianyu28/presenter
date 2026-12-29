@@ -3,10 +3,12 @@ import { isComputedObject } from "../../computed/defineObject";
 import type { ExpandOptions } from "../../computed/expandComputedObject";
 import { resolveLiveProps } from "../../live/values/resolveLiveValues";
 import { Group } from "../../objects/Group";
+import type { Image } from "../../objects/Image";
 import { Rectangle } from "../../objects/Rectangle";
 import type { MatchTransition } from "../../transitions/MatchTransition";
 import { Animate } from "../../types/Animate";
 import { BoundingBox } from "../../types/BoundingBox";
+import { Color } from "../../types/Color";
 import { Easing } from "../../types/Easing";
 import { ObjectType } from "../../types/ObjectType";
 import { Slide } from "../../types/Slide";
@@ -33,7 +35,12 @@ const FADE_FRACTION = 0.6;
 type Props = Record<string, unknown>;
 
 /** What's needed to measure objects. */
-export type MeasureOptions = Omit<ExpandOptions, "getCurrentObject">;
+type MeasureOptions = Omit<ExpandOptions, "getCurrentObject">;
+
+export interface MatchSlideOptions extends MeasureOptions {
+  /** The color behind slides without their own */
+  readonly backgroundColor: Color;
+}
 
 /**
  * Returns a slide whose only build is the transition between two others, from the end of the first
@@ -44,7 +51,7 @@ export function createMatchSlide(
   from: Slide,
   to: Slide,
   transition: MatchTransition,
-  options: MeasureOptions,
+  options: MatchSlideOptions,
 ): Slide {
   const objectState = getUnresolvedObjectState({
     slide: from,
@@ -61,8 +68,16 @@ export function createMatchSlide(
     replaceObjectsInCopy(copy as ObjectCopy, (object) => matches.toByFrom.get(object) ?? object);
   }
 
+  // A color that's covered can't be seen, so blending with it would show one that neither slide has
+  const visible = [
+    { slide: to, isCovered: copies.some((object) => builder.isOpaqueBackground(object)) },
+    { slide: from, isCovered: to.objects.some((object) => builder.isOpaqueBackground(object)) },
+  ].find(({ isCovered }) => isCovered)?.slide;
+  const backgroundColor = visible && (visible.backgroundColor ?? options.backgroundColor);
+
   const objects = builder.mergeSlides(copies, to.objects);
-  return Slide({ objects, animations: [builder.getAnimations()] });
+  const animations = [builder.getAnimations()];
+  return Slide({ animations, objects, ...(backgroundColor && { backgroundColor }) });
 }
 
 /** Gives copies of lines that were detached the positions that they had, as numbers. */
@@ -79,6 +94,9 @@ function fixHeldValues(
     }
   }
 }
+
+/** JPEGs, which can't have clear parts. */
+const OPAQUE_IMAGE = /\.jpe?g($|[?#])|^data:image\/jpeg/i;
 
 /** Makes the animations that turn one slide into another. */
 class MatchBuilder {
@@ -405,8 +423,17 @@ class MatchBuilder {
     }
   }
 
-  /** Whether an object hides everything behind it on the slide. */
-  private isBackground(object: SlideObject): boolean {
+  /** Whether an object is certain to hide everything behind it, unlike a picture with clear parts. */
+  isOpaqueBackground(object: SlideObject): boolean {
+    const { imagePath } = object as Partial<Image>;
+    const isOpaque =
+      object.objectType !== ObjectType.IMAGE ||
+      (typeof imagePath === "string" && OPAQUE_IMAGE.test(imagePath));
+    return isOpaque && this.isBackground(object);
+  }
+
+  /** Whether an object covers the slide, and is likely to hide everything behind it. */
+  isBackground(object: SlideObject): boolean {
     const { cornerRadius, fillColor, opacity, rotation } = this.getStart(object) as Rectangle;
     const isSolid =
       object.objectType === ObjectType.IMAGE ||

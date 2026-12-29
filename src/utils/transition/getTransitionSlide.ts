@@ -3,7 +3,7 @@ import { liveStore } from "../../live/values/liveStore";
 import { Slide } from "../../types/Slide";
 import { SlideTransition } from "../../types/SlideTransition";
 import { variableStore, VariableValues } from "../../variables/variableStore";
-import { createMatchSlide, MeasureOptions } from "./createMatchSlide";
+import { createMatchSlide, MatchSlideOptions } from "./createMatchSlide";
 
 interface MadeSlide {
   readonly from: Slide;
@@ -22,7 +22,7 @@ export function getTransitionSlide(
   from: Slide,
   to: Slide,
   transition: SlideTransition,
-  options: MeasureOptions,
+  options: MatchSlideOptions,
 ): Slide {
   // Objects can measure differently once fonts or images load or live values change
   const version = `${getDrawingVersion()}:${liveStore.version}`;

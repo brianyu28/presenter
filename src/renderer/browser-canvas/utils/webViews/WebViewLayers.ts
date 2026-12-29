@@ -1,4 +1,5 @@
 import { WebView } from "../../../../objects/WebView";
+import { Color } from "../../../../types/Color";
 import { ObjectType } from "../../../../types/ObjectType";
 import { Presentation } from "../../../../types/Presentation";
 import { SlideObject } from "../../../../types/SlideObject";
@@ -34,6 +35,8 @@ export class WebViewLayers {
   private readonly countBySource = new Map<SlideObject, number>();
   private position: BuildPosition = { slideIndex: 0, buildIndex: 0 };
   private hasBelow = false;
+  /** The color behind the slide in this frame */
+  private backgroundColor: Color = Color.TRANSPARENT;
   private isEndingFrame = false;
 
   constructor(
@@ -54,8 +57,9 @@ export class WebViewLayers {
     );
   }
 
-  startFrame(position: BuildPosition): void {
+  startFrame(position: BuildPosition, backgroundColor: Color): void {
     this.position = position;
+    this.backgroundColor = backgroundColor;
     this.drawn.clear();
     this.countBySource.clear();
     this.hasBelow = false;
@@ -105,7 +109,7 @@ export class WebViewLayers {
     }
     // Shows around the edges of holes in the canvas, which are slightly see-through
     this.layers.below.host.style.backgroundColor = this.hasBelow
-      ? getRgbStringForColor(this.presentation.backgroundColor)
+      ? getRgbStringForColor(this.backgroundColor)
       : "";
 
     this.isEndingFrame = true;

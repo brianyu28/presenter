@@ -18,6 +18,7 @@ import { getImageUrlById } from "./getImageUrlById";
 import { getReferencedObjects } from "./getObjectChildren";
 import { getInitialObjectState } from "./getObjectState";
 import { getPresentationObjects } from "./getPresentationObjects";
+import { getShownSlides } from "./getShownSlides";
 
 /** Something that's likely a mistake, which would otherwise have no visible explanation. */
 export interface PresentationProblem {
@@ -71,8 +72,8 @@ function* findMissingImages(presentation: Presentation): Generator<PresentationP
   }
 }
 
-function* findMissingObjects({ slides }: Presentation): Generator<PresentationProblem> {
-  for (const [slideIndex, slide] of slides.entries()) {
+function* findMissingObjects(presentation: Presentation): Generator<PresentationProblem> {
+  for (const [slideIndex, slide] of getShownSlides(presentation).entries()) {
     const objectState = getInitialObjectState(slide);
     const findMissingReferences = function* (object: SlideObject, buildIndex: number) {
       for (const other of getReferencedObjects(object)) {
@@ -106,8 +107,8 @@ function* findMissingObjects({ slides }: Presentation): Generator<PresentationPr
 }
 
 /** Objects with the same key are matched in order, which might not be what the slides mean. */
-function* findDuplicateKeys({ slides }: Presentation): Generator<PresentationProblem> {
-  for (const [slideIndex, slide] of slides.entries()) {
+function* findDuplicateKeys(presentation: Presentation): Generator<PresentationProblem> {
+  for (const [slideIndex, slide] of getShownSlides(presentation).entries()) {
     const lists: (readonly SlideObject[])[] = [slide.objects];
     for (const objects of lists) {
       const keys = new Set<string>();

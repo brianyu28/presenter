@@ -15,9 +15,11 @@ import { createPresentationContainer } from "../../utils/presentation/createPres
 import { getImageLoadOrder } from "../../utils/presentation/getImageLoadOrder";
 import { getImageUrlById } from "../../utils/presentation/getImageUrlById";
 import { getObjectState } from "../../utils/presentation/getObjectState";
+import { getShownSlides } from "../../utils/presentation/getShownSlides";
 import { isFullBodyPresentation } from "../../utils/presentation/isFullBodyPresentation";
 import { getObjectLoaders, prepareObjects } from "../../utils/presentation/prepareObjects";
 import { warnAboutPresentation } from "../../utils/presentation/warnAboutPresentation";
+import { getBackgroundColor } from "../../utils/slide/getBackgroundColor";
 import { loadPresentationState } from "../../utils/storage/loadPresentationState";
 import { storePresentationState } from "../../utils/storage/storePresentationState";
 import { atMoment } from "../../variables/getVariableMoment";
@@ -434,7 +436,7 @@ export class BrowserCanvasRenderer {
   /** Describes the current build for screen readers. */
   private updateDescription(): void {
     const { accessibleDescriptionElement, buildIndex, slideIndex } = this.state;
-    const slide = this.props.presentation.slides[slideIndex];
+    const slide = getShownSlides(this.props.presentation)[slideIndex];
     if (accessibleDescriptionElement !== null && slide !== undefined) {
       try {
         const objectState = this.getObjectState(slideIndex, buildIndex);
@@ -455,7 +457,7 @@ export class BrowserCanvasRenderer {
     buildIndex: number,
   ): ReturnType<typeof getObjectState> {
     const { presentation } = this.props;
-    const slide = presentation.slides[slideIndex];
+    const slide = getShownSlides(presentation)[slideIndex];
     return slide === undefined
       ? new Map()
       : atMoment(
@@ -558,7 +560,9 @@ export class BrowserCanvasRenderer {
     while (!isDrawn) {
       resetCanvas(canvas, canvasSize);
       if (isPresented) {
-        webViews?.startFrame({ slideIndex, buildIndex });
+        const transitionTime = buildIndex === 0 ? buildTime : null;
+        const backgroundColor = getBackgroundColor(presentation, slideIndex, transitionTime);
+        webViews?.startFrame({ slideIndex, buildIndex }, backgroundColor);
         handlers?.startFrame();
       }
       textRecorder = textLayer && new TextRecorder(canvas, BoundingBox({ size }));

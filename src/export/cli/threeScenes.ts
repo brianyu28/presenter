@@ -15,27 +15,30 @@ import { Presentation } from "../../types/Presentation";
 import { SlideObject } from "../../types/SlideObject";
 import { getObjectChildren } from "../../utils/presentation/getObjectChildren";
 import { getPresentationObjects } from "../../utils/presentation/getPresentationObjects";
+import { getShownSlides } from "../../utils/presentation/getShownSlides";
 
 type SceneArgs = BrowserCanvasObjectRendererArgs<ThreeScene>;
 
 export function hasThreeScenes(presentation: Presentation): boolean {
-  return getPresentationObjects(presentation).some(
-    ({ objectType }) => objectType === ThreeObjectType.SCENE,
-  );
+  return getPresentationObjects(presentation).some(isThreeScene);
+}
+
+export function isThreeScene({ objectType }: SlideObject): boolean {
+  return objectType === ThreeObjectType.SCENE;
 }
 
 /** Identifies a 3D scene as it appears in one build, the same way in Node.js and the browser. */
-export function getSceneKey({ slides }: Presentation, args: SceneArgs): string {
+export function getSceneKey(presentation: Presentation, args: SceneArgs): string {
   const { buildIndex, originalObject, slide } = args;
   const sceneIndex = findScenes(slide.objects, args).indexOf(originalObject);
-  return [slides.indexOf(slide), buildIndex, sceneIndex].join("-");
+  return [getShownSlides(presentation).indexOf(slide), buildIndex, sceneIndex].join("-");
 }
 
 /** Returns the scenes among objects as they are now, including ones in what they contain or draw. */
 function findScenes(objects: readonly SlideObject[], args: SceneArgs): SlideObject[] {
   return objects.flatMap((original) => {
     const object = args.getCurrentObject(original) ?? resolveLiveProps(original);
-    if (object.objectType === ThreeObjectType.SCENE) {
+    if (isThreeScene(object)) {
       return [original];
     }
     try {

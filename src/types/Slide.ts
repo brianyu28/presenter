@@ -1,12 +1,20 @@
 import { checkListItems } from "../utils/core/checkListItems";
 import { defined } from "../utils/core/defined";
+import { Color } from "./Color";
 import { SlideAnimation } from "./SlideAnimation";
+import { SlideLayer } from "./SlideLayer";
 import { SlideObject } from "./SlideObject";
 import { SlideTransition } from "./SlideTransition";
 
 export interface Slide {
   readonly objects: SlideObject[];
   readonly animations: SlideAnimation[];
+  /** What's behind the slide's objects instead of the presentation's `background`. `null` is nothing. */
+  readonly background?: SlideLayer | null;
+  /** The color behind everything on the slide. Without one, it's the presentation's. */
+  readonly backgroundColor?: Color;
+  /** What's in front of them instead of the presentation's `foreground`. `null` is nothing. */
+  readonly foreground?: SlideLayer | null;
   /**
    * Whether advancing from the previous slide also plays this slide's first build, e.g. because this
    * slide starts out looking the same as the end of the previous one. Later builds aren't affected.

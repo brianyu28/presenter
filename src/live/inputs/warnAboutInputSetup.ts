@@ -2,17 +2,18 @@ import { AnimationType } from "../../types/AnimationType";
 import { Presentation } from "../../types/Presentation";
 import { getAnimationParts } from "../../utils/animate/getAnimationParts";
 import { warnOnce } from "../../utils/core/warnOnce";
+import { getShownSlides } from "../../utils/presentation/getShownSlides";
 import { isLiveInput, LiveInput } from "./LiveInput";
 
 /** Points out likely mistakes with a live deck's inputs, which would otherwise be hard to notice. */
 export function warnAboutInputSetup(
-  { slides }: Presentation,
+  presentation: Presentation,
   talkInputs: readonly LiveInput[],
 ): void {
   const inputById = new Map(talkInputs.map((input) => [input.id, input]));
   const openIds = new Set(inputById.keys());
 
-  for (const slide of slides) {
+  for (const slide of getShownSlides(presentation)) {
     for (const input of slide.objects.filter(isLiveInput)) {
       const other = inputById.get(input.id);
       if (other !== undefined && JSON.stringify(other.spec) !== JSON.stringify(input.spec)) {
