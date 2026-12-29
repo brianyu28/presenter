@@ -1,11 +1,8 @@
-import { Anchor, Slide } from "presenter";
+import { Slide } from "presenter";
 import { TitleText } from "{{ projectName }}";
-import { position } from "../size";
+import { centered } from "../size";
 
-const title = TitleText("{{ projectTitle }}", {
-  anchor: Anchor.CENTER,
-  ...position(0.5, 0.5),
-});
+const title = TitleText("{{ projectTitle }}", { ...centered });
 
 export const TitleSlide = Slide({
   objects: [title],

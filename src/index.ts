@@ -124,7 +124,7 @@ export { interpolateColor } from "./utils/interpolate/interpolateColor";
 export { interpolateNumber } from "./utils/interpolate/interpolateNumber";
 export { retypeText, switchText } from "./utils/interpolate/textInterpolators";
 export { getBoundingBox } from "./utils/layout/getBoundingBox";
-export { getSizingFunctions } from "./utils/layout/getSizingFunctions";
+export { type CenteredPosition, getSizingFunctions } from "./utils/layout/getSizingFunctions";
 export { histogram, type HistogramOptions } from "./utils/objects/chart/histogram";
 export type { QRErrorCorrection } from "./utils/objects/qr/qrEncoder";
 export { getObjectChildren } from "./utils/presentation/getObjectChildren";
