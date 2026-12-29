@@ -15,6 +15,12 @@ interface Args {
   readonly fillColor: Color;
   /** Returns a box that the shape is drawn inside of, if that's known, in the coordinates it's in. */
   readonly getBox: () => BoundingBox | null;
+  /**
+   * Returns the part of the shape that its whole stroke doesn't cover, in the coordinates that it's
+   * in, or `undefined` if it's all covered. An opaque stroke only needs that much filled, which is
+   * faster than drawing both together.
+   */
+  readonly getUncoveredPath?: () => UnifiedPath2D | undefined;
   readonly isRounded?: boolean;
   readonly isRoundedLineJoin?: boolean;
   readonly opacity: number;
@@ -31,6 +37,7 @@ export function drawFillAndStroke({
   ctx,
   fillColor,
   getBox,
+  getUncoveredPath,
   opacity,
   path,
   strokeColor,
@@ -41,15 +48,29 @@ export function drawFillAndStroke({
   const hasFill = fillColor.alpha > 0;
   const hasStroke = strokeColor.alpha > 0 && strokeWidth > 0 && strokeArgs.drawn > 0;
 
+  const drawFill = (ctx: UnifiedCanvasContext, opacity: number) =>
+    fillPath({ ctx, path, color: fillColor, opacity });
+  const drawOutline = (ctx: UnifiedCanvasContext, opacity: number) =>
+    drawStroke({ ...strokeArgs, ctx, path, color: strokeColor, opacity, width: strokeWidth });
   const draw = (ctx: UnifiedCanvasContext, opacity: number) => {
     ctx.context.save();
     ctx.context.transform(...transform);
-    fillPath({ ctx, path, color: fillColor, opacity });
-    drawStroke({ ...strokeArgs, ctx, path, color: strokeColor, opacity, width: strokeWidth });
+    drawFill(ctx, opacity);
+    drawOutline(ctx, opacity);
     ctx.context.restore();
   };
 
-  if (hasFill && hasStroke) {
+  const isStrokeOpaque = strokeColor.alpha === 1 && strokeArgs.drawn === 1;
+  if (hasFill && hasStroke && opacity < 1 && isStrokeOpaque && getUncoveredPath) {
+    const uncoveredPath = getUncoveredPath();
+    if (uncoveredPath !== undefined) {
+      ctx.context.save();
+      ctx.context.clip(uncoveredPath.path);
+      drawFill(ctx, opacity);
+      ctx.context.restore();
+    }
+    drawOutline(ctx, opacity);
+  } else if (hasFill && hasStroke) {
     drawWithOpacity(ctx, opacity, getBox, draw);
   } else {
     draw(ctx, opacity);

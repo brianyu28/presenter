@@ -67,6 +67,7 @@ export const TextHighlight = /* @__PURE__ */ defineObject<TextHighlightProps>({
         y: blend(line, ({ origin }) => origin.y) - paddingY,
         width: blend(line, ({ size, paddingX }) => size.width + paddingX * 2),
         height: blend(line, ({ size }) => size.height) + paddingY * 2,
+        rotation: blend(line, ({ rotation }) => rotation),
         cornerRadius,
         fillColor: color,
         opacity: getPresence(line),

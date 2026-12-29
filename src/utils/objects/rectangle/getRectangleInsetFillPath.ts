@@ -8,13 +8,12 @@ import { getRoundedRectanglePath } from "./getRoundedRectanglePath";
 /**
  * Returns a rectangle path that is smaller than the original by half the stroke width
  * on each side. This is used as a clip region when drawing semi-transparent shapes.
- * The inset grows as the stroke is drawn, so that the fill doesn't abruptly change size.
  */
 export function getRectangleInsetFillPath(
   rectangle: Rectangle,
   createPath: () => UnifiedPath2D,
 ): UnifiedPath2D | undefined {
-  const inset = (rectangle.strokeWidth * rectangle.drawn) / 2;
+  const inset = rectangle.strokeWidth / 2;
 
   const { origin, size } = getBoundingBox(
     Position({ x: rectangle.x, y: rectangle.y }),

@@ -1,16 +1,12 @@
 import { Circle } from "../../../objects/Circle";
+import { getOwnDrawnBox } from "../../../utils/layout/getDrawnBox";
 import { getCircleInsetFillPath } from "../../../utils/objects/circle/getCircleInsetFillPath";
 import { getCirclePath } from "../../../utils/objects/circle/getCirclePath";
 import { BrowserCanvasObjectRenderer } from "../types/BrowserCanvasObjectRenderer";
-import { drawStroke } from "../utils/drawStroke";
-import { fillPath } from "../utils/fillPath";
+import { drawFillAndStroke } from "../utils/drawFillAndStroke";
 
-export const renderCircle: BrowserCanvasObjectRenderer<Circle> = ({
-  ctx,
-  object: circle,
-  opacity,
-  createPath2D,
-}) => {
+export const renderCircle: BrowserCanvasObjectRenderer<Circle> = (args) => {
+  const { ctx, object: circle, opacity, originalObject, createPath2D } = args;
   const targetOpacity = circle.opacity * opacity;
   if (targetOpacity === 0 || (circle.drawn === 0 && circle.fillColor.alpha === 0)) {
     return;
@@ -18,27 +14,16 @@ export const renderCircle: BrowserCanvasObjectRenderer<Circle> = ({
 
   const { path, length } = getCirclePath(circle, createPath2D);
 
-  if (targetOpacity < 1 && circle.strokeWidth > 0 && circle.strokeColor.alpha > 0) {
-    // Clip fill to an inset path so it doesn't extend under the stroke,
-    // avoiding the visual artifact on semi-transparent circles.
-    const insetFillPath = getCircleInsetFillPath(circle, createPath2D);
-    if (insetFillPath !== undefined) {
-      ctx.context.save();
-      ctx.context.clip(insetFillPath.path);
-      fillPath({ ctx, path, color: circle.fillColor, opacity: targetOpacity });
-      ctx.context.restore();
-    }
-  } else {
-    fillPath({ ctx, path, color: circle.fillColor, opacity: targetOpacity });
-  }
-
-  drawStroke({
-    color: circle.strokeColor,
+  drawFillAndStroke({
     ctx,
     drawn: circle.drawn,
+    fillColor: circle.fillColor,
+    getBox: () => getOwnDrawnBox(circle, args, originalObject),
+    getUncoveredPath: () => getCircleInsetFillPath(circle, createPath2D),
+    opacity: targetOpacity,
     path,
     pathLength: length,
-    opacity: targetOpacity,
-    width: circle.strokeWidth,
+    strokeColor: circle.strokeColor,
+    strokeWidth: circle.strokeWidth,
   });
 };

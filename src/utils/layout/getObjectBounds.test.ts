@@ -168,9 +168,8 @@ describe("getObjectBounds", () => {
       [330, 300, 340, 400],
     ],
     [
-      "a fitted group of something turned, as if it weren't",
+      "a fitted group of something turned, which it's placed as if it weren't",
       changedCard({ rotation: 90 }),
-      [400, 415, 200, 170],
       [400, 365, 150, 220],
     ],
   ])("measures %s", (_, object, reported, drawn = reported) => {

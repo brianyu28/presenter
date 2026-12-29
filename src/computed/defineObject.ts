@@ -27,6 +27,12 @@ export interface Transition<T> {
   readonly progress: number;
 }
 
+/** A box around a phrase, or part of one. */
+export interface PhraseBounds extends BoundingBox {
+  /** How far the box is turned around its center, in degrees, if the text is. */
+  readonly rotation: number;
+}
+
 /** What a computed object's `draw` function can use, besides the object itself. */
 export interface ComputedObjectContext<P> {
   /** The size of the slide. */
@@ -73,7 +79,7 @@ export interface ComputedObjectContext<P> {
    * in the coordinates of the object being drawn, even if the text is in a group somewhere else.
    * Without a `target`, returns boxes around all of the text.
    */
-  boundsOfPhrase(text: Text, target?: TextTarget | null): BoundingBox[];
+  boundsOfPhrase(text: Text, target?: TextTarget | null): PhraseBounds[];
 
   /** Returns how an object on the slide is now, partway through any animations. */
   stateOf<T extends SlideObject>(object: T): T;

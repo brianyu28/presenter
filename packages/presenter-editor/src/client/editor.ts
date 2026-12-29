@@ -256,7 +256,12 @@ export class Editor {
       return false;
     }
     this.overlay.element.hidden = true;
-    this.messages.showMessage("The presentation hasn’t loaded. There may be an error in its code.");
+    const { loadError } = this.frame;
+    this.messages.showMessage(
+      loadError === null
+        ? "The presentation hasn’t loaded. There may be an error in its code."
+        : `The presentation hasn’t loaded: ${loadError}`,
+    );
     return true;
   }
 

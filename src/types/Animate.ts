@@ -53,12 +53,12 @@ export type AnimationParams<T extends SlideObject> = Partial<
  */
 export function Animate<T>(
   variable: Variable<T>,
-  props: { readonly value: Live<NoInfer<T>> },
+  props: { readonly value: NoInfer<Live<T>> },
   animationParams?: AnimationParams<VariableState<T>> | number,
 ): Animate<VariableState<T>>;
 export function Animate<T>(
   variables: readonly Variable<T>[],
-  props: { readonly value: Live<NoInfer<T>> },
+  props: { readonly value: NoInfer<Live<T>> },
   animationParams?: (AnimationParams<VariableState<T>> & StaggerParams) | number,
 ): Animate<VariableState<T>>[];
 export function Animate<T extends SlideObject>(

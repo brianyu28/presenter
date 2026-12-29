@@ -4,15 +4,23 @@ import { UnifiedCanvasContext } from "../renderer/browser-canvas/types/UnifiedCa
 import type { UnifiedImage } from "../renderer/browser-canvas/types/UnifiedImage";
 import { getPhraseBounds } from "../text/getPhraseBounds";
 import { getTextBox } from "../text/getTextBox";
+import { Anchor } from "../types/Anchor";
 import type { BoundingBox } from "../types/BoundingBox";
+import { Position } from "../types/Position";
 import { Size } from "../types/Size";
 import { SlideObject } from "../types/SlideObject";
-import { Affine, IDENTITY, multiply, transformBox } from "../utils/layout/affine";
+import { Affine, IDENTITY, multiply, transformBox, transformPoint } from "../utils/layout/affine";
+import { getAnchorPoint } from "../utils/layout/getBoundingBox";
 import { getObjectBounds } from "../utils/layout/getObjectBounds";
 import { getUnion } from "../utils/layout/getUnion";
 import { getObjectPlace } from "../utils/objects/objectKinds";
 import { variableStore, VariableValues } from "../variables/variableStore";
-import { ComputedObject, ComputedObjectContext, getObjectDefinition } from "./defineObject";
+import {
+  ComputedObject,
+  ComputedObjectContext,
+  getObjectDefinition,
+  PhraseBounds,
+} from "./defineObject";
 import { getDrawingVersion } from "./drawingVersion";
 import { getSettledObject, getSides, separateTransitions } from "./transitions";
 
@@ -150,7 +158,7 @@ export function expandComputedObject(
       const transform = getTransform(text);
       return transform === null
         ? []
-        : bounds.map((box) => transformBox(multiply(transform, place.transform), box));
+        : bounds.map((box) => turnBox(multiply(transform, place.transform), box));
     },
     stateOf: (other) => getSettledObject(getState(other)),
     memo: <T>(key: string, deps: readonly unknown[], calculate: () => T): T => {
@@ -226,4 +234,17 @@ function isShallowEqual(a: object, b: object): boolean {
 
 function areSame(a: readonly unknown[], b: readonly unknown[]): boolean {
   return a.length === b.length && a.every((value, index) => Object.is(value, b[index]));
+}
+
+/** Returns a box in different coordinates, turned as it is there, rather than the box around it. */
+function turnBox(transform: Affine, box: BoundingBox): PhraseBounds {
+  const [a, b, c, d] = transform;
+  const [across, down] = [Math.hypot(a, b), Math.hypot(c, d)];
+  const size = Size({ width: box.size.width * across, height: box.size.height * down });
+  const center = transformPoint(transform, getAnchorPoint(box, Anchor.CENTER));
+  return {
+    origin: Position({ x: center.x - size.width / 2, y: center.y - size.height / 2 }),
+    size,
+    rotation: (Math.atan2(b, a) * 180) / Math.PI,
+  };
 }

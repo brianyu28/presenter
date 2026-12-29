@@ -78,16 +78,22 @@ export function getGroupPlace(group: Group, options: ExpandOptions): ObjectPlace
   };
 }
 
-/** Returns a group's box, which is as wide or tall as its contents, wherever they are, without a size. */
+/**
+ * Returns a group's box, which is as wide or tall as its contents, wherever they are, without a size
+ * or if it fits them.
+ */
 function getDrawnGroupBox(
-  { objects }: Group,
+  { height, objects, width }: Group,
   { box }: GroupLayout,
   options: ExpandOptions,
 ): BoundingBox {
-  const { height, width } = box.size;
-  const contents = width === 0 || height === 0 ? getContentBounds(objects, options) : null;
-  const across = width === 0 && contents !== null ? contents : box;
-  const down = height === 0 && contents !== null ? contents : box;
+  // The box that fits them was measured as if they weren't turned
+  const fitsContents = (size: number | null) =>
+    size === 0 || (size === null && !options.ignoresRotation);
+  const contents =
+    fitsContents(width) || fitsContents(height) ? getContentBounds(objects, options) : null;
+  const across = fitsContents(width) && contents !== null ? contents : box;
+  const down = fitsContents(height) && contents !== null ? contents : box;
   return BoundingBox({
     origin: Position({ x: across.origin.x, y: down.origin.y }),
     size: Size({ width: across.size.width, height: down.size.height }),

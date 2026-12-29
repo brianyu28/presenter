@@ -22,12 +22,12 @@ export type UpdateParams<T extends SlideObject> = Partial<Omit<Update<T>, "objec
 /** Changes an object or a `Variable`, or each one in a list, all at once. */
 export function Update<T>(
   variable: Variable<T>,
-  props: { readonly value: Live<NoInfer<T>> },
+  props: { readonly value: NoInfer<Live<T>> },
   updateParams?: UpdateParams<VariableState<T>>,
 ): Update<VariableState<T>>;
 export function Update<T>(
   variables: readonly Variable<T>[],
-  props: { readonly value: Live<NoInfer<T>> },
+  props: { readonly value: NoInfer<Live<T>> },
   updateParams?: UpdateParams<VariableState<T>> & StaggerParams,
 ): Update<VariableState<T>>[];
 export function Update<T extends SlideObject>(

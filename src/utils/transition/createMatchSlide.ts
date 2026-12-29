@@ -206,14 +206,23 @@ class MatchBuilder {
 
   /**
    * Returns the objects in two lists in the order that the new slide draws them. Objects that are
-   * leaving stay just above what they were above.
+   * leaving stay just above what they were above, and ones that morph are with what they become.
    */
   private getDrawingOrder(from: readonly ObjectCopy[], to: readonly SlideObject[]): SlideObject[] {
+    const morphing = new Map<SlideObject, SlideObject>();
+    for (const object of to) {
+      const partner = this.matches.morphs.get(object);
+      if (partner !== undefined && from.includes(partner)) {
+        morphing.set(partner, object);
+      }
+    }
     const leavingAbove = new Map<SlideObject | null, SlideObject[]>();
     let below: SlideObject | null = null;
     for (const object of from) {
       // Lists inside copies already refer to the new slide's objects, where they matched
-      const partner = this.oldObjects.has(object) ? this.matches.toByFrom.get(object) : object;
+      const partner = this.oldObjects.has(object)
+        ? (this.matches.toByFrom.get(object) ?? morphing.get(object))
+        : object;
       if (partner === undefined) {
         leavingAbove.set(below, [...(leavingAbove.get(below) ?? []), object]);
       } else {
@@ -222,7 +231,11 @@ class MatchBuilder {
     }
     return [
       ...(leavingAbove.get(null) ?? []),
-      ...to.flatMap((object) => [object, ...(leavingAbove.get(object) ?? [])]),
+      ...to.flatMap((object) => [
+        ...from.filter((leaving) => morphing.get(leaving) === object),
+        object,
+        ...(leavingAbove.get(object) ?? []),
+      ]),
     ];
   }
 

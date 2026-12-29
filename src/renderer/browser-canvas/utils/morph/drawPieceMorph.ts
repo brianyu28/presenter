@@ -116,25 +116,27 @@ function getStroke({ contours, from, to }: PieceMorph, amount: number): ShapeStr
   return {
     color: interpolateColor.interpolate(start.color, end.color, amount),
     width,
-    cap: nearest.cap,
     join: nearest.join,
     miterLimit: mix(LEAST_MITER_LIMIT, nearest.miterLimit, Math.abs(2 * amount - 1) ** 4),
     ...getDashes(contours, start, end, amount),
   };
 }
 
-/** Closes the gaps between one stroke's dashes, and then opens up the ones between the other's. */
+/**
+ * Closes the gaps between one stroke's dashes, and then opens up the ones between the other's. Dashes
+ * keep their ends, since dots only have those.
+ */
 function getDashes(
   contours: readonly ContourPair[],
   from: ShapeStroke,
   to: ShapeStroke,
   amount: number,
-): Pick<ShapeStroke, "dashes" | "dashOffset"> {
+): Pick<ShapeStroke, "cap" | "dashes" | "dashOffset"> {
   const areBothDashed = from.dashes.length > 0 && to.dashes.length > 0;
   const isFrom = areBothDashed ? amount < 0.5 : from.dashes.length > 0;
-  const { dashes, dashOffset } = isFrom ? from : to;
+  const { cap, dashes, dashOffset } = isFrom ? from : to;
   if (dashes.length === 0) {
-    return { dashes, dashOffset };
+    return { cap: (amount < 0.5 ? from : to).cap, dashes, dashOffset };
   }
   const distance = isFrom ? amount : 1 - amount;
   const gap = Math.max(0, 1 - distance * (areBothDashed ? 2 : 1));
@@ -142,9 +144,16 @@ function getDashes(
   const [fromLength, toLength] = [getLength(contours, "from"), getLength(contours, "to")];
   const own = isFrom ? fromLength : toLength;
   const scale = own === 0 ? 1 : mix(fromLength, toLength, amount) / own;
+  // Each dash grows into half of the gaps on either side of it
+  const growth = (1 - gap) / 2;
+  const getGrowth = (index: number) =>
+    (dashes.at(index - 1)! + dashes[(index + 1) % dashes.length]!) * growth;
   return {
-    dashes: dashes.map((dash, index) => dash * scale * (index % 2 === 1 ? gap : 1)),
-    dashOffset: dashOffset * scale,
+    cap,
+    dashes: dashes.map(
+      (length, index) => scale * (index % 2 === 1 ? length * gap : length + getGrowth(index)),
+    ),
+    dashOffset: scale * (dashOffset + dashes.at(-1)! * growth),
   };
 }
 

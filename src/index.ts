@@ -14,6 +14,7 @@ export {
   defineObject,
   isComputedObject,
   type ObjectDefinition,
+  type PhraseBounds,
   type Transition,
 } from "./computed/defineObject";
 export { progressBetween } from "./computed/progressBetween";
@@ -99,6 +100,7 @@ export { MatchTransition } from "./transitions/MatchTransition";
 export { Alignment } from "./types/Alignment";
 export { Anchor } from "./types/Anchor";
 export { Animate, type AnimationParams, type MorphObjects } from "./types/Animate";
+export { AnimationType } from "./types/AnimationType";
 export { BoundingBox } from "./types/BoundingBox";
 export { Color } from "./types/Color";
 export { Easing } from "./types/Easing";
@@ -125,6 +127,7 @@ export type { SlideTransition } from "./types/SlideTransition";
 export { Soundtrack } from "./types/Soundtrack";
 export type { TextContent } from "./types/TextContent";
 export { TextParagraph } from "./types/TextParagraph";
+export type { TextStyle } from "./types/TextStyle";
 export { TextUnit } from "./types/TextUnit";
 export { Update, type UpdateParams } from "./types/Update";
 export { VerticalAlignment } from "./types/VerticalAlignment";
