@@ -6,10 +6,39 @@ import { Position } from "../../../types/Position";
 import { SlideObject } from "../../../types/SlideObject";
 
 /** What a chart draws its data as. Pies and donuts show one set of data. */
-export type ChartKind = "bar" | "line" | "area" | "scatter" | "pie" | "donut";
+export const ChartKind = {
+  BAR: "bar",
+  LINE: "line",
+  AREA: "area",
+  SCATTER: "scatter",
+  PIE: "pie",
+  DONUT: "donut",
+} as const;
+
+export type ChartKind = (typeof ChartKind)[keyof typeof ChartKind];
 
 /** What one series of a chart can be drawn as, like a line over bars. */
-export type ChartSeriesKind = "bar" | "line" | "area" | "scatter";
+export type ChartSeriesKind = Exclude<ChartKind, "pie" | "donut">;
+
+/** Where a chart's legend goes. */
+export const ChartLegend = {
+  AUTO: "auto",
+  TOP: "top",
+  BOTTOM: "bottom",
+  RIGHT: "right",
+  INLINE: "inline",
+  NONE: "none",
+} as const;
+
+export type ChartLegend = (typeof ChartLegend)[keyof typeof ChartLegend];
+
+/** How values are spaced along a chart's number axis. */
+export const ChartScale = {
+  LINEAR: "linear",
+  LOG: "log",
+} as const;
+
+export type ChartScale = (typeof ChartScale)[keyof typeof ChartScale];
 
 /** Where a value goes along the x axis: text for a category, or a number or a date. */
 export type ChartX = string | number | Date;
@@ -177,7 +206,7 @@ export interface ChartProps {
    * Where the legend goes. "auto" shows one at the top of charts with more than one series, and
    * "inline" names lines at their ends.
    */
-  readonly legend: "auto" | "top" | "bottom" | "right" | "inline" | "none";
+  readonly legend: ChartLegend;
 
   /**
    * The x axis is always the one that `x` values and categories are on, and the y axis the one
@@ -196,8 +225,8 @@ export interface ChartProps {
    */
   readonly yZero: boolean | null;
   /** How values are spaced along a number axis. "log" goes up by powers of ten. */
-  readonly xScale: "linear" | "log";
-  readonly yScale: "linear" | "log";
+  readonly xScale: ChartScale;
+  readonly yScale: ChartScale;
   /**
    * The step between labels on a number axis. On a time axis, it's in milliseconds, and steps of
    * four weeks or longer become whole months or years.

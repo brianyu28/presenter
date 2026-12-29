@@ -32,10 +32,12 @@ export {
   type ChartData,
   type ChartError,
   type ChartFormat,
-  type ChartKind,
+  ChartKind,
+  ChartLegend,
   type ChartPlot,
   type ChartPoint,
   type ChartProps,
+  ChartScale,
   type ChartSeries,
   type ChartSeriesKind,
   type ChartValueInfo,
@@ -67,7 +69,13 @@ export {
 export { Text } from "./objects/Text";
 export { TextHighlight, type TextHighlightProps } from "./objects/TextHighlight";
 export { VariableSlider, type VariableSliderProps } from "./objects/VariableSlider";
-export { WebView, type WebViewContext, type WebViewMount } from "./objects/WebView";
+export {
+  WebView,
+  type WebViewContext,
+  WebViewLayer,
+  type WebViewMount,
+  WebViewOverflow,
+} from "./objects/WebView";
 export { BrowserCanvasRenderer } from "./renderer/browser-canvas/BrowserCanvasRenderer";
 export type { BrowserCanvasRendererProps } from "./renderer/browser-canvas/types/BrowserCanvasRendererProps";
 export {
@@ -127,7 +135,7 @@ export { retypeText, switchText } from "./utils/interpolate/textInterpolators";
 export { getBoundingBox } from "./utils/layout/getBoundingBox";
 export { type CenteredPosition, getSizingFunctions } from "./utils/layout/getSizingFunctions";
 export { histogram, type HistogramOptions } from "./utils/objects/chart/histogram";
-export type { QRErrorCorrection } from "./utils/objects/qr/qrEncoder";
+export { QRErrorCorrection } from "./utils/objects/qr/qrEncoder";
 export { getObjectChildren } from "./utils/presentation/getObjectChildren";
 export { extendSlide } from "./utils/slide/extendSlide";
 export { getKeySlideBuildIndices } from "./utils/slide/getKeySlideBuildIndices";

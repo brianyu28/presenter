@@ -36,7 +36,13 @@ export type LiveCredential = { readonly secret: string } | { readonly invite: st
 export type LiveAudience = "all" | "viewers" | "remotes" | "presenter" | "controls";
 
 /** Whether the audience is asked for their names. */
-export type LiveNames = "off" | "optional" | "required";
+export const LiveNames = {
+  OFF: "off",
+  OPTIONAL: "optional",
+  REQUIRED: "required",
+} as const;
+
+export type LiveNames = (typeof LiveNames)[keyof typeof LiveNames];
 
 /** What the audience page shows, sent by the presenter whenever it changes. */
 export interface AudienceState {

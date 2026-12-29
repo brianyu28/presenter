@@ -7,7 +7,7 @@ import {
 } from "../protocol/inputs";
 import { AudienceState, LiveNames } from "../protocol/messages";
 
-const NAMES: readonly LiveNames[] = ["off", "optional", "required"];
+const NAMES: readonly LiveNames[] = Object.values(LiveNames);
 const MAX_FEATURED = 100;
 
 export interface SanitizedAudience {

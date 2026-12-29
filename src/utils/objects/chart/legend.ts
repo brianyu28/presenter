@@ -8,9 +8,9 @@ import { SlideObject } from "../../../types/SlideObject";
 import { createLabel, getInks, getLabelOpacity, getMarkOpacity } from "./ChartStyle";
 import { clampUnit } from "./math";
 import { ReadChart } from "./readChartData";
-import { ChartProps, isPolar } from "./types";
+import { ChartLegend, ChartProps, isPolar } from "./types";
 
-export type LegendPosition = "top" | "bottom" | "right" | "inline" | "none";
+export type LegendPosition = Exclude<ChartLegend, "auto">;
 
 export interface Insets {
   readonly left: number;

@@ -11,9 +11,10 @@ import {
   getWholeTimeUnit,
   TimeStep,
 } from "./timeSteps";
+import type { ChartScale } from "./types";
 
 /** How an axis places values. On a "percent" axis, they're placed by their share of a total. */
-export type ScaleType = "linear" | "log" | "time" | "percent";
+export type ScaleType = ChartScale | "time" | "percent";
 
 /** The data that an axis has to fit. */
 export interface Extent {

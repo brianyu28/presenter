@@ -34,7 +34,7 @@ export type { CommonValues, InputOptions } from "./inputs/LiveInput";
 export { isLiveInput, type LiveInput } from "./inputs/LiveInput";
 export { liveAudienceUrl, LiveQRCode, liveViewerCount } from "./liveObjects";
 export type { LiveResponse } from "./protocol/log";
-export type { LiveNames } from "./protocol/messages";
+export { LiveNames } from "./protocol/messages";
 export type { Live, LiveData, LiveProps } from "./values/LiveValue";
 export { isLiveValue, LiveValue } from "./values/LiveValue";
 

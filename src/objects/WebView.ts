@@ -28,6 +28,22 @@ export interface WebViewContext {
 /** Fills a web view's element, and can return a function that cleans up after it. */
 export type WebViewMount = (root: HTMLElement, ctx: WebViewContext) => void | (() => void);
 
+/** Whether a web view is in front of the canvas or behind it. */
+export const WebViewLayer = {
+  ABOVE: "above",
+  BELOW: "below",
+} as const;
+
+export type WebViewLayer = (typeof WebViewLayer)[keyof typeof WebViewLayer];
+
+/** Whether what's inside a web view can spill out of its box. */
+export const WebViewOverflow = {
+  HIDDEN: "hidden",
+  VISIBLE: "visible",
+} as const;
+
+export type WebViewOverflow = (typeof WebViewOverflow)[keyof typeof WebViewOverflow];
+
 /**
  * A box of live HTML: either a page, from a `url`, or HTML that's made by `mount`.
  *
@@ -45,11 +61,11 @@ export interface WebView extends SlideObject {
    * through a hole in the canvas, which later objects are drawn over. The hole goes through the
    * slide's background too, so it's best for pages that aren't transparent.
    */
-  readonly layer: "above" | "below";
+  readonly layer: WebViewLayer;
   /** Fills an element, whose size is in the slide's pixels. It's called when the slide opens. */
   readonly mount: WebViewMount | null;
   /** Whether what's inside can spill out of the box, like shadows. */
-  readonly overflow: "hidden" | "visible";
+  readonly overflow: WebViewOverflow;
   readonly pointerEvents: string;
   /** An image to show in exports, the navigator and phone remotes, which can't show live HTML. */
   readonly poster: string | null;
@@ -80,9 +96,9 @@ export function WebView(props: LiveProps<WebView> | null = null): WebView {
     backgroundColor: Color.TRANSPARENT,
     cornerRadius: 0,
     height: 1000,
-    layer: "above",
+    layer: WebViewLayer.ABOVE,
     mount: null,
-    overflow: "hidden",
+    overflow: WebViewOverflow.HIDDEN,
     pointerEvents: "auto",
     poster: null,
     releaseKeyboard: false,

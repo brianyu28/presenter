@@ -44,7 +44,7 @@ export const QRCode = /* @__PURE__ */ defineObject<QRCodeProps>({
     anchor: DEFAULT_ANCHOR,
     color: Color.BLACK,
     backgroundColor: Color.WHITE,
-    errorCorrection: "M",
+    errorCorrection: QRErrorCorrection.MEDIUM,
     margin: 2,
     cornerRadius: 0,
   },

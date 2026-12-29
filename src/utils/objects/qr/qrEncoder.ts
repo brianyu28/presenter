@@ -2,7 +2,14 @@ import { LoadingStatus } from "../../../types/ObjectLoader";
 import { createListeners } from "../../core/createListeners";
 
 /** How much of a QR code can be damaged and still scan: about 7%, 15%, 25% or 30%. */
-export type QRErrorCorrection = "L" | "M" | "Q" | "H";
+export const QRErrorCorrection = {
+  LOW: "L",
+  MEDIUM: "M",
+  QUARTILE: "Q",
+  HIGH: "H",
+} as const;
+
+export type QRErrorCorrection = (typeof QRErrorCorrection)[keyof typeof QRErrorCorrection];
 
 /** A QR code's modules, row by row, where `true` is dark. */
 export type QRModules = readonly (readonly boolean[])[];

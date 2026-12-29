@@ -15,7 +15,14 @@ import { getChartLayout } from "../utils/objects/chart/layout";
 import { lerp } from "../utils/objects/chart/math";
 import { getChartModel } from "../utils/objects/chart/model";
 import { ReadChart, readChartData } from "../utils/objects/chart/readChartData";
-import { ChartProps, DEFAULT_CHART_COLORS, isPolar } from "../utils/objects/chart/types";
+import {
+  ChartKind,
+  ChartLegend,
+  ChartProps,
+  ChartScale,
+  DEFAULT_CHART_COLORS,
+  isPolar,
+} from "../utils/objects/chart/types";
 import { getValueWriter } from "../utils/objects/chart/values";
 import { Group } from "./Group";
 import { Rectangle } from "./Rectangle";
@@ -34,7 +41,7 @@ export type Chart = ComputedObject<ChartProps>;
 export const Chart = /* @__PURE__ */ defineObject<ChartProps>({
   type: "Chart",
   defaults: {
-    kind: "bar",
+    kind: ChartKind.BAR,
     data: null,
     series: null,
     categories: null,
@@ -48,7 +55,7 @@ export const Chart = /* @__PURE__ */ defineObject<ChartProps>({
 
     showValues: false,
     valueFormat: null,
-    legend: "auto",
+    legend: ChartLegend.AUTO,
 
     xTitle: "",
     yTitle: "",
@@ -57,8 +64,8 @@ export const Chart = /* @__PURE__ */ defineObject<ChartProps>({
     yMin: null,
     yMax: null,
     yZero: null,
-    xScale: "linear",
-    yScale: "linear",
+    xScale: ChartScale.LINEAR,
+    yScale: ChartScale.LINEAR,
     xStep: null,
     yStep: null,
     xFormat: null,
@@ -278,10 +285,12 @@ export {
   type ChartData,
   type ChartError,
   type ChartFormat,
-  type ChartKind,
+  ChartKind,
+  ChartLegend,
   type ChartPlot,
   type ChartPoint,
   type ChartProps,
+  ChartScale,
   type ChartSeries,
   type ChartSeriesKind,
   type ChartValueInfo,
