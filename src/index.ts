@@ -3,6 +3,8 @@ export { FadeIn } from "./animations/FadeIn";
 export { FadeOut } from "./animations/FadeOut";
 export { Hide } from "./animations/Hide";
 export { Morph, type MorphParams } from "./animations/Morph";
+export { PauseVideo } from "./animations/PauseVideo";
+export { PlayVideo, type PlayVideoParams } from "./animations/PlayVideo";
 export { Sequence } from "./animations/Sequence";
 export { Show } from "./animations/Show";
 export {
@@ -69,6 +71,7 @@ export {
 export { Text } from "./objects/Text";
 export { TextHighlight, type TextHighlightProps } from "./objects/TextHighlight";
 export { VariableSlider, type VariableSliderProps } from "./objects/VariableSlider";
+export { Video } from "./objects/Video";
 export {
   WebView,
   type WebViewContext,

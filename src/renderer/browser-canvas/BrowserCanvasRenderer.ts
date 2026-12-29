@@ -52,6 +52,7 @@ import { resetCanvas } from "./utils/resetCanvas";
 import { ScreenResolution } from "./utils/ScreenResolution";
 import { TextLayer } from "./utils/textSelection/TextLayer";
 import { TextRecorder } from "./utils/textSelection/TextRecorder";
+import { VideoPlayers } from "./utils/videos/VideoPlayers";
 import type { WebViewActions } from "./utils/webViews/LiveWebView";
 import { WebViewLayers } from "./utils/webViews/WebViewLayers";
 
@@ -93,6 +94,8 @@ export class BrowserCanvasRenderer {
   private textLayer: TextLayer | null = null;
   /** What's clicked and dragged over the canvas, unless `interactive` and `links` are off. */
   private handlerLayer: HandlerLayer | null = null;
+  /** The slide's videos, unless `playVideos` is off. */
+  private videos: VideoPlayers | null = null;
   /** The deck's side of its navigator windows, for decks that fill their page. */
   private bridge: NavigatorBridge | null = null;
   /** The navigator, when this page is one. */
@@ -229,6 +232,13 @@ export class BrowserCanvasRenderer {
     }
     if (this.props.textSelection !== false) {
       this.textLayer = new TextLayer(canvas, element, container, presentation.size, signal);
+    }
+
+    if (this.props.playVideos !== false) {
+      this.videos = new VideoPlayers(
+        () => this.refresh(),
+        (src, video) => images.addFirstFrame(src, video),
+      );
     }
 
     const host = this.createDeckHost();
@@ -379,6 +389,8 @@ export class BrowserCanvasRenderer {
     this.controls = null;
     this.textLayer = null;
     this.handlerLayer = null;
+    this.videos?.destroy();
+    this.videos = null;
     this.blankScreen?.destroy();
     this.blankScreen = null;
     variableStore.sessions.delete(this.variables);
@@ -553,6 +565,7 @@ export class BrowserCanvasRenderer {
     const webViews = this.state.webViews ?? undefined;
     const isPresented = canvas === this.state.canvas;
     const handlers = (isPresented && this.handlerLayer) || undefined;
+    const videos = (isPresented && this.videos) || undefined;
 
     // Objects that can't be rendered, which are left out rather than losing the rest of the slide
     const skippedObjects = new Set<SlideObject>();
@@ -569,6 +582,7 @@ export class BrowserCanvasRenderer {
         const backgroundColor = getBackgroundColor(presentation, slideIndex, transitionTime);
         webViews?.startFrame({ slideIndex, buildIndex }, backgroundColor);
         handlers?.startFrame();
+        videos?.startFrame(slideIndex);
       }
       textRecorder = textLayer && new TextRecorder(canvas);
       try {
@@ -592,6 +606,7 @@ export class BrowserCanvasRenderer {
           resolution,
           scale,
           skippedObjects,
+          videos,
           webViews,
         });
         isDrawn = true;
@@ -609,6 +624,7 @@ export class BrowserCanvasRenderer {
     if (isPresented) {
       webViews?.endFrame();
       handlers?.endFrame();
+      videos?.endFrame();
     }
     textLayer?.show(textRecorder?.lines ?? []);
   }
@@ -639,8 +655,8 @@ export class BrowserCanvasRenderer {
   }
 
   /**
-   * Fades to black, so that people look at the speaker, or back to the slides. The build that's
-   * playing waits until the slides are back.
+   * Fades to black, so that people look at the speaker, or back to the slides. Videos and the build
+   * that's playing wait until the slides are back.
    */
   setBlank(blank: boolean): void {
     const { container } = this.state;
@@ -655,6 +671,7 @@ export class BrowserCanvasRenderer {
     } else {
       this.blankScreen.hide();
     }
+    this.videos?.setPaused(blank);
     this.bridge?.update();
     this.live?.update();
   }

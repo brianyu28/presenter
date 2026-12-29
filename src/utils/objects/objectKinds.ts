@@ -16,6 +16,7 @@ import type { Polygon } from "../../objects/Polygon";
 import type { Rectangle } from "../../objects/Rectangle";
 import type { SVG } from "../../objects/SVG";
 import type { Text } from "../../objects/Text";
+import type { Video } from "../../objects/Video";
 import type { WebView } from "../../objects/WebView";
 import { animateText } from "../../text/animateText";
 import { getStyledUnits } from "../../text/getStyledUnits";
@@ -37,6 +38,7 @@ import { getGroupPlace } from "./group/groupLayout";
 import { animateImage, getImageSize } from "./image/imageSize";
 import { animateLine, COURSE_KEYS, getLineCurves, isConnectedLine } from "./line/connectedLines";
 import { getPathOverflow, MAX_CORNER_REACH } from "./path/getPathOverflow";
+import { getVideoCover, getVideoStill } from "./video/videoStills";
 
 /** What sets a kind of object apart from the others, besides how it's drawn. */
 interface ObjectKind {
@@ -62,8 +64,8 @@ interface ObjectKind {
     interpolators: Animate<SlideObject>["interpolators"],
   ) => SlideObject;
 
-  /** Returns the path or SVG of an image that it needs, other than its `imagePath`. */
-  readonly getImage?: (object: any) => string | null;
+  /** Returns the paths or SVGs of images that it needs, other than its `imagePath`. */
+  readonly getImages?: (object: any) => (string | null)[];
 
   /** Returns what it needs to load before it can be drawn. */
   readonly getLoad?: (object: any) => ObjectLoad | null;
@@ -115,7 +117,19 @@ function placeBox(
 const getAnchoredBox = ({ x, y, anchor, width, height }: Rectangle) =>
   getBoundingBox(Position({ x, y }), anchor, Size({ width, height }));
 
+const getNoOverflow = () => 0;
+
 const BOX: ObjectKind = { getPlace: placeBox(getAnchoredBox) };
+const IMAGE: ObjectKind = {
+  getPlace: placeBox((image: Image | Video, { imageById }) => {
+    const size = getImageSize(image, imageById);
+    return size && getBoundingBox(Position({ x: image.x, y: image.y }), image.anchor, size);
+  }),
+  getOverflow: getNoOverflow,
+  animate: animateImage,
+  // The size that an image leaves out comes from its file
+  contentKeys: ["width", "height"],
+};
 const LINE: ObjectKind = {
   getPlace: placeBox((line: Line) =>
     // What a line is connected to is still being measured, if its ends aren't known
@@ -128,7 +142,6 @@ const LINE: ObjectKind = {
 const getLineOverflow = (line: Line | Arrow) =>
   line.width *
   (line.route === LineRoute.STRAIGHT && line.points.length === 0 ? 2 : MAX_CORNER_REACH);
-const getNoOverflow = () => 0;
 const getStrokeOverflow = ({ strokeWidth }: Rectangle | Circle) => strokeWidth;
 const UNDRAWN: ObjectKind = { getPlace: placeBox(() => null) };
 const THREE_OBJECT: ObjectKind = { ...UNDRAWN, isContainer: true };
@@ -178,16 +191,7 @@ const OBJECT_KINDS: Readonly<Record<ObjectType | ThreeObjectType, ObjectKind>> =
     contentKeys: ["latex", "display", "typesetter"],
   },
   [ObjectType.GROUP]: { getPlace: getGroupPlace, isContainer: true },
-  [ObjectType.IMAGE]: {
-    getPlace: placeBox((image: Image, { imageById }) => {
-      const size = getImageSize(image, imageById);
-      return size && getBoundingBox(Position({ x: image.x, y: image.y }), image.anchor, size);
-    }),
-    getOverflow: getNoOverflow,
-    animate: animateImage,
-    // The size that an image leaves out comes from its file
-    contentKeys: ["width", "height"],
-  },
+  [ObjectType.IMAGE]: IMAGE,
   [ObjectType.LINE]: { ...LINE, getOverflow: getLineOverflow },
   [ObjectType.LIVE_INPUT]: UNDRAWN,
   [ObjectType.MASK]: { ...BOX, getOverflow: getNoOverflow, isContainer: true },
@@ -207,7 +211,7 @@ const OBJECT_KINDS: Readonly<Record<ObjectType | ThreeObjectType, ObjectKind>> =
   },
   [ObjectType.RECTANGLE]: { ...BOX, getOverflow: getStrokeOverflow },
   [ObjectType.SLIDE_OBJECT]: UNDRAWN,
-  [ObjectType.SVG]: { ...BOX, getImage: ({ svg }: SVG) => svg, getOverflow: getNoOverflow },
+  [ObjectType.SVG]: { ...BOX, getImages: ({ svg }: SVG) => [svg], getOverflow: getNoOverflow },
   [ObjectType.TEXT]: {
     getPlace: placeBox((text: Text, { ctx }) => getTextBox(text, ctx).bounds),
     // Letters can reach past their lines, and lines past a box that's too small for them
@@ -223,9 +227,15 @@ const OBJECT_KINDS: Readonly<Record<ObjectType | ThreeObjectType, ObjectKind>> =
     animate: animateText,
     contentKeys: ["text", "value", "format", "length", "paragraphs"],
   },
+  [ObjectType.VIDEO]: {
+    ...IMAGE,
+    getImages: (video: Video) => [getVideoCover(video), getVideoStill(video)],
+    // A video that's on both slides keeps playing
+    contentKeys: ["width", "height", "isLooped", "isPlaying", "poster", "time"],
+  },
   [ObjectType.WEB_VIEW]: {
     ...BOX,
-    getImage: ({ poster }: WebView) => poster,
+    getImages: ({ poster }: WebView) => [poster],
     // A web view that's on both slides keeps running, so its HTML stays the same
     contentKeys: [
       ...["layer", "mount", "overflow", "pointerEvents", "poster", "releaseKeyboard", "url"],

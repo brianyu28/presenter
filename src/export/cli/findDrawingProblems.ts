@@ -1,3 +1,5 @@
+import { existsSync } from "fs";
+
 import { ThreeObjectType } from "../../3d/objects/ThreeObjectType";
 import { isComputedObject } from "../../computed/defineObject";
 import { getLiveProps } from "../../live/values/resolveLiveValues";
@@ -7,6 +9,7 @@ import type { Line } from "../../objects/Line";
 import type { Mask } from "../../objects/Mask";
 import { Table } from "../../objects/Table";
 import type { Text } from "../../objects/Text";
+import type { Video } from "../../objects/Video";
 import type { WebView } from "../../objects/WebView";
 import type {
   BrowserCanvasObjectRenderer,
@@ -30,6 +33,7 @@ import type { Slide } from "../../types/Slide";
 import type { SlideObject } from "../../types/SlideObject";
 import { getAnimationParts } from "../../utils/animate/getAnimationParts";
 import { getAnimationTimings } from "../../utils/animate/getAnimationSchedule";
+import { isUrl } from "../../utils/image/isUrl";
 import { isFlat, transformBox } from "../../utils/layout/affine";
 import { getObjectBounds } from "../../utils/layout/getObjectBounds";
 import {
@@ -42,6 +46,7 @@ import { prepareObjects } from "../../utils/presentation/prepareObjects";
 import { createCanvasElement } from "../utils/createCanvasElement";
 import { createPath2D } from "../utils/createPath2D";
 import { getSkiaCanvas, loadSkiaCanvas } from "../utils/exportPackages";
+import { getImagePath } from "../utils/getImagePath";
 import { getUnifiedContext } from "../utils/getUnifiedContext";
 import { loadPresentationImages } from "../utils/loadPresentationImages";
 import { getCountText } from "./format";
@@ -68,6 +73,7 @@ export async function findDrawingProblems(
   const imageById = await loadPresentationImages(presentation, publicDirectory, ({ message }) =>
     report({ slideIndex: null, message: `${message}.` }),
   );
+  findMissingVideos(presentation, publicDirectory, report);
   findMissingFonts(presentation, report);
 
   // Scenes are drawn in a browser, and what's in them isn't checked
@@ -157,6 +163,22 @@ function getHiddenMessages(objects: readonly SlideObject[]): string[] {
       ? `${name} is never visible.`
       : `${name} and ${getCountText(others.length, "other")} like it are never visible.`;
   });
+}
+
+/** Finds videos that would only be missed while presenting, like ones with posters. */
+function findMissingVideos(
+  presentation: Presentation,
+  publicDirectory: string,
+  report: Report,
+): void {
+  const sources = getPresentationObjects(presentation)
+    .filter((object): object is Video => object.objectType === ObjectType.VIDEO)
+    .flatMap(({ src }) => (src ? [getImagePath(src, publicDirectory)] : []));
+  for (const path of new Set(sources)) {
+    if (!isUrl(path) && !existsSync(path)) {
+      report({ slideIndex: null, message: `Could not load video: ${path}.` });
+    }
+  }
 }
 
 /** Exports use the computer's own fonts, as well as any that `presenter.config.ts` loads. */

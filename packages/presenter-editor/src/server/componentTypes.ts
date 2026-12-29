@@ -182,6 +182,9 @@ function isTextContent(ts: TypeScript, checker: ts.TypeChecker, types: ts.Type[]
 
 /** Whether a type is for an object that has options in it, as opposed to a list or a function. */
 export function isOptionsObject(ts: TypeScript, checker: ts.TypeChecker, type: ts.Type): boolean {
+  if (type.isUnion()) {
+    return type.types.every((member) => isOptionsObject(ts, checker, member));
+  }
   return ((type.flags & ts.TypeFlags.Object || type.isIntersection()) &&
     !checker.isArrayLikeType(type) &&
     type.getCallSignatures().length === 0 &&

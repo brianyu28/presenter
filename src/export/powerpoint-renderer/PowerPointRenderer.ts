@@ -132,8 +132,14 @@ export class PowerPointRenderer {
     slideIndex: number,
     buildIndex: number,
   ): void {
-    const { canvasObjectRenderers, links, objectRenderers, presentation, pixelsPerInch } =
-      this.props;
+    const {
+      canvasObjectRenderers,
+      links,
+      objectRenderers,
+      presentation,
+      pixelsPerInch,
+      resourcePathPrefix,
+    } = this.props;
     const { imageById, imagePathById } = this.state;
     const slide = getShownSlides(presentation)[slideIndex];
     if (slide === undefined) {
@@ -317,6 +323,7 @@ export class PowerPointRenderer {
             otherOpacity,
           ),
         renderObject,
+        resourcePathPrefix,
         slide: linkedSlide,
         slideSize: presentation.size,
         transform: innerTransform,

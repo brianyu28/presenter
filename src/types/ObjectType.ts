@@ -16,6 +16,7 @@ export const ObjectType = {
   SLIDE_OBJECT: "SlideObject",
   SVG: "SVG",
   TEXT: "Text",
+  VIDEO: "Video",
   WEB_VIEW: "WebView",
 } as const;
 

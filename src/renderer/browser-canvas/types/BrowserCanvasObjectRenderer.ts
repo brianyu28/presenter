@@ -5,6 +5,7 @@ import { Slide } from "../../../types/Slide";
 import { SlideObject } from "../../../types/SlideObject";
 import { ObjectPlace } from "../../../utils/layout/objectPlace";
 import type { HandlerLayer } from "../utils/handlers/HandlerLayer";
+import type { VideoPlayers } from "../utils/videos/VideoPlayers";
 import type { WebViewLayers } from "../utils/webViews/WebViewLayers";
 import { UnifiedCanvasContext } from "./UnifiedCanvasContext";
 import { UnifiedImage } from "./UnifiedImage";
@@ -39,6 +40,8 @@ export interface BrowserCanvasObjectRendererArgs<T extends SlideObject> {
   readonly loadMissingImage?: ((id: string, path?: string | null) => void) | undefined;
   /** Shows web views live. Exports, which only have pictures of slides, don't have this. */
   readonly webViews?: Pick<WebViewLayers, "show"> | undefined;
+  /** Plays videos. Exports and previews, which only have pictures of slides, don't have this. */
+  readonly videos?: Pick<VideoPlayers, "show"> | undefined;
   /** Told about objects with handlers or links, where those can be clicked. */
   readonly handlers?: Pick<HandlerLayer, "add"> | undefined;
   readonly createPath2D: (path?: string) => UnifiedPath2D;

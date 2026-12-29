@@ -160,6 +160,7 @@ const UNMORPHED_TYPES: ReadonlySet<string> = new Set([
   ...Object.values(ThreeObjectType).filter((type) => type !== ThreeObjectType.SCENE),
   ObjectType.LIVE_INPUT,
   ObjectType.SLIDE_OBJECT,
+  ObjectType.VIDEO,
   ObjectType.WEB_VIEW,
 ]);
 

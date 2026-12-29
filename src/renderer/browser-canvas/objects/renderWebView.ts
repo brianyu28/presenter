@@ -3,6 +3,7 @@ import { Color } from "../../../types/Color";
 import { Position } from "../../../types/Position";
 import { Size } from "../../../types/Size";
 import { getRgbStringForColor } from "../../../utils/color/getRgbStringForColor";
+import { getCoverSize, getPictureSize } from "../../../utils/image/getPictureSize";
 import { getBoundingBox } from "../../../utils/layout/getBoundingBox";
 import { clampCornerRadius } from "../../../utils/objects/rectangle/clampCornerRadius";
 import { getRoundedRectanglePath } from "../../../utils/objects/rectangle/getRoundedRectanglePath";
@@ -90,18 +91,15 @@ function cutHole(ctx: UnifiedCanvasContext, path: Path2D, opacity: number): void
 /** Draws an image that covers a web view's box, cropping it if it's a different shape. */
 function drawPoster({ context }: UnifiedCanvasContext, { image }: UnifiedImage, view: WebView) {
   const { backgroundColor, height, strokeColor, strokeWidth, width } = view;
-  const imageWidth = image.naturalWidth || image.width;
-  const imageHeight = image.naturalHeight || image.height;
   context.fillStyle = getRgbStringForColor(backgroundColor);
   context.fillRect(0, 0, width, height);
-  const scale = Math.max(width / imageWidth, height / imageHeight);
-  const [drawnWidth, drawnHeight] = [imageWidth * scale, imageHeight * scale];
+  const drawn = getCoverSize(getPictureSize(image), Size({ width, height }));
   context.drawImage(
     image,
-    (width - drawnWidth) / 2,
-    (height - drawnHeight) / 2,
-    drawnWidth,
-    drawnHeight,
+    (width - drawn.width) / 2,
+    (height - drawn.height) / 2,
+    drawn.width,
+    drawn.height,
   );
   if (strokeWidth > 0) {
     context.lineWidth = strokeWidth;

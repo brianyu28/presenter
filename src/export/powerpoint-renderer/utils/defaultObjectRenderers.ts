@@ -10,6 +10,7 @@ import { renderLine } from "../objects/renderLine";
 import { renderPath } from "../objects/renderPath";
 import { renderRectangle } from "../objects/renderRectangle";
 import { renderText } from "../objects/renderText";
+import { renderVideo } from "../objects/renderVideo";
 import { PowerPointObjectRenderer } from "../types/PowerPointObjectRenderer";
 
 type ObjectRendererMap = Record<
@@ -41,6 +42,7 @@ export const DEFAULT_OBJECT_RENDERERS: ObjectRendererMap = {
   [ObjectType.SLIDE_OBJECT]: () => {},
   [ObjectType.SVG]: renderObjectAsImage,
   [ObjectType.TEXT]: renderText,
+  [ObjectType.VIDEO]: renderVideo,
   [ObjectType.WEB_VIEW]: renderObjectAsImage,
   [COMPUTED_OBJECT_RENDERER]: renderComputed,
 };

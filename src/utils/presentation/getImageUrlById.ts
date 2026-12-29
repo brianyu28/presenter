@@ -27,6 +27,6 @@ export function getImageUrlById(presentation: Presentation): Record<string, stri
 /** Returns the URL or raw SVG of each image that an object has itself, rather than by its ID. */
 export function getObjectImageUrls(object: SlideObject): string[] {
   const { imagePath, fallbackImagePath } = object as SlideObject & ImagePathObject;
-  const image = getObjectKind(object)?.getImage?.(object);
-  return [imagePath, fallbackImagePath, image].filter((url) => !!url) as string[];
+  const images = getObjectKind(object)?.getImages?.(object) ?? [];
+  return [imagePath, fallbackImagePath, ...images].filter((url) => !!url) as string[];
 }

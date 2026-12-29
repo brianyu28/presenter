@@ -16,6 +16,7 @@ import { renderRectangle } from "../objects/renderRectangle";
 import { renderSvg } from "../objects/renderSvg";
 import { renderText } from "../objects/renderText";
 import { renderThreeScene } from "../objects/renderThreeScene";
+import { renderVideo } from "../objects/renderVideo";
 import { renderWebView } from "../objects/renderWebView";
 import { BrowserCanvasObjectRenderer } from "../types/BrowserCanvasObjectRenderer";
 
@@ -40,6 +41,7 @@ export const DEFAULT_OBJECT_RENDERERS: ObjectRendererMap = {
   [ObjectType.SLIDE_OBJECT]: () => {},
   [ObjectType.SVG]: renderSvg,
   [ObjectType.TEXT]: renderText,
+  [ObjectType.VIDEO]: renderVideo,
   [ObjectType.WEB_VIEW]: renderWebView,
   [ThreeObjectType.SCENE]: renderThreeScene,
   [COMPUTED_OBJECT_RENDERER]: renderComputed,

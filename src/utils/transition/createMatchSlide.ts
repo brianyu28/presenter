@@ -5,6 +5,7 @@ import { resolveLiveProps } from "../../live/values/resolveLiveValues";
 import { Group } from "../../objects/Group";
 import type { Image } from "../../objects/Image";
 import { Rectangle } from "../../objects/Rectangle";
+import type { Video } from "../../objects/Video";
 import type { MatchTransition } from "../../transitions/MatchTransition";
 import { Animate } from "../../types/Animate";
 import { BoundingBox } from "../../types/BoundingBox";
@@ -337,6 +338,10 @@ class MatchBuilder {
     if (isText && from.value != null && (to as ObjectCopy).value != null) {
       // Text with a value shows that instead
       ignored.add("text");
+    }
+    if (to.objectType === ObjectType.VIDEO && from.isPlaying === true && (to as Video).isPlaying) {
+      // It keeps playing from wherever it is
+      ignored.add("time");
     }
     const isMatched = (a: unknown, b: unknown) => this.matches.toByFrom.get(a as SlideObject) === b;
     // It matters which object it's attached to, even if they look alike, since they're in different

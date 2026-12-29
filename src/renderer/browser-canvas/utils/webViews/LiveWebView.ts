@@ -1,22 +1,13 @@
 import { WebView, WebViewContext } from "../../../../objects/WebView";
-import { SlideObject } from "../../../../types/SlideObject";
 import { getRgbStringForColor } from "../../../../utils/color/getRgbStringForColor";
 import { Affine } from "../../../../utils/layout/affine";
+import { ObjectIdentity } from "../ObjectIdentity";
 import { keepKeyboard } from "./keepKeyboard";
 
 /** What web views can do to the presentation. */
 export interface WebViewActions extends Pick<WebViewContext, "goTo" | "next" | "previous"> {
   /** Makes key presses go to the presentation. */
   readonly focus: () => void;
-}
-
-/** What says that web views in two frames are the same one. */
-export interface WebViewIdentity {
-  /** The object on the slide, which is the one that drew the web view if a computed object did */
-  readonly source: SlideObject;
-  /** Which of the web views that a computed object drew it is */
-  readonly index: number;
-  readonly key: string | null;
 }
 
 export interface BuildPosition {
@@ -44,7 +35,7 @@ export class LiveWebView {
 
   constructor(
     private object: WebView,
-    public identity: WebViewIdentity,
+    public identity: ObjectIdentity,
     public position: BuildPosition,
     private readonly actions: WebViewActions,
   ) {

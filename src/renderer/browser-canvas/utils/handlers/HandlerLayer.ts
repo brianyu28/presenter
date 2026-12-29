@@ -3,11 +3,11 @@ import { BoundingBox } from "../../../../types/BoundingBox";
 import { Position } from "../../../../types/Position";
 import { Size } from "../../../../types/Size";
 import { SlideObject } from "../../../../types/SlideObject";
-import { getOriginalObject } from "../../../../utils/transition/copyObjects";
 import { BrowserCanvasObjectRendererArgs } from "../../types/BrowserCanvasObjectRenderer";
 import { describeObjects } from "../accessibility/accessibleDescription";
 import { getSlidePlacement } from "../getSlidePlacement";
 import { getVisibleTransform } from "../getVisibleTransform";
+import { FrameIdentities } from "../ObjectIdentity";
 import { createSlideLayer, fitSlideLayers } from "../slideLayers";
 import { SELECTING_ATTRIBUTE } from "../textSelection/setupBlankSpaceSelection";
 import { cropToVisible } from "./cropToVisible";
@@ -67,7 +67,7 @@ export class HandlerLayer {
   /** By the object on the slide, then by which of the objects that it draws it's for */
   private readonly buttons = new Map<SlideObject, Map<string, ObjectButton>>();
   private readonly drawn = new Set<ObjectButton>();
-  private readonly countBySource = new Map<SlideObject, number>();
+  private readonly identities = new FrameIdentities();
   /** How big a CSS pixel is in the slide's pixels. */
   private pixel = 1;
 
@@ -94,7 +94,7 @@ export class HandlerLayer {
     this.pixel = this.size.width / (this.layer.host.clientWidth || this.size.width);
     this.layer.content.style.setProperty("--pixel", `${this.pixel}px`);
     this.drawn.clear();
-    this.countBySource.clear();
+    this.identities.clear();
   }
 
   /** Puts buttons over an object that's being drawn and any links in it, if it can be seen. */
@@ -105,10 +105,8 @@ export class HandlerLayer {
       return;
     }
 
+    const { index, source } = this.identities.add(args);
     // Objects that a computed object draws are made anew each time
-    const source = getOriginalObject(drawnBy ?? originalObject);
-    const index = this.countBySource.get(source) ?? 0;
-    this.countBySource.set(source, index + 1);
     const objectId = (drawnBy && object.key) ?? index;
     const buttons = this.buttons.get(source) ?? new Map<string, ObjectButton>();
     this.buttons.set(source, buttons);

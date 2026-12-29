@@ -334,7 +334,8 @@ export interface AnimationProperty {
 }
 
 /** Animations from Presenter.js that only need an object. */
-export type SimpleAnimation = "Draw" | "FadeIn" | "FadeOut" | "Show" | "Hide";
+export type SimpleAnimation =
+  "Draw" | "FadeIn" | "FadeOut" | "Show" | "Hide" | "PlayVideo" | "PauseVideo";
 
 export type NewAnimation =
   | { readonly type: SimpleAnimation; readonly object: ObjectReference }

@@ -2,9 +2,10 @@ import { existsSync } from "fs";
 import { mkdir } from "fs/promises";
 import path from "path";
 
+import { findFfmpeg } from "../utils/findFfmpeg";
 import { getFrameTime } from "../utils/getImageExportFrames";
 import { getImagePath } from "../utils/getImagePath";
-import { findFfmpeg, startVideoEncoder } from "./encodeVideo";
+import { startVideoEncoder } from "./encodeVideo";
 import { getClockText, getDisplayPath } from "./format";
 import { Progress } from "./Progress";
 import { FrameOptions, getFrameIndices, renderFrames } from "./renderFrames";

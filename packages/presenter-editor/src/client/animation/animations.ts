@@ -36,6 +36,10 @@ export function getAnimationName(animation: Animation): string {
   }
   const isInstant = animation.type === "Update";
   const props = animation.props as Record<string, unknown>;
+  if (typeof props["isPlaying"] === "boolean") {
+    // Playing part of a video ends with it paused
+    return props["isPlaying"] || !isInstant ? "Play video" : "Pause video";
+  }
   const keys = Object.keys(props);
   if (keys.length === 0) {
     return "Move or change";

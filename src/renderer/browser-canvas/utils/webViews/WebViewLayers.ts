@@ -2,21 +2,24 @@ import { WebView } from "../../../../objects/WebView";
 import { Color } from "../../../../types/Color";
 import { ObjectType } from "../../../../types/ObjectType";
 import { Presentation } from "../../../../types/Presentation";
-import { SlideObject } from "../../../../types/SlideObject";
 import { getRgbStringForColor } from "../../../../utils/color/getRgbStringForColor";
-import { getOriginalObject } from "../../../../utils/transition/copyObjects";
 import { UnifiedCanvasContext } from "../../types/UnifiedCanvasContext";
 import { getSlidePlacement } from "../getSlidePlacement";
 import { getSlideTransform } from "../getSlideTransform";
+import {
+  findByIdentity,
+  FrameIdentities,
+  IdentifyArgs,
+  isLeavingCopy,
+  ObjectIdentity,
+} from "../ObjectIdentity";
 import { createSlideLayer, fitSlideLayers } from "../slideLayers";
-import { BuildPosition, LiveWebView, WebViewActions, WebViewIdentity } from "./LiveWebView";
+import { BuildPosition, LiveWebView, WebViewActions } from "./LiveWebView";
 
-interface ShowArgs {
+interface ShowArgs extends IdentifyArgs {
   /** The canvas that the web view goes with, whose transform puts the top left of its box at 0, 0 */
   readonly ctx: UnifiedCanvasContext;
   readonly object: WebView;
-  readonly originalObject: SlideObject;
-  readonly drawnBy: SlideObject | undefined;
   readonly opacity: number;
 }
 
@@ -31,8 +34,7 @@ export class WebViewLayers {
 
   /** Web views in the frame that's being drawn, in order */
   private readonly drawn = new Set<LiveWebView>();
-  /** How many web views each computed object has drawn in this frame */
-  private readonly countBySource = new Map<SlideObject, number>();
+  private readonly identities = new FrameIdentities();
   private position: BuildPosition = { slideIndex: 0, buildIndex: 0 };
   private hasBelow = false;
   /** The color behind the slide in this frame */
@@ -61,32 +63,27 @@ export class WebViewLayers {
     this.position = position;
     this.backgroundColor = backgroundColor;
     this.drawn.clear();
-    this.countBySource.clear();
+    this.identities.clear();
     this.hasBelow = false;
   }
 
   /** Shows a web view live, or returns `false` if it's in a picture, like one for the navigator. */
-  show({ ctx, drawnBy, object, opacity, originalObject }: ShowArgs): boolean {
+  show(args: ShowArgs): boolean {
+    const { ctx, object, opacity } = args;
     const placement = getSlidePlacement(ctx);
     const totalOpacity = opacity * placement.opacity;
     if (this.canvas === null || placement.ctx.context.canvas !== this.canvas) {
       return false;
     }
 
-    const drawnObject = drawnBy ?? originalObject;
-    const source = getOriginalObject(drawnObject);
-    const index = this.countBySource.get(source) ?? 0;
-    this.countBySource.set(source, index + 1);
-    const key = object.key ?? (drawnBy?.key != null ? JSON.stringify([drawnBy.key, index]) : null);
-    const identity: WebViewIdentity = { source, index, key };
-
+    const identity = this.identities.add(args);
     const view = this.find(identity, object) ?? this.create(identity, object);
     this.drawn.add(view);
-    if (source === drawnObject) {
+    if (!isLeavingCopy(args)) {
       view.identity = identity;
       view.position = this.position;
     }
-    // Copies are of what's leaving in a transition, so those stay on the slide they're from
+    // Ones that are leaving in a transition stay on the slide they're from
 
     const { content } = this.layers[object.layer];
     if (view.frame.parentElement !== content) {
@@ -154,17 +151,14 @@ export class WebViewLayers {
     this.shown.forEach((view) => view.releaseKeyboard());
   }
 
-  private find({ index, key, source }: WebViewIdentity, object: WebView): LiveWebView | undefined {
+  private find(identity: ObjectIdentity, object: WebView): LiveWebView | undefined {
     const candidates = [...this.shown].filter(
       (view) => !this.drawn.has(view) && view.canShow(object),
     );
-    return (
-      candidates.find(({ identity }) => identity.source === source && identity.index === index) ??
-      candidates.find(({ identity }) => key !== null && identity.key === key)
-    );
+    return findByIdentity(candidates, identity);
   }
 
-  private create(identity: WebViewIdentity, object: WebView): LiveWebView {
+  private create(identity: ObjectIdentity, object: WebView): LiveWebView {
     // Changing slides while one is being drawn would leave the frame half done
     const run = (action: () => void) => (this.isEndingFrame ? queueMicrotask(action) : action());
     const view = new LiveWebView(object, identity, this.position, {

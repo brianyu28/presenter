@@ -314,6 +314,14 @@ export class AnimationControls {
         ...this.getParagraphChoices(object, isNewBuild),
       ]),
       createList("Change", [createChangeChoice([])]),
+      ...(object.objectType === "Video"
+        ? [
+            createList("Video", [
+              simple("PlayVideo", "Play", "Play the video from where it is"),
+              simple("PauseVideo", "Pause", "Pause the video"),
+            ]),
+          ]
+        : []),
       createList("Disappear", [
         simple("FadeOut", "Fade out", "Fade out gradually"),
         simple("Hide", "Hide", "Disappear all at once"),

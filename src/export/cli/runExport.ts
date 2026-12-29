@@ -4,6 +4,8 @@ import { homedir } from "os";
 import path from "path";
 import { promisify } from "util";
 
+import { ObjectType } from "../../types/ObjectType";
+import { getPresentationObjects } from "../../utils/presentation/getPresentationObjects";
 import { warnAboutPresentation } from "../../utils/presentation/warnAboutPresentation";
 import { isTimedPresentation } from "../../utils/timeline/slideTiming";
 import { ImageRenderer } from "../image-renderer/ImageRenderer";
@@ -153,6 +155,13 @@ async function exportProject(
             "doesn't apply to presentations with a soundtrack or slide durations, whose slides " +
             "last as long as they say.",
         );
+      }
+      if (
+        getPresentationObjects(presentation).some(
+          ({ objectType }) => objectType === ObjectType.VIDEO,
+        )
+      ) {
+        console.warn("Exports can't play a `Video` yet, so there's a still picture of each one.");
       }
       if (browserPath === null) {
         await loadSkiaCanvas();

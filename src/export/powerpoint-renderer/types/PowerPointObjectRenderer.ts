@@ -20,6 +20,8 @@ export interface PowerPointObjectRendererArgs<T extends SlideObject> {
   readonly originalObject: SlideObject;
   readonly opacity: number;
   readonly pixelsPerInch: number;
+  /** The directory that files are in, unless they have a whole URL */
+  readonly resourcePathPrefix: string;
   readonly slideSize: Size;
   readonly transform: ObjectTransform;
 

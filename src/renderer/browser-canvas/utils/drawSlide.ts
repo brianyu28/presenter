@@ -17,6 +17,7 @@ interface Args extends Pick<
   | "loadMissingImage"
   | "objectRenderers"
   | "skippedObjects"
+  | "videos"
   | "webViews"
 > {
   readonly ctx: UnifiedCanvasContext;

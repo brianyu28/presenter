@@ -76,6 +76,11 @@ const OBJECT_KINDS: Partial<Record<string, ObjectKind>> = {
     emptyLabels: { width: "Fit", height: "Fit", maxWidth: "None", value: "None" },
   },
   TextHighlight: { emptyLabels: { match: "All of the text", paddingX: "Auto" } },
+  Video: {
+    icon: "video",
+    getHandles: () => CORNERS,
+    emptyLabels: { width: "Auto", height: "Auto", time: "Wherever it is" },
+  },
   WebView: { getHandles: () => CORNERS_AND_SIDES },
 };
 

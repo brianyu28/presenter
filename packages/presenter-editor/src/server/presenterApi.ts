@@ -60,6 +60,8 @@ export const ANIMATION_OPTIONS_INDEXES: Readonly<Record<string, number>> = {
   Show: 1,
   Hide: 1,
   Pause: 1,
+  PauseVideo: 1,
+  PlayVideo: 1,
 };
 
 /** Components from Presenter.js itself that can be added from the toolbar. */

@@ -10,6 +10,7 @@ import type {
   SlideObject,
   SVG,
   Text,
+  Video,
   WebView,
 } from "presenter";
 
@@ -18,7 +19,18 @@ import { hasTextBox } from "../text/textBox";
 import type { Equation } from "presenter/equation";
 
 type ResizableObject =
-  Arrow | Circle | Equation | Group | Image | Line | Path | Rectangle | SVG | Text | WebView;
+  | Arrow
+  | Circle
+  | Equation
+  | Group
+  | Image
+  | Line
+  | Path
+  | Rectangle
+  | SVG
+  | Text
+  | Video
+  | WebView;
 
 /** A place that an object can be dragged from to change its size: a side, a corner, or an end. */
 export type Handle = "nw" | "n" | "ne" | "e" | "se" | "s" | "sw" | "w" | "start" | "end";
@@ -227,6 +239,7 @@ function getEdgeResize(
     case "Image":
     case "Path":
     case "SVG":
+    case "Video":
     case "WebView": {
       const { height, width } = object;
       if (width === null || height === null) {

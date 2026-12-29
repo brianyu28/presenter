@@ -30,17 +30,6 @@ export interface VideoEncoder {
   readonly cancel: () => Promise<void>;
 }
 
-/** Returns the path to ffmpeg, or null if it isn't installed. */
-export async function findFfmpeg(): Promise<string | null> {
-  const ffmpegPath = process.env["FFMPEG_PATH"] || "ffmpeg";
-  try {
-    await promisify(execFile)(ffmpegPath, ["-version"]);
-    return ffmpegPath;
-  } catch {
-    return null;
-  }
-}
-
 /** Returns the exact rate that video uses for rates like 29.97, which is 30000/1001. */
 export function snapFrameRate(framesPerSecond: number): number {
   const ntsc = getNtscRate(framesPerSecond);

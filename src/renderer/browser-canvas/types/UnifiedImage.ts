@@ -7,7 +7,8 @@ export type ImageType = (typeof ImageType)[keyof typeof ImageType];
 
 export interface BrowserImage {
   readonly type: typeof ImageType.Browser;
-  readonly image: HTMLImageElement;
+  /** A canvas is for a frame of a video */
+  readonly image: HTMLImageElement | HTMLCanvasElement;
 }
 
 export interface NodeImage {

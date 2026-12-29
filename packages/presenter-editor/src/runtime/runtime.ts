@@ -304,12 +304,14 @@ function isPlain(value: unknown): value is object {
 
 /**
  * How presentations are drawn in the editor, which "Present" doesn't use. The editor has its own ways
- * to change slides and select objects and text, so the usual ones would be in the way.
+ * to change slides and select objects and text, so the usual ones would be in the way. Videos stay on
+ * the frame that they start at.
  */
 const EDITOR_PROPS = {
   controls: false,
   interactive: false,
   links: false,
+  playVideos: false,
   textSelection: false,
   // Slides' thumbnails are only drawn once
   loadAllImagesBeforePresenting: true,

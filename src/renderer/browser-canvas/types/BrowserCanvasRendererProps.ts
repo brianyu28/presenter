@@ -42,6 +42,9 @@ export interface BrowserCanvasRendererProps {
    */
   readonly textSelection?: boolean;
 
+  /** Whether videos can play, which they do by default. Otherwise, they only show the frame they're at. */
+  readonly playVideos?: boolean;
+
   /**
    * Whether objects with an `onClick` or `onDrag` can be clicked and dragged. Defaults to `true`.
    */

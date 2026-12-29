@@ -32,6 +32,7 @@ type SharedRendererArgs = Pick<
   | "renderScale"
   | "slide"
   | "slideSize"
+  | "videos"
   | "webViews"
 >;
 
