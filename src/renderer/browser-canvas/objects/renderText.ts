@@ -3,10 +3,12 @@ import { Text } from "../../../objects/Text";
 import { getDrawnLines } from "../../../text/getDrawnLines";
 import { getTextBox, TextBox } from "../../../text/getTextBox";
 import { isTextBoxVisible } from "../../../text/getTextBoxStyle";
+import { getTextDecorations, hasTextDecorations } from "../../../text/getTextDecorations";
 import { getTextScriptVariant } from "../../../text/getTextScriptVariant";
 import { getTextStyleFromText } from "../../../text/getTextStyleFromText";
 import { setContextWithTextStyle } from "../../../text/setContextWithTextStyle";
 import { Anchor } from "../../../types/Anchor";
+import { getRgbStringForColor } from "../../../utils/color/getRgbStringForColor";
 import { getDrawnBox } from "../../../utils/layout/getDrawnBox";
 import { BrowserCanvasObjectRenderer } from "../types/BrowserCanvasObjectRenderer";
 import { UnifiedCanvasContext } from "../types/UnifiedCanvasContext";
@@ -21,31 +23,35 @@ export const renderText: BrowserCanvasObjectRenderer<Text> = (args) => {
   }
 
   const box = getTextBox(text, ctx);
-  if (!isTextBoxVisible(box.style)) {
+  const isBoxVisible = isTextBoxVisible(box.style);
+  if (!isBoxVisible && !hasTextDecorations(text, box)) {
     drawText(ctx, text, box, targetOpacity);
     return;
   }
 
-  // The box and text share an opacity, so that the box doesn't show through partly transparent text
+  // Everything shares an opacity, so that the box doesn't show through partly transparent text, and
+  // the lines through text aren't darker where they cross its letters
   const getBox = () => getDrawnBox([originalObject], args);
   drawWithOpacity(ctx, targetOpacity, getBox, (ctx, opacity) => {
     const { backgroundColor, borderColor, borderWidth, cornerRadius } = box.style;
-    renderRectangle({
-      ...args,
-      ctx,
-      opacity,
-      object: Rectangle({
-        anchor: Anchor.TOP_LEFT,
-        cornerRadius,
-        fillColor: backgroundColor,
-        height: box.bounds.size.height,
-        strokeColor: borderColor,
-        strokeWidth: borderWidth,
-        width: box.bounds.size.width,
-        x: box.bounds.origin.x,
-        y: box.bounds.origin.y,
-      }),
-    });
+    if (isBoxVisible) {
+      renderRectangle({
+        ...args,
+        ctx,
+        opacity,
+        object: Rectangle({
+          anchor: Anchor.TOP_LEFT,
+          cornerRadius,
+          fillColor: backgroundColor,
+          height: box.bounds.size.height,
+          strokeColor: borderColor,
+          strokeWidth: borderWidth,
+          width: box.bounds.size.width,
+          x: box.bounds.origin.x,
+          y: box.bounds.origin.y,
+        }),
+      });
+    }
     drawText(ctx, text, box, opacity);
   });
 };
@@ -63,6 +69,10 @@ function drawText(ctx: UnifiedCanvasContext, text: Text, box: TextBox, opacity: 
         x,
         line.baselineY + getTextScriptVariant(combinedStyle).baselineShift,
       );
+    }
+    for (const { color, left, right, thickness, top } of getTextDecorations(line, style, ctx)) {
+      ctx.context.fillStyle = getRgbStringForColor(color, opacity * line.opacity);
+      ctx.context.fillRect(left, top, right - left, thickness);
     }
   }
 }

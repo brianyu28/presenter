@@ -135,6 +135,10 @@ export class StyledTextField {
     this.setStyle({ fontStyle: this.currentStyle.fontStyle === "italic" ? "normal" : "italic" });
   }
 
+  toggleLine(name: "underline" | "strikethrough"): void {
+    this.setStyle({ [name]: this.currentStyle[name] !== true });
+  }
+
   /** Turns subscript or superscript on or off, and the other one off, since they can't both be. */
   toggleScript(name: "subscript" | "superscript"): void {
     const isOn = this.currentStyle[name] === true;
@@ -188,6 +192,7 @@ export class StyledTextField {
     const actions: Partial<Record<string, () => void>> = {
       b: () => this.toggleBold(),
       i: () => this.toggleItalic(),
+      u: () => this.toggleLine("underline"),
       z: () => this.undo(event.shiftKey),
     };
     const action = actions[event.key.toLowerCase()];

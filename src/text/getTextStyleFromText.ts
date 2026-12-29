@@ -12,7 +12,9 @@ export function getTextStyleFromText(text: Text): TextStyle {
     // this property, even though current TS type requires it.
     letterSpacing: text.letterSpacing ?? 1,
     ligatures: text.ligatures,
+    strikethrough: text.strikethrough,
     subscript: text.subscript,
     superscript: text.superscript,
+    underline: text.underline,
   };
 }

@@ -38,8 +38,10 @@ const STYLE_KEYS: readonly (keyof TextStyle)[] = [
   "fontWeight",
   "letterSpacing",
   "ligatures",
+  "strikethrough",
   "subscript",
   "superscript",
+  "underline",
 ];
 /** How far the toolbar stays from the text and from the edges of the editing area, in pixels. */
 const TOOLBAR_GAP = 8;

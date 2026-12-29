@@ -45,6 +45,7 @@ export interface MarkdownTheme {
   readonly emphasis: MarkdownTextStyle;
   readonly code: MarkdownTextStyle;
   readonly link: MarkdownTextStyle;
+  readonly strikethrough: MarkdownTextStyle;
 }
 
 /** Theme values to use instead of the defaults. Anything that isn't included keeps its default. */
@@ -66,6 +67,7 @@ export const DEFAULT_MARKDOWN_THEME: MarkdownTheme = {
   emphasis: { fontStyle: FontStyle.ITALIC },
   code: { fontFamily: "monospace", scale: 0.9 },
   link: {},
+  strikethrough: { strikethrough: true },
 };
 
 /** Combines a theme with the defaults, so that each element's style only needs what's different. */

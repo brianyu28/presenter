@@ -63,7 +63,7 @@ function getShortcuts({
         ["[⇧⌘]] [⇧⌘[]", "Bring to front, send to back"],
         ["[K]", "Animate a change to it in this build"],
         ["[Delete]", "Remove"],
-        ["[⌘] [B], [⌘] [I] while editing text", "Bold, italic"],
+        ["[⌘] [B], [⌘] [I], [⌘] [U] while editing text", "Bold, italic, underline"],
         ["Hold [⌥] while dragging", "Duplicate"],
         ["Hold [⌘] while dragging", "Don’t snap"],
         ["Hold [⌥] while resizing", "Resize from the center"],

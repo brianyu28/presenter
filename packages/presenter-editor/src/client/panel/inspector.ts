@@ -25,7 +25,14 @@ const GROUPS: readonly PropertyGroup[] = [
   {
     name: "Font",
     keys: ["fontFamily", "fontSize", "fontWeight", "fontStyle", "color", "letterSpacing"],
-    minorKeys: ["ligatures", "subscript", "superscript", "fontVariant"],
+    minorKeys: [
+      "ligatures",
+      "underline",
+      "strikethrough",
+      "subscript",
+      "superscript",
+      "fontVariant",
+    ],
     objectType: "Text",
   },
   {

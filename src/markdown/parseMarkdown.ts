@@ -170,8 +170,7 @@ export function parseMarkdown(source: string, props: ParseMarkdownProps = {}): T
       case "escape":
         return [TextUnit(token.text, style)];
       case "del":
-        warnAboutUnsupported("strikethrough");
-        return getInlineUnits(token.tokens, style);
+        return getInlineUnits(token.tokens, getStyle(style, theme.strikethrough));
       case "image":
         warnAboutUnsupported("images");
         return [TextUnit(decodeEntities(token.text), style)];

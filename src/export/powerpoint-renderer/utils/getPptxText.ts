@@ -103,8 +103,10 @@ export function getPptxText({
             combinedStyle.fontStyle === FontStyle.ITALIC ||
             combinedStyle.fontStyle === FontStyle.OBLIQUE,
           softBreakBefore: isRowStart,
+          ...(combinedStyle.strikethrough ? { strike: "sngStrike" } : {}),
           subscript: isSubscript,
           superscript: isSuperscript,
+          ...(combinedStyle.underline ? { underline: { style: "sng" } } : {}),
         },
       });
     });

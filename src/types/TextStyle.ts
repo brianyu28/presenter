@@ -10,8 +10,12 @@ export interface TextStyle {
   readonly fontWeight: FontWeight | number;
   readonly letterSpacing: number;
   readonly ligatures: boolean;
+  /** Whether there's a line through the text. */
+  readonly strikethrough: boolean;
   readonly subscript: boolean;
   readonly superscript: boolean;
+  /** Whether there's a line under the text. */
+  readonly underline: boolean;
 }
 
 export const DEFAULT_TEXT_STYLE: TextStyle = {
@@ -22,6 +26,8 @@ export const DEFAULT_TEXT_STYLE: TextStyle = {
   fontWeight: DEFAULT_FONT_WEIGHT,
   letterSpacing: 1,
   ligatures: false,
+  strikethrough: false,
   subscript: false,
   superscript: false,
+  underline: false,
 };

@@ -57,6 +57,8 @@ export function setTextStyle({ style }: HTMLElement, textStyle: TextStyle, scale
   style.fontVariantLigatures = textStyle.ligatures ? "common-ligatures" : "no-common-ligatures";
   style.fontWeight = String(fontWeight);
   style.letterSpacing = `${((letterSpacing ?? 1) - 1) * size}px`;
+  const lines = [textStyle.underline && "underline", textStyle.strikethrough && "line-through"];
+  style.textDecoration = lines.filter(Boolean).join(" ");
   if (isScript) {
     const shift = fontSize * scale * SCRIPT_SHIFT;
     style.verticalAlign = `${textStyle.superscript ? shift : -shift}px`;

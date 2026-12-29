@@ -73,6 +73,18 @@ export class TextToolbar {
         () => field.toggleItalic(),
       ),
       createToggle(
+        createElement("u", {}, ["U"]),
+        "Underline (⌘U)",
+        ({ underline }) => underline === true,
+        () => field.toggleLine("underline"),
+      ),
+      createToggle(
+        createElement("s", {}, ["S"]),
+        "Strikethrough",
+        ({ strikethrough }) => strikethrough === true,
+        () => field.toggleLine("strikethrough"),
+      ),
+      createToggle(
         createIcon("bulletList"),
         "Bulleted list (Tab and ⇧Tab to nest)",
         (_, paragraphs) => paragraphs.every(hasMarker),
