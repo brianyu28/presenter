@@ -36,7 +36,7 @@ export interface MarkdownSlidesProps {
 
 /** Where to load an image from, and its size, whose units don't matter. */
 export interface MarkdownImage {
-  readonly url: string;
+  readonly src: string;
   readonly width: number;
   readonly height: number;
 }

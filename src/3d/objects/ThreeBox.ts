@@ -13,7 +13,7 @@ export interface ThreeBox extends ThreeMesh {
   readonly height: number;
   readonly depth: number;
   /** How rounded its edges and corners are, as a radius. 0 is a sharp-edged box. */
-  readonly radius: number;
+  readonly cornerRadius: number;
   /**
    * Slide objects drawn on its front face (the side facing +z), like text on a tile. They move,
    * turn, and grow with the box, and can be animated like any other slide objects.
@@ -36,7 +36,7 @@ export function ThreeBox(props: LiveProps<ThreeBox> | null = null): ThreeBox {
     width: 1,
     height: 1,
     depth: 1,
-    radius: 0,
+    cornerRadius: 0,
     front: [],
     textureWidth: null,
     textureHeight: null,

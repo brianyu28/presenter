@@ -217,7 +217,7 @@ The caret is a block, behind the text, that's always shown while there's a promp
 | `edits`           | `{}`              | Defaults for every animation, as below.                  |
 | `focus`           | `{}`              | Defaults for every focus, as for `Code`.                 |
 
-`x`, `y`, `anchor`, `opacity`, `fontFamily`, `fontSize`, `lineSpacing`, `backgroundRounding`, and `isBackgroundVisible` are as for `Code`.
+`x`, `y`, `anchor`, `opacity`, `fontFamily`, `fontSize`, `lineSpacing`, `cornerRadius`, and `isBackgroundVisible` are as for `Code`.
 
 ### Animations
 

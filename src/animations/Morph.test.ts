@@ -132,7 +132,7 @@ describe("Morph", () => {
   });
 
   it("fades between objects without outlines, while they move", () => {
-    const from = Image({ imagePath: "a.png", x: 0, y: 0, width: 100, height: 100 });
+    const from = Image({ src: "a.png", x: 0, y: 0, width: 100, height: 100 });
     const to = createSquare(200);
     const slide = Slide({ objects: [from, to], animations: [Morph(from, to, LINEAR)] });
     const shape = draw([slide], 500).at(-1)!;

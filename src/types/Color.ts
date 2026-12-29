@@ -1,15 +1,17 @@
+import { defined } from "../utils/core/defined";
+
 export interface Color {
   /** Red channel, in [0, 255] */
-  red: number;
+  readonly red: number;
 
   /** Green channel, in [0, 255] */
-  green: number;
+  readonly green: number;
 
   /** Blue channel, in [0, 255] */
-  blue: number;
+  readonly blue: number;
 
   /** Alpha channel, in [0, 1] */
-  alpha: number;
+  readonly alpha: number;
 }
 
 export function Color(color: Partial<Color> | string): Color;
@@ -59,7 +61,7 @@ export function Color(
     green: 0,
     blue: 0,
     alpha: 1,
-    ...color,
+    ...defined(color),
   };
 }
 

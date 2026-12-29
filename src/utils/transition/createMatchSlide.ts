@@ -443,10 +443,9 @@ class MatchBuilder {
 
   /** Whether an object is certain to hide everything behind it, unlike a picture with clear parts. */
   isOpaqueBackground(object: SlideObject): boolean {
-    const { imagePath } = object as Partial<Image>;
+    const { src } = object as Partial<Image>;
     const isOpaque =
-      object.objectType !== ObjectType.IMAGE ||
-      (typeof imagePath === "string" && OPAQUE_IMAGE.test(imagePath));
+      object.objectType !== ObjectType.IMAGE || (typeof src === "string" && OPAQUE_IMAGE.test(src));
     return isOpaque && this.isBackground(object);
   }
 

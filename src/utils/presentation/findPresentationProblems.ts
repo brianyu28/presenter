@@ -1,11 +1,12 @@
 import { isAroundObjects } from "../../computed/markedArea";
 import { isLiveValue } from "../../live/values/LiveValue";
-import type { Image } from "../../objects/Image";
+import type { Group } from "../../objects/Group";
 import type { Rectangle } from "../../objects/Rectangle";
 import type { Text } from "../../objects/Text";
 import { getPlainText } from "../../text/getPlainText";
 import { getTextContent } from "../../text/getTextContent";
 import { getLinkedUnits } from "../../text/getTextLinks";
+import { DEFAULT_ANCHOR } from "../../types/Anchor";
 import { AnimationType } from "../../types/AnimationType";
 import { ObjectType } from "../../types/ObjectType";
 import { Presentation } from "../../types/Presentation";
@@ -13,15 +14,15 @@ import { Slide } from "../../types/Slide";
 import { SlideObject } from "../../types/SlideObject";
 import { isVariable } from "../../variables/Variable";
 import { getAnimationParts } from "../animate/getAnimationParts";
+import { ANCHOR_FRACTIONS } from "../layout/getBoundingBox";
 import { findSlideIndex } from "../link/findSlideIndex";
 import { getProtocol, getUsableLink } from "../link/webAddress";
 import { getSlideBuildsDuration } from "../timeline/slideTiming";
 import { getSlideTransitionDuration } from "../transition/getSlideTransition";
 import { getContentLists } from "../transition/matchObjects";
-import { getImageUrlById } from "./getImageUrlById";
 import { getReferencedObjects } from "./getObjectChildren";
 import { getInitialObjectState } from "./getObjectState";
-import { getObjectsBySlide, getPresentationObjects } from "./getPresentationObjects";
+import { getObjectsBySlide } from "./getPresentationObjects";
 import { getShownSlides } from "./getShownSlides";
 
 /** Something that's likely a mistake, which would otherwise have no visible explanation. */
@@ -37,8 +38,8 @@ export interface PresentationProblem {
 export function* findPresentationProblems(
   presentation: Presentation,
 ): Generator<PresentationProblem> {
-  yield* findMissingImages(presentation);
   yield* findMissingObjects(presentation);
+  yield* findIgnoredAnchors(presentation);
   yield* findDuplicateKeys(presentation);
   yield* findBrokenLinks(presentation);
   yield* findDuplicateShortcuts(presentation);
@@ -62,19 +63,6 @@ export function describeObject(object: SlideObject): string {
       ? ` at ${Math.round(x)}, ${Math.round(y)}`
       : "";
   return `The ${object.objectType}${position}`;
-}
-
-function* findMissingImages(presentation: Presentation): Generator<PresentationProblem> {
-  const urlById = getImageUrlById(presentation);
-  for (const object of getPresentationObjects(presentation)) {
-    if (object.objectType === ObjectType.IMAGE) {
-      const { imageId } = object as Image;
-      if (imageId && urlById[imageId] === undefined) {
-        const message = `Image ID "${imageId}" isn't in the presentation's image resources.`;
-        yield { slideIndex: null, message };
-      }
-    }
-  }
 }
 
 function* findMissingObjects(presentation: Presentation): Generator<PresentationProblem> {
@@ -106,6 +94,34 @@ function* findMissingObjects(presentation: Presentation): Generator<Presentation
         // What the object refers to without the animation was found already
         const changed = { ...object, ...{ from: null, to: null }, ...props } as SlideObject;
         yield* findMissingReferences(changed, index + 1);
+      }
+    }
+  }
+}
+
+/** Finds groups with an anchor on the side of a box that has no size, so it doesn't move them. */
+function* findIgnoredAnchors(presentation: Presentation): Generator<PresentationProblem> {
+  // By their contents, which stay the same as they move, and are the same behind every slide
+  const reported = new Set<unknown>();
+  for (const [slideIndex, objects] of getObjectsBySlide(presentation).entries()) {
+    for (const object of objects) {
+      if (object.objectType !== ObjectType.GROUP) {
+        continue;
+      }
+      const { anchor, height, width } = object as Group;
+      // A live anchor isn't known yet
+      const fraction = ANCHOR_FRACTIONS[anchor] ?? ANCHOR_FRACTIONS[DEFAULT_ANCHOR];
+      const missing = [
+        ...(width === 0 && fraction.x > 0 ? ["width"] : []),
+        ...(height === 0 && fraction.y > 0 ? ["height"] : []),
+      ];
+      const { objects } = object as Group;
+      if (missing.length > 0 && !reported.has(objects)) {
+        reported.add(objects);
+        const message =
+          `${describeObject(object)} has no ${missing.join(" or ")}, so its anchor doesn't move ` +
+          `it. To fit its contents, use ${missing.map((key) => `${key}: null`).join(", ")}.`;
+        yield { slideIndex, message };
       }
     }
   }

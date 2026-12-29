@@ -93,7 +93,7 @@ export interface TerminalProps {
   readonly lineSpacing: number;
   readonly padding: number;
   readonly backgroundColor: Color;
-  readonly backgroundRounding: number;
+  readonly cornerRadius: number;
   readonly isBackgroundVisible: boolean;
 
   /** When the caret shows. Defaults to always. */
@@ -206,7 +206,7 @@ export function Terminal(props: Partial<TerminalProps> = {}): Terminal {
       lineSpacing: props.lineSpacing ?? 1.15,
       padding: props.padding ?? null,
       backgroundColor: props.backgroundColor ?? theme.background,
-      backgroundRounding: props.backgroundRounding ?? null,
+      cornerRadius: props.cornerRadius ?? null,
       isBackgroundVisible: props.isBackgroundVisible ?? true,
       window: windowOptions(props.window, theme, props.titleFontFamily),
       lineNumbers: null,
@@ -230,7 +230,7 @@ export function Terminal(props: Partial<TerminalProps> = {}): Terminal {
       color: theme.selection,
       paddingX: null,
       paddingY: null,
-      rounding: null,
+      cornerRadius: null,
       duration: 600,
       easing: Easing.CUBIC,
       ...props.focus,

@@ -9,9 +9,9 @@ import {
   isThreeMesh,
   isThreeModel,
   isThreeScene,
-  ThreeModelObject,
+  ThreeModel,
   ThreeModelTarget,
-  ThreeSceneObject,
+  ThreeScene,
 } from "./threeApi";
 
 /** The most that the list is at first, in pixels, before it's made taller or shorter */
@@ -67,7 +67,7 @@ export function createThreeOutline(editor: Editor, selected: SelectedObject): HT
 /** Lists the objects in a scene, along with the parts of its models that the code changes. */
 function createSceneList(
   editor: Editor,
-  scene: ThreeSceneObject,
+  scene: ThreeScene,
   parents: readonly SlideObject[],
   current: SlideObject,
 ): HTMLElement[] {
@@ -105,7 +105,7 @@ function createSceneList(
  */
 function createPartsList(
   editor: Editor,
-  model: ThreeModelObject,
+  model: ThreeModel,
   parents: readonly SlideObject[],
   current: SlideObject,
 ): HTMLElement[] {

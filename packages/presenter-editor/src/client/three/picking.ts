@@ -10,15 +10,15 @@ import {
   getThreeApi,
   isThreeModel,
   isThreeScene,
-  ThreeModelObject,
+  ThreeModel,
   ThreeScenePick,
-  ThreeSceneObject,
+  ThreeScene,
 } from "./threeApi";
 
 /** Returns what's at a point on the canvas in a scene, or null if nothing is there. */
 export function pickInScene(
   editor: Editor,
-  scene: ThreeSceneObject,
+  scene: ThreeScene,
   canvasPoint: Point,
 ): ThreeScenePick | null {
   const three = getThreeApi(editor);
@@ -109,7 +109,7 @@ export function selectThreePart(editor: Editor, canvasPoint: Point): boolean {
  */
 export function addModelNode(
   editor: Editor,
-  model: ThreeModelObject,
+  model: ThreeModel,
   part: ModelPart,
   parents: readonly SlideObject[],
 ): Promise<void> {

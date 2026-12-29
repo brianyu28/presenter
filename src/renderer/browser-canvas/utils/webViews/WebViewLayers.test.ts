@@ -56,7 +56,7 @@ describe("WebViewLayers", () => {
 
   it("leaves pictures of slides to be drawn without live HTML", () => {
     const { layers } = createLayers();
-    const view = WebView({ url: "/page.html" });
+    const view = WebView({ src: "/page.html" });
     const picture = {
       context: { canvas: document.createElement("canvas") },
     } as unknown as UnifiedCanvasContext;

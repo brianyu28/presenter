@@ -25,7 +25,7 @@ export class LiveWebView {
   readonly frame = document.createElement("div");
   private readonly root = document.createElement("div");
   private readonly page: HTMLIFrameElement | null = null;
-  private url: string | null = null;
+  private src: string | null = null;
 
   private readonly lastPositions = new Map<BuildListener, BuildPosition | null>();
   private readonly keyboard: ReturnType<typeof keepKeyboard>;
@@ -45,10 +45,10 @@ export class LiveWebView {
     this.root.style.cssText = "position: relative; transform-origin: 0 0;";
     this.frame.append(this.root);
 
-    if (object.url !== null) {
+    if (object.src !== null) {
       this.page = document.createElement("iframe");
       this.page.style.cssText = "display: block; width: 100%; height: 100%; border: none;";
-      this.showPage(object.url);
+      this.showPage(object.src);
       this.root.append(this.page);
     }
     this.keyboard = keepKeyboard(this.root, {
@@ -59,7 +59,7 @@ export class LiveWebView {
 
   /** Whether this can show an object, since a page can't turn into other HTML. */
   canShow(object: WebView): boolean {
-    return (this.page !== null) === (object.url !== null);
+    return (this.page !== null) === (object.src !== null);
   }
 
   /** Moves the elements to where the object is now, and changes how they look to match it. */
@@ -92,8 +92,8 @@ export class LiveWebView {
 
     if (this.page !== null) {
       this.page.title = object.description ?? "Web page";
-      if (object.url !== null) {
-        this.showPage(object.url);
+      if (object.src !== null) {
+        this.showPage(object.src);
       }
     }
   }
@@ -184,11 +184,11 @@ export class LiveWebView {
     }
   }
 
-  private showPage(url: string): void {
+  private showPage(src: string): void {
     // Setting the same address again would load the page again
-    if (this.page !== null && url !== this.url) {
-      this.url = url;
-      this.page.src = url;
+    if (this.page !== null && src !== this.src) {
+      this.src = src;
+      this.page.src = src;
     }
   }
 }

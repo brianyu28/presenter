@@ -31,7 +31,7 @@ export function getValueCode(key: string, value: unknown): ValueCode | null {
   }
   const { name, values } = ENUMS[key] ?? {};
   if (name !== undefined && typeof value === "string" && values?.includes(value)) {
-    const constant = value.replace(/(?<=[a-z])(?=[A-Z])/g, "_").toUpperCase();
+    const constant = value.replaceAll("-", "_").toUpperCase();
     return { text: `${name}.${constant}`, imports: [name] };
   }
   if (typeof value === "number") {

@@ -1,5 +1,5 @@
 import type { Editor } from "../editor";
-import { getThreeApi, InspectedPart, ThreeModelObject, ThreeModelTarget } from "./threeApi";
+import { getThreeApi, InspectedPart, ThreeModel, ThreeModelTarget } from "./threeApi";
 
 /** A part of a model's file, like a door or a bone, along with what in the code changes it. */
 export interface ModelPart extends InspectedPart {
@@ -14,12 +14,12 @@ export interface ModelPart extends InspectedPart {
 
 /** The parts of each model, since they're needed each time the pointer moves over it */
 const partsByModel = new WeakMap<
-  ThreeModelObject,
+  ThreeModel,
   { src: string; nodes: readonly ThreeModelTarget[]; nodeCount: number; parts: ModelPart[] }
 >();
 
 /** Returns the named parts in a model's file, or null if the model hasn't loaded. */
-export function getModelParts(editor: Editor, model: ThreeModelObject): ModelPart[] | null {
+export function getModelParts(editor: Editor, model: ThreeModel): ModelPart[] | null {
   const cached = partsByModel.get(model);
   if (
     cached !== undefined &&

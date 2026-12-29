@@ -53,7 +53,7 @@ export interface BlockProps {
   readonly lineSpacing: number;
   readonly padding: number | null;
   readonly backgroundColor: Color;
-  readonly backgroundRounding: number | null;
+  readonly cornerRadius: number | null;
   readonly isBackgroundVisible: boolean;
   /** A title bar with window buttons. */
   readonly window: WindowOptions | null;
@@ -72,12 +72,14 @@ export interface BlockProps {
   readonly scaleX: number;
   readonly scaleY: number;
   readonly rotation: number;
-  readonly rotateOriginX: number;
-  readonly rotateOriginY: number;
+  /** Where it turns around, in its own coordinates. `null` is its center. */
+  readonly rotateOriginX: number | null;
+  readonly rotateOriginY: number | null;
   readonly skewX: number;
   readonly skewY: number;
-  readonly skewOriginX: number;
-  readonly skewOriginY: number;
+  /** The point that stays in place when it's skewed. `null` is its center. */
+  readonly skewOriginX: number | null;
+  readonly skewOriginY: number | null;
   /**
    * About how big it was when it was made, for placing other objects. Its font can't be measured until
    * it's drawn, so this expects characters 0.6 times as wide as the font size, as most are.
@@ -105,7 +107,7 @@ const DEFAULTS: BlockProps = {
   lineSpacing: 1.15,
   padding: null,
   backgroundColor: DEFAULT_CODE_THEME.editor.background,
-  backgroundRounding: null,
+  cornerRadius: null,
   isBackgroundVisible: true,
   window: null,
   lineNumbers: null,
@@ -120,12 +122,12 @@ const DEFAULTS: BlockProps = {
   scaleX: 1,
   scaleY: 1,
   rotation: 0,
-  rotateOriginX: 0,
-  rotateOriginY: 0,
+  rotateOriginX: null,
+  rotateOriginY: null,
   skewX: 0,
   skewY: 0,
-  skewOriginX: 0,
-  skewOriginY: 0,
+  skewOriginX: null,
+  skewOriginY: null,
   width: 0,
   height: 0,
 };

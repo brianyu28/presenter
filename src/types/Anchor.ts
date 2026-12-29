@@ -1,13 +1,13 @@
 export const Anchor = {
-  TOP_LEFT: "TopLeft",
-  TOP: "Top",
-  TOP_RIGHT: "TopRight",
-  LEFT: "Left",
-  CENTER: "Center",
-  RIGHT: "Right",
-  BOTTOM_LEFT: "BottomLeft",
-  BOTTOM: "Bottom",
-  BOTTOM_RIGHT: "BottomRight",
+  TOP_LEFT: "top-left",
+  TOP: "top",
+  TOP_RIGHT: "top-right",
+  LEFT: "left",
+  CENTER: "center",
+  RIGHT: "right",
+  BOTTOM_LEFT: "bottom-left",
+  BOTTOM: "bottom",
+  BOTTOM_RIGHT: "bottom-right",
 } as const;
 
 export type Anchor = (typeof Anchor)[keyof typeof Anchor];

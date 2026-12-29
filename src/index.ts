@@ -81,6 +81,10 @@ export {
   WebViewOverflow,
 } from "./objects/WebView";
 export { BrowserCanvasRenderer } from "./renderer/browser-canvas/BrowserCanvasRenderer";
+export type {
+  BrowserCanvasObjectRenderer,
+  BrowserCanvasObjectRendererArgs,
+} from "./renderer/browser-canvas/types/BrowserCanvasObjectRenderer";
 export type { BrowserCanvasRendererProps } from "./renderer/browser-canvas/types/BrowserCanvasRendererProps";
 export {
   type BrowserCanvasContext,

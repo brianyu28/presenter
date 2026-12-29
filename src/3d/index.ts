@@ -1,42 +1,20 @@
 import { installPresenterThreeApi } from "./utils/installPresenterThreeApi";
 import { installParentSpace } from "./utils/parentSpace";
 
-export { ThreeBox, type ThreeBox as ThreeBoxObject } from "./objects/ThreeBox";
+export { ThreeBox } from "./objects/ThreeBox";
 export { ThreeCameraType } from "./objects/ThreeCameraType";
 export { type ThreeMesh } from "./objects/ThreeMesh";
-export { ThreeModel, type ThreeModel as ThreeModelObject } from "./objects/ThreeModel";
-export {
-  ThreeModelMaterial,
-  type ThreeModelMaterial as ThreeModelMaterialObject,
-} from "./objects/ThreeModelMaterial";
-export {
-  ThreeModelMorph,
-  type ThreeModelMorph as ThreeModelMorphObject,
-} from "./objects/ThreeModelMorph";
-export {
-  ThreeModelNode,
-  type ThreeModelNode as ThreeModelNodeObject,
-} from "./objects/ThreeModelNode";
+export { ThreeModel } from "./objects/ThreeModel";
+export { ThreeModelMaterial } from "./objects/ThreeModelMaterial";
+export { ThreeModelMorph } from "./objects/ThreeModelMorph";
+export { ThreeModelNode } from "./objects/ThreeModelNode";
 export { type ThreeModelPath, type ThreeModelTarget } from "./objects/ThreeModelTarget";
 export { ThreeObjectType } from "./objects/ThreeObjectType";
-export {
-  ThreePresenterGroup,
-  type ThreePresenterGroup as ThreePresenterGroupObject,
-} from "./objects/ThreePresenterGroup";
-export {
-  ThreeScene,
-  type ThreeScene as ThreeSceneObject,
-  type ThreeSceneProps,
-} from "./objects/ThreeScene";
-export { ThreeSphere, type ThreeSphere as ThreeSphereObject } from "./objects/ThreeSphere";
+export { ThreePresenterGroup } from "./objects/ThreePresenterGroup";
+export { ThreeScene, type ThreeSceneProps } from "./objects/ThreeScene";
+export { ThreeSphere } from "./objects/ThreeSphere";
 export { ThreeToneMapping } from "./objects/ThreeToneMapping";
-export { getThreeObjectRenderers } from "./renderers/getThreeObjectRenderers";
-export { renderThreeSceneFallback } from "./renderers/renderThreeSceneFallback";
-export { renderThreeScenePowerPointFallback } from "./renderers/renderThreeScenePowerPointFallback";
-export {
-  THREE_FALLBACK_OBJECT_RENDERERS,
-  THREE_POWERPOINT_FALLBACK_OBJECT_RENDERERS,
-} from "./renderers/threeFallbackRenderers";
+export { THREE_POWERPOINT_FALLBACK_OBJECT_RENDERERS } from "./renderers/threePowerPointFallbackRenderers";
 export { getRenderedThreeSceneCanvas, THREE_SCENE_RENDERER } from "./renderers/threeSceneRenderer";
 export type { ThreeSceneRenderer } from "./types/ThreeSceneRenderer";
 export {

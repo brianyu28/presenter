@@ -33,11 +33,10 @@ export interface BrowserCanvasObjectRendererArgs<T extends SlideObject> {
 
   readonly imageById: Record<string, UnifiedImage>;
   /**
-   * Loads an image that hasn't loaded yet, and draws the slide again once it's ready. `path` is for
-   * one that wasn't known about before, like one that a live value chose, or `null` if there isn't a
-   * path. It's the same as `id` by default. Exports can't wait for an image, so they don't have this.
+   * Loads an image by its ID or path if it hasn't loaded yet, and draws the slide again once it's
+   * ready. Exports can't wait for an image, so they don't have this.
    */
-  readonly loadMissingImage?: ((id: string, path?: string | null) => void) | undefined;
+  readonly loadMissingImage?: ((id: string) => void) | undefined;
   /** Shows web views live. Exports, which only have pictures of slides, don't have this. */
   readonly webViews?: Pick<WebViewLayers, "show"> | undefined;
   /** Plays videos. Exports and previews, which only have pictures of slides, don't have this. */

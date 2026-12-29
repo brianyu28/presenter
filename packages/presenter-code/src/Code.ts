@@ -64,7 +64,7 @@ export interface CodeProps {
   readonly lineSpacing: number;
   readonly padding: number;
   readonly backgroundColor: Color | null;
-  readonly backgroundRounding: number;
+  readonly cornerRadius: number;
   readonly isBackgroundVisible: boolean;
   readonly lineNumbers: boolean;
   readonly lineNumberColor: Color;
@@ -196,7 +196,7 @@ export function Code(source: string | StyledLines, props: Partial<CodeProps> = {
       lineSpacing: props.lineSpacing ?? 1.15,
       padding: props.padding ?? null,
       backgroundColor: props.backgroundColor ?? editor.background,
-      backgroundRounding: props.backgroundRounding ?? null,
+      cornerRadius: props.cornerRadius ?? null,
       isBackgroundVisible: props.isBackgroundVisible ?? true,
       window: windowOptions(props.window, editor, props.titleFontFamily),
       lineNumbers: lineNumbers
@@ -226,7 +226,7 @@ export function Code(source: string | StyledLines, props: Partial<CodeProps> = {
       color: editor.selection,
       paddingX: null,
       paddingY: null,
-      rounding: null,
+      cornerRadius: null,
       duration: 600,
       easing: Easing.CUBIC,
       ...props.focus,

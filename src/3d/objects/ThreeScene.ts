@@ -18,8 +18,8 @@ export interface ThreeScene extends SlideObject {
   readonly width: number;
   readonly height: number;
   readonly meshes: ThreeMesh[];
-  readonly fallbackImageId: string | null;
-  readonly fallbackImagePath: string | null;
+  /** An image to show where the scene can't be drawn, like an `Image`'s `src`. */
+  readonly fallbackSrc: string | null;
   readonly fallbackCornerRadius: number;
   readonly fallbackSmooth: boolean;
   readonly cameraType: ThreeCameraType;
@@ -80,8 +80,7 @@ export function ThreeScene(meshes: ThreeMesh[], props: ThreeSceneProps | null = 
     width: 100,
     height: 100,
     meshes,
-    fallbackImageId: null,
-    fallbackImagePath: null,
+    fallbackSrc: null,
     fallbackCornerRadius: 0,
     fallbackSmooth: true,
     cameraType: ThreeCameraType.PERSPECTIVE,

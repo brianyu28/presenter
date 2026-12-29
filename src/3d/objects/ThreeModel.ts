@@ -33,7 +33,7 @@ export interface ThreeModel extends ThreeMesh {
    */
   readonly clipTime: number;
   /** Whether the clip starts again after it ends, rather than stopping at its last pose. */
-  readonly clipLoop: boolean;
+  readonly isLooped: boolean;
 
   /** Logs available node and material names to the console once the model is loaded. */
   readonly debugNames: boolean;
@@ -50,7 +50,7 @@ export function ThreeModel(props: LiveProps<ThreeModel> | null = null): ThreeMod
     morphs: [],
     clip: null,
     clipTime: 0,
-    clipLoop: false,
+    isLooped: false,
     debugNames: false,
     ...defined(props as Partial<ThreeModel> | null),
   });

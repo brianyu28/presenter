@@ -2,12 +2,13 @@ import type { ExpandOptions } from "../../../computed/expandComputedObject";
 import { isAroundObjects } from "../../../computed/markedArea";
 import { resolveLiveProps } from "../../../live/values/resolveLiveValues";
 import { Group } from "../../../objects/Group";
+import { Anchor } from "../../../types/Anchor";
 import { BoundingBox } from "../../../types/BoundingBox";
 import { Position } from "../../../types/Position";
 import { Size } from "../../../types/Size";
 import { SlideObject } from "../../../types/SlideObject";
 import { multiply, rotateAround, skewAround } from "../../layout/affine";
-import { getBoundingBox } from "../../layout/getBoundingBox";
+import { getAnchorPoint, getBoundingBox } from "../../layout/getBoundingBox";
 import { getObjectBounds } from "../../layout/getObjectBounds";
 import { getUnion } from "../../layout/getUnion";
 import { ObjectPlace } from "../../layout/objectPlace";
@@ -19,6 +20,9 @@ export interface GroupLayout {
   readonly origin: Position;
   /** The box that the group is positioned by, in its own coordinates. */
   readonly box: BoundingBox;
+  /** The points that it turns and is skewed around, in its own coordinates. */
+  readonly rotateOrigin: Position;
+  readonly skewOrigin: Position;
 }
 
 /** A group that keeps the box that its contents had, while they're changing. */
@@ -54,15 +58,23 @@ export function getGroupLayout(group: Group, options: ExpandOptions): GroupLayou
     anchor,
     Size({ width: box.size.width * scaleX, height: box.size.height * scaleY }),
   );
+  const center = getAnchorPoint(box, Anchor.CENTER);
   return {
     origin: Position({ x: origin.x - box.origin.x * scaleX, y: origin.y - box.origin.y * scaleY }),
     box,
+    rotateOrigin: Position({
+      x: group.rotateOriginX ?? center.x,
+      y: group.rotateOriginY ?? center.y,
+    }),
+    skewOrigin: Position({
+      x: group.skewOriginX ?? center.x,
+      y: group.skewOriginY ?? center.y,
+    }),
   };
 }
 
 /** Returns the place of a group, which turns and is skewed around points in its own coordinates. */
 export function getGroupPlace(group: Group, options: ExpandOptions): ObjectPlace {
-  const { rotateOriginX, rotateOriginY, skewOriginX, skewOriginY } = group;
   const { rotation, skewX, skewY } = options.ignoresRotation
     ? { rotation: 0, skewX: 0, skewY: 0 }
     : group;
@@ -71,8 +83,8 @@ export function getGroupPlace(group: Group, options: ExpandOptions): ObjectPlace
   return {
     transform: multiply(
       [group.scale * group.scaleX, 0, 0, group.scale * group.scaleY, x, y],
-      rotateAround(Position({ x: rotateOriginX, y: rotateOriginY }), rotation),
-      skewAround(Position({ x: skewOriginX, y: skewOriginY }), skewX, skewY),
+      rotateAround(layout.rotateOrigin, rotation),
+      skewAround(layout.skewOrigin, skewX, skewY),
     ),
     getBox: () => getDrawnGroupBox(group, layout, options),
   };

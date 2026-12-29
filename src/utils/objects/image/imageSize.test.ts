@@ -14,7 +14,7 @@ const imageById = {
   } as UnifiedImage,
 };
 
-const imagePath = "photo.png";
+const src = "photo.png";
 
 /** Each way of giving an image's size, and the size it's drawn at. */
 const SIZES = [
@@ -34,19 +34,19 @@ const LINEAR = { duration: 1000, easing: Easing.LINEAR };
 
 describe("getImageSize", () => {
   test.each(SIZES)("draws an image with $props at $size", ({ props, size }) => {
-    expect(getImageSize(Image({ imagePath, ...props }), imageById)).toEqual(size);
+    expect(getImageSize(Image({ src, ...props }), imageById)).toEqual(size);
   });
 
   test("only knows the size of an image whose file hasn't loaded if it gives both", () => {
-    expect(getImageSize(Image({ imagePath, width: 600 }), {})).toBeNull();
-    expect(getImageSize(Image({ imagePath, width: 6, height: 7 }), {})).toEqual(
+    expect(getImageSize(Image({ src, width: 600 }), {})).toBeNull();
+    expect(getImageSize(Image({ src, width: 6, height: 7 }), {})).toEqual(
       expect.objectContaining({ width: 6, height: 7 }),
     );
   });
 
   const pairs = SIZES.flatMap((from) => SIZES.map((to) => ({ from, to })));
   test.each(pairs)("resizes from $from.props to $to.props", ({ from, to }) => {
-    const image = Image({ imagePath, ...from.props });
+    const image = Image({ src, ...from.props });
     const animations = [Animate(image, to.props, LINEAR)];
     const sizeAt = (time: number | null) =>
       getImageSize(getStateAt(image, animations, time), imageById);
@@ -61,7 +61,7 @@ describe("getImageSize", () => {
   });
 
   test("continues from wherever an earlier resize had got to, while the image moves", () => {
-    const image = Image({ imagePath, width: 600, x: 0 });
+    const image = Image({ src, width: 600, x: 0 });
     const animations = [
       Animate(image, { width: null, height: 900 }, LINEAR),
       Animate(image, { x: 100 }, LINEAR),

@@ -495,10 +495,10 @@ export class BrowserCanvasRenderer {
    * Loads an image right away that's needed before it has loaded, or that wasn't known about, like
    * one that a live value chose.
    */
-  private loadMissingImage(id: string, path: string | null = id): void {
+  private loadMissingImage(id: string): void {
     if (!this.missingImages.has(id)) {
       this.missingImages.add(id);
-      void this.images?.load(id, path);
+      void this.images?.load(id);
     }
   }
 
@@ -601,7 +601,7 @@ export class BrowserCanvasRenderer {
           handlers,
           handSetValues: this.variables,
           imageById: this.state.imageById,
-          loadMissingImage: (id, path) => this.loadMissingImage(id, path),
+          loadMissingImage: (id) => this.loadMissingImage(id),
           objectRenderers: textRecorder?.watch(objectRenderers) ?? objectRenderers,
           resolution,
           scale,

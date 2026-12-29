@@ -352,7 +352,7 @@ export function getGrowthInPlace(
 /** Returns where an anchor is in an object, from 0 at the top left to 1 at the bottom right. */
 export function getAnchorFractions(anchor: string): { readonly x: number; readonly y: number } {
   return {
-    x: anchor.endsWith("Left") ? 0 : anchor.endsWith("Right") ? 1 : 0.5,
-    y: anchor.startsWith("Top") ? 0 : anchor.startsWith("Bottom") ? 1 : 0.5,
+    x: anchor.endsWith("left") ? 0 : anchor.endsWith("right") ? 1 : 0.5,
+    y: anchor.startsWith("top") ? 0 : anchor.startsWith("bottom") ? 1 : 0.5,
   };
 }

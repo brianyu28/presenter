@@ -61,11 +61,11 @@ export class SlideEditor {
   }
 
   addImage({ name, placement, slide, upload }: Request<"addImage">): Promise<HistoryState> {
-    return this.publicFiles.use(name, upload, IMAGE_FILES, ({ changes, path: imagePath }) => {
+    return this.publicFiles.use(name, upload, IMAGE_FILES, ({ changes, path: src }) => {
       const { height, width, x, y } = placement;
       const createCode = ({ imports }: Draft) =>
         `${imports.add(PRESENTER.package, PRESENTER.image)}({
-          imagePath: ${JSON.stringify(imagePath)},
+          src: ${JSON.stringify(src)},
           anchor: ${imports.add(PRESENTER.package, PRESENTER.anchor)}.CENTER,
           x: ${x}, y: ${y}, width: ${width}, height: ${height},
         })`;

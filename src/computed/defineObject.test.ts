@@ -13,13 +13,13 @@ import { defineObject } from "./defineObject";
 const Badge = defineObject({
   type: "Badge",
   defaults: { picture: "star.png" },
-  draw: ({ picture }) => [Image({ imagePath: picture })],
+  draw: ({ picture }) => [Image({ src: picture })],
 });
 
 test("what a computed object draws is found, so that its images load", () => {
   const presentation = Presentation({ slides: [Slide({ objects: [Badge()] })] });
 
-  const paths = getPresentationObjects(presentation).map((object) => (object as Image).imagePath);
+  const paths = getPresentationObjects(presentation).map((object) => (object as Image).src);
   expect(paths).toContain("star.png");
 });
 

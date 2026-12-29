@@ -19,7 +19,7 @@ export const renderGroup: BrowserCanvasObjectRenderer<Group> = (args) => {
   if (group.rotateOriginPreviewSize > 0) {
     ctx.context.fillStyle = "red";
     ctx.context.beginPath();
-    const { rotateOriginX: x, rotateOriginY: y } = group;
+    const { x, y } = getGroupLayout(group, args).rotateOrigin;
     ctx.context.arc(x, y, group.rotateOriginPreviewSize, 0, 2 * Math.PI);
     ctx.context.fill();
   }
@@ -28,7 +28,7 @@ export const renderGroup: BrowserCanvasObjectRenderer<Group> = (args) => {
   if (group.skewOriginPreviewSize > 0) {
     ctx.context.fillStyle = "blue";
     ctx.context.beginPath();
-    const { skewOriginX: x, skewOriginY: y } = group;
+    const { x, y } = getGroupLayout(group, args).skewOrigin;
     ctx.context.arc(x, y, group.skewOriginPreviewSize, 0, 2 * Math.PI);
     ctx.context.fill();
   }

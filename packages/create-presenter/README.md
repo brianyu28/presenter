@@ -125,7 +125,7 @@ import { Image } from "presenter";
 import logo from "../images/logo.svg";
 
 export function Logo(props: Partial<Image> | null = null): Image {
-  return Image({ imagePath: logo, width: 600, height: 600, ...props });
+  return Image({ src: logo, width: 600, height: 600, ...props });
 }
 ```
 

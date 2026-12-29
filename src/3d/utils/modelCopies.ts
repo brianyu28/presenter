@@ -135,13 +135,13 @@ function poseModelWithClip(THREE: typeof Three, copy: ModelCopy, model: ThreeMod
     copy.action = copy.mixer.clipAction(clip);
   }
   const { action, mixer } = copy;
-  action.setLoop(model.clipLoop ? THREE.LoopRepeat : THREE.LoopOnce, Infinity);
-  action.clampWhenFinished = !model.clipLoop;
+  action.setLoop(model.isLooped ? THREE.LoopRepeat : THREE.LoopOnce, Infinity);
+  action.clampWhenFinished = !model.isLooped;
   // Starting it again each frame means that it's posed the same way whichever frame came before.
   // Stopping it, rather than only resetting it, also makes the mixer forget the pose it last set,
   // which it otherwise doesn't set again, though the copy was put back as it was loaded.
   action.stop().play();
   // Just before the end, a clip that doesn't loop is still at its last pose, rather than its first
   const time = Math.max(0, model.clipTime / 1000);
-  mixer.setTime(model.clipLoop ? time : Math.min(time, Math.max(0, clip.duration - 1e-6)));
+  mixer.setTime(model.isLooped ? time : Math.min(time, Math.max(0, clip.duration - 1e-6)));
 }

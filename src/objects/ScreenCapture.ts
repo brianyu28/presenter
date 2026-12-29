@@ -3,7 +3,7 @@ import { Alignment } from "../types/Alignment";
 import { assertNever } from "../utils/core/assertNever";
 import { WebView } from "./WebView";
 
-export interface ScreenCaptureProps extends LiveProps<Omit<WebView, "mount" | "url" | "zoom">> {
+export interface ScreenCaptureProps extends LiveProps<Omit<WebView, "mount" | "src" | "zoom">> {
   readonly alignment?: Alignment;
   /** How much to enlarge the video from its own size, which leaves the box the same size. */
   readonly zoom?: number;

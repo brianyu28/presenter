@@ -9,13 +9,7 @@ import { loadPublicFile, uploadFile } from "../edits/publicFiles";
 import { createElement } from "../interface/dom";
 import { showContextMenu } from "../interface/menu";
 import { getObjectAtPath, ObjectPath } from "../session/objects";
-import {
-  findThreeScenes,
-  isThreeScene,
-  loadThreeApi,
-  ThreeApi,
-  ThreeSceneObject,
-} from "./threeApi";
+import { findThreeScenes, isThreeScene, loadThreeApi, ThreeApi, ThreeScene } from "./threeApi";
 
 /** A point on the screen, like where something was dropped */
 type Point = Pick<MouseEvent, "clientX" | "clientY">;
@@ -135,10 +129,7 @@ export class ModelInsertion {
       async () => {
         const three = await loadThreeApi(this.editor);
         if (three === null) {
-          // Before 0.14, Presenter.js only drew 3D with renderers that the presentation added itself
-          this.editor.messages.showNote(
-            "To show 3D models, update Presenter.js, or add getThreeObjectRenderers from presenter/3d to the presentation’s renderer.",
-          );
+          this.editor.messages.showNote("To show 3D models, update Presenter.js.");
           return;
         }
         await run(three);
@@ -208,7 +199,7 @@ export class ModelInsertion {
   }
 
   /** Whether a scene's objects are listed in its own call, which models can be added to. */
-  private async canAddTo(scene: ThreeSceneObject): Promise<boolean> {
+  private async canAddTo(scene: ThreeScene): Promise<boolean> {
     const { source } = this.editor;
     const location = source.getLocation(scene);
     if (location?.callee !== "ThreeScene") {
@@ -272,7 +263,7 @@ export class ModelInsertion {
 }
 
 /** Returns the indices of the objects down to a scene, which can be in groups. */
-function getPathToScene(objects: readonly SlideObject[], scene: ThreeSceneObject): number[] | null {
+function getPathToScene(objects: readonly SlideObject[], scene: ThreeScene): number[] | null {
   for (const [index, object] of objects.entries()) {
     if (object === scene) {
       return [index];
@@ -286,7 +277,7 @@ function getPathToScene(objects: readonly SlideObject[], scene: ThreeSceneObject
 }
 
 /** Names a scene that doesn't have a variable, by its number and the models that it shows. */
-function getSceneLabel(scene: ThreeSceneObject, index: number): string {
+function getSceneLabel(scene: ThreeScene, index: number): string {
   const files = scene.meshes.flatMap((mesh) => {
     const src = (mesh as { src?: unknown }).src;
     return typeof src === "string" ? [src.split("/").at(-1)!] : [];
@@ -310,7 +301,7 @@ function getModelPlacement(
     camera.cameraZ - targetZ,
   );
   const viewHeight =
-    camera.cameraType === "Orthographic" && cameraOrthographicHeight !== null
+    camera.cameraType === "orthographic" && cameraOrthographicHeight !== null
       ? cameraOrthographicHeight
       : 2 * distance * Math.tan((camera.cameraFov * Math.PI) / 360);
   const goalSize = (viewHeight || 5) * MODEL_VIEW_FRACTION;

@@ -1,5 +1,5 @@
 import type { SlideObject } from "presenter";
-import type { ThreeMesh, ThreeModelNodeObject } from "presenter/3d";
+import type { ThreeMesh, ThreeModelNode } from "presenter/3d";
 
 import type { Bounds, Point } from "../canvas/hitTesting";
 import type { Editor } from "../editor";
@@ -9,14 +9,14 @@ import {
   getThreeApi,
   isThreeModel,
   isThreeScene,
-  ThreeSceneObject,
+  ThreeScene,
 } from "./threeApi";
 
 /** Where an object is in a 3D scene: the mesh it is or is in, and the node it is in a model. */
 interface ThreeLocation {
-  readonly scene: ThreeSceneObject;
+  readonly scene: ThreeScene;
   readonly mesh: ThreeMesh;
-  readonly node: ThreeModelNodeObject | null;
+  readonly node: ThreeModelNode | null;
 }
 
 /** Where a 3D object is on the canvas, and how it moves there, in the canvas's coordinates. */

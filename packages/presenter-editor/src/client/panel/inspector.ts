@@ -119,7 +119,7 @@ const THREE_GROUPS: readonly PropertyGroup[] = [
   { name: "Position", keys: ["x", "y", "z"] },
   { name: "Rotation", keys: ["rotationX", "rotationY", "rotationZ"] },
   { name: "Scale", keys: ["scale"], minorKeys: ["scaleX", "scaleY", "scaleZ"] },
-  { name: "Clip", keys: ["clip", "clipTime", "clipLoop"] },
+  { name: "Clip", keys: ["clip", "clipTime", "isLooped"] },
   {
     name: "Appearance",
     keys: ["color", "materialColor", "opacity"],
@@ -224,7 +224,7 @@ const LABELS: Record<string, string> = {
   scaleZ: "Scale Z",
   materialColor: "Material color",
   clipTime: "Time (ms)",
-  clipLoop: "Loop",
+  isLooped: "Loop",
   cameraX: "Camera X",
   cameraY: "Camera Y",
   cameraZ: "Camera Z",

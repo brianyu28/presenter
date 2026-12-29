@@ -1,7 +1,7 @@
 import type { Point } from "../canvas/hitTesting";
 import type { Editor } from "../editor";
 import { pickInScene } from "./picking";
-import { getSceneFrame, isThreeScene, ThreeSceneObject } from "./threeApi";
+import { getSceneFrame, isThreeScene, ThreeScene } from "./threeApi";
 import { dragValues } from "./valueDrag";
 
 type Vector = [number, number, number];
@@ -15,7 +15,7 @@ const MINIMUM_POLAR_ANGLE = 0.001;
  * Returns the selected 3D scene, if a point is in it where nothing is, so that dragging there moves
  * its camera instead of the scene.
  */
-export function findCameraScene(editor: Editor, point: Point): ThreeSceneObject | null {
+export function findCameraScene(editor: Editor, point: Point): ThreeScene | null {
   const { selection } = editor;
   const scene = selection.main?.object;
   if (!isThreeScene(scene) || selection.hasExtras) {
@@ -62,7 +62,7 @@ export function startCameraDrag(editor: Editor, event: PointerEvent): boolean {
   const fov = Number(state["cameraFov"]);
   // An orthographic camera shows a set height, or what a perspective one would at its distance
   const orthographicHeight =
-    state["cameraType"] === "Orthographic" ? Number(state["cameraOrthographicHeight"]) : 0;
+    state["cameraType"] === "orthographic" ? Number(state["cameraOrthographicHeight"]) : 0;
   const toScene = (point: Point) =>
     frame.fromCanvas(stage.getPoint({ clientX: point.x, clientY: point.y }));
 

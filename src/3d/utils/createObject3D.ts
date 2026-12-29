@@ -165,7 +165,7 @@ function createBox(
 ): Three.Mesh {
   const { width, height, depth } = box;
   // A rounded edge can't be more than half the box's smallest side
-  const radius = Math.max(0, Math.min(box.radius, width / 2, height / 2, depth / 2));
+  const radius = Math.max(0, Math.min(box.cornerRadius, width / 2, height / 2, depth / 2));
   const geometry = getDrawnMesh(originalMesh).geometry.get([width, height, depth, radius], () =>
     radius > 0
       ? new RoundedBoxGeometry(width, height, depth, ROUNDED_BOX_SEGMENTS, radius)

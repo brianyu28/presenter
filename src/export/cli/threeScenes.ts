@@ -69,7 +69,7 @@ export function createSceneImageRenderer(
     renderImage({
       ...args,
       imageById: imageBySceneKey,
-      object: Image({ anchor, height, imageId: sceneKey, opacity, width, x, y }),
+      object: Image({ anchor, height, opacity, src: sceneKey, width, x, y }),
     });
   };
 }

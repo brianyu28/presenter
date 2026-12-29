@@ -4,15 +4,15 @@ import type { Color } from "presenter";
 const ANCHOR = {
   name: "Anchor",
   values: [
-    "TopLeft",
-    "Top",
-    "TopRight",
-    "Left",
-    "Center",
-    "Right",
-    "BottomLeft",
-    "Bottom",
-    "BottomRight",
+    "top-left",
+    "top",
+    "top-right",
+    "left",
+    "center",
+    "right",
+    "bottom-left",
+    "bottom",
+    "bottom-right",
   ],
 };
 
@@ -26,7 +26,7 @@ export const ENUMS: Record<string, { readonly name: string; readonly values: str
   verticalAlignment: { name: "VerticalAlignment", values: ["top", "middle", "bottom"] },
 };
 
-/** Returns a name to show for one of several values, like “Top left” for `TopLeft`. */
+/** Returns a name to show for one of several values, like “Top left” for `top-left`. */
 export function getChoiceLabel(value: string): string {
   const words = value
     .replace(/[_-]+/g, " ")

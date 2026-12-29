@@ -29,8 +29,7 @@ export function getImageSize(
   image: SizedObject,
   imageById: Readonly<Record<string, UnifiedImage>>,
 ): Size | null {
-  const id =
-    image.objectType === ObjectType.VIDEO ? getVideoCover(image) : image.imageId || image.imagePath;
+  const id = image.objectType === ObjectType.VIDEO ? getVideoCover(image) : image.src;
   const file = imageById[id ?? ""]?.image;
   return getSize(image, file === undefined ? null : getPictureSize(file));
 }

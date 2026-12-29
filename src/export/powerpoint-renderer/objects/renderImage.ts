@@ -25,9 +25,7 @@ export const renderImage: PowerPointObjectRenderer<Image> = ({
     return;
   }
 
-  const imageId =
-    image.imageId != null && image.imageId.length > 0 ? image.imageId : image.imagePath;
-  const path = imageId == null ? undefined : imagePathById[imageId];
+  const path = image.src ? imagePathById[image.src] : undefined;
   if (path === undefined) {
     return;
   }

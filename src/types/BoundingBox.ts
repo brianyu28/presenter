@@ -10,11 +10,8 @@ export interface BoundingBox {
 }
 
 export function BoundingBox(props: Partial<BoundingBox> | null = null): BoundingBox {
-  return {
-    origin: DEFAULT_POSITION,
-    size: DEFAULT_SIZE,
-    ...props,
-  };
+  const { origin = DEFAULT_POSITION, size = DEFAULT_SIZE } = props ?? {};
+  return { origin, size };
 }
 
 export const DEFAULT_BOUNDING_BOX: BoundingBox = BoundingBox();

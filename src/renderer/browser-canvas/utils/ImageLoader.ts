@@ -44,18 +44,18 @@ export class ImageLoader {
   }
 
   /**
-   * Loads an image right away, unless it's already loading or loaded. One that failed is tried
-   * again. `path` is where to find it if it isn't one of the presentation's images.
+   * Loads an image right away, by its ID or path, unless it's already loading or loaded. One that
+   * failed is tried again.
    */
-  load(id: string, path: string | null = null): Promise<unknown> {
-    const url = this.urlById[id] ?? path;
+  load(id: string): Promise<unknown> {
+    const url = this.urlById[id] ?? id;
     let load = this.loads.get(id);
-    if (load === undefined && url !== null) {
+    if (load === undefined) {
       const loading = this.startLoading(id, url);
       load = parseVideoFrame(url) === null ? loading : waitAtMost(loading, FRAME_LOAD_TIMEOUT);
       this.loads.set(id, load);
     }
-    return load ?? Promise.resolve();
+    return load;
   }
 
   /**

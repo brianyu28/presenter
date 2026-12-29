@@ -15,13 +15,13 @@ export interface FocusOptions {
   readonly color: Color;
   readonly paddingX: number;
   readonly paddingY: number;
-  readonly rounding: number;
+  readonly cornerRadius: number;
   readonly duration: number;
   readonly easing: EasingFunction;
 }
 
 /** Sizes that are `null` unless they're set, to scale with the font size. */
-type Scaled = "paddingX" | "paddingY" | "rounding";
+type Scaled = "paddingX" | "paddingY" | "cornerRadius";
 export type FocusDefaults = Omit<FocusOptions, Scaled> & {
   readonly [K in Scaled]: number | null;
 };
@@ -185,7 +185,7 @@ function spotBands(spot: Spot, frame: TextFrame, metrics: TextMetrics): Band[] |
 interface Highlight {
   readonly bands: Band[];
   readonly color: Color;
-  readonly rounding: number;
+  readonly cornerRadius: number;
   readonly opacity: number;
 }
 
@@ -202,8 +202,8 @@ function highlightOf(
   if (opacity <= 0) return null;
   const bands = spotBands(spot, last?.frame ?? frame, metrics);
   if (bands === null) return null;
-  const { color, rounding } = spot.style;
-  return { bands, color, rounding: rounding ?? 0.14 * metrics.fontSize, opacity };
+  const { color, cornerRadius } = spot.style;
+  return { bands, color, cornerRadius: cornerRadius ?? 0.14 * metrics.fontSize, opacity };
 }
 
 function blendHighlights(a: Highlight | null, b: Highlight | null, p: number): Highlight | null {
@@ -213,7 +213,7 @@ function blendHighlights(a: Highlight | null, b: Highlight | null, p: number): H
   return {
     bands: blendBands(a.bands, b.bands, p),
     color: interpolateColor.interpolate(a.color, b.color, p),
-    rounding: mix(a.rounding, b.rounding),
+    cornerRadius: mix(a.cornerRadius, b.cornerRadius),
     opacity: mix(a.opacity, b.opacity),
   };
 }
@@ -238,7 +238,7 @@ export function drawHighlights(
     if (shown === null || shown.opacity <= 0) return [];
     return [
       Path({
-        path: bandsPath(shown.bands, shown.rounding),
+        path: bandsPath(shown.bands, shown.cornerRadius),
         width: 1000,
         height: 1000,
         viewboxWidth: 1000,

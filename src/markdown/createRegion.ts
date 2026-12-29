@@ -111,7 +111,7 @@ export function createRegion(
     }
     const scale = Math.min(width / image.width, (imageHeight ?? size.height * 0.55) / image.height);
     return Image({
-      imagePath: image.url,
+      src: image.src,
       width: image.width * scale,
       height: image.height * scale,
       description: description === "" ? null : description,

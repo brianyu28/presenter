@@ -4,11 +4,8 @@ export interface Position {
 }
 
 export function Position(props: Partial<Position> | null = null): Position {
-  return {
-    x: 0,
-    y: 0,
-    ...props,
-  };
+  const { x = 0, y = 0 } = props ?? {};
+  return { x, y };
 }
 
 export const DEFAULT_POSITION = Position();

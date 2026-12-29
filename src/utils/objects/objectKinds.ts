@@ -64,7 +64,7 @@ interface ObjectKind {
     interpolators: Animate<SlideObject>["interpolators"],
   ) => SlideObject;
 
-  /** Returns the paths or SVGs of images that it needs, other than its `imagePath`. */
+  /** Returns the IDs, paths, or SVGs of images that it needs. */
   readonly getImages?: (object: any) => (string | null)[];
 
   /** Returns what it needs to load before it can be drawn. */
@@ -126,6 +126,7 @@ const IMAGE: ObjectKind = {
     return size && getBoundingBox(Position({ x: image.x, y: image.y }), image.anchor, size);
   }),
   getOverflow: getNoOverflow,
+  getImages: (image: Image | Video): (string | null)[] => [image.src],
   animate: animateImage,
   // The size that an image leaves out comes from its file
   contentKeys: ["width", "height"],
@@ -238,7 +239,7 @@ const OBJECT_KINDS: Readonly<Record<ObjectType | ThreeObjectType, ObjectKind>> =
     getImages: ({ poster }: WebView) => [poster],
     // A web view that's on both slides keeps running, so its HTML stays the same
     contentKeys: [
-      ...["layer", "mount", "overflow", "pointerEvents", "poster", "releaseKeyboard", "url"],
+      ...["layer", "mount", "overflow", "pointerEvents", "poster", "releaseKeyboard", "src"],
     ],
   },
   [ThreeObjectType.BOX]: THREE_OBJECT,
@@ -255,6 +256,7 @@ const OBJECT_KINDS: Readonly<Record<ObjectType | ThreeObjectType, ObjectKind>> =
   [ThreeObjectType.PRESENTER_GROUP]: THREE_OBJECT,
   [ThreeObjectType.SCENE]: {
     ...BOX,
+    getImages: ({ fallbackSrc }: ThreeScene) => [fallbackSrc],
     getOverflow: getNoOverflow,
     getLoad: (scene: ThreeScene) => ({
       loader: scene.renderer,

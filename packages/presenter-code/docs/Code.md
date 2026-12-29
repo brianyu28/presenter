@@ -278,7 +278,7 @@ Call the methods in order, as always: the `focus` above finds line 10 in the cod
 
 `code.group` is one object, and `Animate`, `FadeIn`, and Presenter.js's other animations work on it, including in the same build as its methods. As well as `x`, `y`, `opacity`, `scale`, and `rotation`, these properties can be animated:
 
-- **Sizes:** `fontSize`, `lineSpacing`, `padding`, `backgroundRounding`, `caretWidth`. The code is laid out again at each moment, so it stays sharp and everything stays lined up.
+- **Sizes:** `fontSize`, `lineSpacing`, `padding`, `cornerRadius`, `caretWidth`. The code is laid out again at each moment, so it stays sharp and everything stays lined up.
 - **Colors:** `backgroundColor`, `caretColor`, `lineNumberColor`
 
 ```ts
@@ -293,7 +293,7 @@ animations: [
 ],
 ```
 
-`padding`, `backgroundRounding`, and `caretWidth` are `null` unless they're set, which scales them with the font size. To animate one, give it a number in `Code`'s props first.
+`padding`, `cornerRadius`, and `caretWidth` are `null` unless they're set, which scales them with the font size. To animate one, give it a number in `Code`'s props first.
 
 Its `text`, `focus`, `caret`, `lines`, `cols`, and `scrollTop` are what the methods animate. Leave those to the methods, which keep track of them.
 
@@ -357,7 +357,7 @@ The title bar is `1.5 × fontSize` tall, and the title is `0.7 × fontSize`, so 
 | `lineSpacing`         | `1.15`                | From one line to the next, as a multiple of `fontSize`.              |
 | `padding`             | `0.6 × fontSize`      |                                                                      |
 | `backgroundColor`     | the theme's           |                                                                      |
-| `backgroundRounding`  | `0.3 × fontSize`      |                                                                      |
+| `cornerRadius`        | `0.3 × fontSize`      |                                                                      |
 | `isBackgroundVisible` | `true`                |                                                                      |
 | `lineNumbers`         | `false`               |                                                                      |
 | `lineNumberColor`     | the theme's           |                                                                      |
@@ -403,17 +403,17 @@ With both, `duration` wins: the edit is timed with `msPerChar` and the others, t
 
 ### Focus
 
-| Option      | Default           | Meaning                                                       |
-| ----------- | ----------------- | ------------------------------------------------------------- |
-| `shape`     | `"hug"`           | `"hug"` follows the code's outline. `"box"` is one rectangle. |
-| `dim`       | `0.4`             | Opacity of code outside the focus. `1` leaves it alone.       |
-| `highlight` | `true`            | Draw the highlight.                                           |
-| `color`     | the theme's       |                                                               |
-| `paddingX`  | `0.18 × fontSize` |                                                               |
-| `paddingY`  | `0.04 × fontSize` |                                                               |
-| `rounding`  | `0.14 × fontSize` | Radius of the corners.                                        |
-| `duration`  | `600`             |                                                               |
-| `easing`    | `Easing.CUBIC`    |                                                               |
+| Option         | Default           | Meaning                                                       |
+| -------------- | ----------------- | ------------------------------------------------------------- |
+| `shape`        | `"hug"`           | `"hug"` follows the code's outline. `"box"` is one rectangle. |
+| `dim`          | `0.4`             | Opacity of code outside the focus. `1` leaves it alone.       |
+| `highlight`    | `true`            | Draw the highlight.                                           |
+| `color`        | the theme's       |                                                               |
+| `paddingX`     | `0.18 × fontSize` |                                                               |
+| `paddingY`     | `0.04 × fontSize` |                                                               |
+| `cornerRadius` | `0.14 × fontSize` | Radius of the corners.                                        |
+| `duration`     | `600`             |                                                               |
+| `easing`       | `Easing.CUBIC`    |                                                               |
 
 ## Rules
 

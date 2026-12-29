@@ -17,8 +17,8 @@ import { areEqual, ENUMS, getChoiceLabel, isColor } from "../values";
 const TEXT_CHOICES: Record<string, readonly string[]> = {
   layer: ["above", "below"],
   overflow: ["hidden", "visible"],
-  toneMapping: ["None", "Neutral", "ACES", "AgX"],
-  cameraType: ["Perspective", "Orthographic"],
+  toneMapping: ["none", "neutral", "aces", "agx"],
+  cameraType: ["perspective", "orthographic"],
 };
 
 /** What the panel shows for properties that any kind of object can leave empty */

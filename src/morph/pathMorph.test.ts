@@ -86,7 +86,7 @@ describe("animatePolygon", () => {
 
 describe("getSmoothPathInterpolator", () => {
   it("morphs paths for any property", () => {
-    const { check, interpolate } = getSmoothPathInterpolator(SQUARE, CIRCLE, 3);
+    const { check, interpolate } = getSmoothPathInterpolator(SQUARE, CIRCLE);
     expect(check(SQUARE, "outline")).toBe(true);
     expect(getSubpathCount(interpolate(SQUARE, CIRCLE, 0.5))).toBe(1);
   });

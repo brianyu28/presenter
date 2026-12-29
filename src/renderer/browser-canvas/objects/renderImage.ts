@@ -4,15 +4,13 @@ import { drawPicture } from "../utils/drawPicture";
 
 export const renderImage: BrowserCanvasObjectRenderer<Image> = (args) => {
   const { imageById, loadMissingImage, object: image, opacity } = args;
-  const imageId =
-    image.imageId != null && image.imageId.length > 0 ? image.imageId : image.imagePath;
-  if (imageId == null) {
+  if (!image.src) {
     return;
   }
 
-  const imageData = imageById[imageId];
+  const imageData = imageById[image.src];
   if (imageData === undefined) {
-    loadMissingImage?.(imageId, imageId === image.imagePath ? imageId : null);
+    loadMissingImage?.(image.src);
     return;
   }
 

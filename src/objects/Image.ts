@@ -9,10 +9,10 @@ export interface Image extends SlideObject {
   readonly anchor: Anchor;
   /** `null` follows from the width and the file's proportions, or is the file's own height. */
   readonly height: number | null;
-  readonly imageId: string | null;
-  readonly imagePath: string | null;
   readonly cornerRadius: number;
   readonly smooth: boolean;
+  /** The path or URL of the image, a raw SVG, or an ID from the presentation's `resources`. */
+  readonly src: string | null;
   /** `null` follows from the height and the file's proportions, or is the file's own width. */
   readonly width: number | null;
   readonly x: number;
@@ -25,9 +25,8 @@ export function Image(props: LiveProps<Image> | null = null): Image {
     anchor: DEFAULT_ANCHOR,
     cornerRadius: 0,
     height: null,
-    imageId: null,
-    imagePath: null,
     smooth: true,
+    src: null,
     width: null,
     x: 0,
     y: 0,

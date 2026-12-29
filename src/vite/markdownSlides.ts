@@ -69,12 +69,12 @@ export async function transformMarkdownSlides(
     if (!isPublic) {
       imports.push(`import image${index} from ${JSON.stringify(imageFile)};`);
     }
-    const url = isPublic ? JSON.stringify(imagePath) : `image${index}`;
+    const src = isPublic ? JSON.stringify(imagePath) : `image${index}`;
     const size = attempt(image, () => imageSize(readFileSync(imageFile)));
     const { height, orientation = 1, width } = size;
     // Photos can be stored on their side, with a note of which way up they go
     const [shownWidth, shownHeight] = orientation > 4 ? [height, width] : [width, height];
-    return `${JSON.stringify(image)}: { url: ${url}, width: ${shownWidth}, height: ${shownHeight} }`;
+    return `${JSON.stringify(image)}: { src: ${src}, width: ${shownWidth}, height: ${shownHeight} }`;
   });
   props.push(`images: { ${imageProps.join(", ")} }`);
 

@@ -37,7 +37,7 @@ export function windowOptions(
 export interface FrameStyle {
   readonly backgroundColor: Color;
   /** `null` scales with the font size. */
-  readonly backgroundRounding: number | null;
+  readonly cornerRadius: number | null;
   readonly isBackgroundVisible: boolean;
   readonly window: WindowOptions | null;
   readonly fontSize: number;
@@ -52,13 +52,11 @@ export const bodyTopOf = ({ window, fontSize }: Pick<FrameStyle, "window" | "fon
 /** The background of a block, with a title bar if it's a window, for a code area of this size. */
 export function drawFrame(style: FrameStyle, width: number, bodyHeight: number): SlideObject[] {
   const { backgroundColor: color, window } = style;
-  const rounding = style.backgroundRounding ?? 0.3 * style.fontSize;
+  const cornerRadius = style.cornerRadius ?? 0.3 * style.fontSize;
   const opacity = style.isBackgroundVisible ? 1 : 0;
 
   if (window === null) {
-    return [
-      Rectangle({ width, height: bodyHeight, fillColor: color, cornerRadius: rounding, opacity }),
-    ];
+    return [Rectangle({ width, height: bodyHeight, fillColor: color, cornerRadius, opacity })];
   }
 
   // Proportions of a macOS title bar, scaled to the code's font size
@@ -74,7 +72,7 @@ export function drawFrame(style: FrameStyle, width: number, bodyHeight: number):
       width,
       height: barHeight + bodyHeight,
       fillColor: window.barColor,
-      cornerRadius: rounding,
+      cornerRadius,
       opacity,
     }),
     Rectangle({
@@ -82,13 +80,13 @@ export function drawFrame(style: FrameStyle, width: number, bodyHeight: number):
       width,
       height: bodyHeight,
       fillColor: color,
-      cornerRadius: rounding,
+      cornerRadius,
       opacity,
     }),
     Rectangle({
       y: barHeight,
       width,
-      height: Math.min(rounding, bodyHeight),
+      height: Math.min(cornerRadius, bodyHeight),
       fillColor: color,
       opacity,
     }),

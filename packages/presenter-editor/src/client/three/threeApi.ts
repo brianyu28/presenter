@@ -1,10 +1,5 @@
 import { getObjectChildren, type SlideObject } from "presenter";
-import type {
-  PresenterThreeApi,
-  ThreeModelObject,
-  ThreeSceneObject,
-  ThreeScenePick,
-} from "presenter/3d";
+import type { PresenterThreeApi, ThreeModel, ThreeScene, ThreeScenePick } from "presenter/3d";
 
 import { getAnchorFractions } from "../canvas/handles";
 import type { Bounds, Point } from "../canvas/hitTesting";
@@ -18,7 +13,7 @@ export type ThreeApi = PresenterThreeApi;
 /** A part of a model's file, as Presenter.js 3D describes it once the model has loaded. */
 export type InspectedPart = NonNullable<ReturnType<ThreeApi["inspectModel"]>>["nodes"][number];
 
-export type { ThreeModelObject, ThreeSceneObject };
+export type { ThreeModel, ThreeScene };
 
 /** Something in a model that the code changes, found by its name, path, or ID from Blender. */
 export interface ThreeModelTarget extends SlideObject {
@@ -53,11 +48,11 @@ export async function loadThreeApi(editor: Editor): Promise<ThreeApi | null> {
   return getThreeApi(editor);
 }
 
-export function isThreeScene(object: SlideObject | null | undefined): object is ThreeSceneObject {
+export function isThreeScene(object: SlideObject | null | undefined): object is ThreeScene {
   return object?.objectType === "ThreeScene";
 }
 
-export function isThreeModel(object: SlideObject | null | undefined): object is ThreeModelObject {
+export function isThreeModel(object: SlideObject | null | undefined): object is ThreeModel {
   return object?.objectType === "ThreeModel";
 }
 
@@ -81,7 +76,7 @@ export function isInThreeScene(object: { readonly objectType: string }): boolean
 }
 
 /** Returns the 3D scenes among objects, including the ones in groups. */
-export function findThreeScenes(objects: readonly SlideObject[]): ThreeSceneObject[] {
+export function findThreeScenes(objects: readonly SlideObject[]): ThreeScene[] {
   return objects.flatMap((object) =>
     isThreeScene(object) ? [object] : findThreeScenes(getObjectChildren(object)),
   );
@@ -97,7 +92,7 @@ export interface SceneFrame {
 }
 
 /** Returns where a scene was last drawn, or null if it wasn't. */
-export function getSceneFrame(editor: Editor, scene: ThreeSceneObject): SceneFrame | null {
+export function getSceneFrame(editor: Editor, scene: ThreeScene): SceneFrame | null {
   const drawing = editor.session?.runtime.drawings.get(scene);
   if (drawing === undefined) {
     return null;

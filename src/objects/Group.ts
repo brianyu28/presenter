@@ -13,13 +13,14 @@ export interface Group extends SlideObject {
   readonly height: number | null;
   readonly objects: SlideObject[];
   readonly rotateOriginPreviewSize: number;
-  readonly rotateOriginX: number;
-  readonly rotateOriginY: number;
-  /** How far it's turned around its rotation origin, which is where its own `0, 0` is by default. */
+  /** Where it turns around, in its own coordinates. `null` is the center of its box. */
+  readonly rotateOriginX: number | null;
+  readonly rotateOriginY: number | null;
   readonly rotation: number;
   readonly skewOriginPreviewSize: number;
-  readonly skewOriginX: number;
-  readonly skewOriginY: number;
+  /** The point that stays in place when it's skewed. `null` is the center of its box. */
+  readonly skewOriginX: number | null;
+  readonly skewOriginY: number | null;
   readonly skewX: number;
   readonly skewY: number;
   readonly previewColor: Color | null;
@@ -57,11 +58,11 @@ export function Group(
     objects,
     previewColor: null,
     rotateOriginPreviewSize: 0,
-    rotateOriginX: 0,
-    rotateOriginY: 0,
+    rotateOriginX: null,
+    rotateOriginY: null,
     skewOriginPreviewSize: 0,
-    skewOriginX: 0,
-    skewOriginY: 0,
+    skewOriginX: null,
+    skewOriginY: null,
     skewX: 0,
     skewY: 0,
     scaleX: 1,

@@ -48,7 +48,11 @@ const OBJECT_KINDS: Partial<Record<string, ObjectKind>> = {
   Group: {
     getHandles: ({ skewX, skewY }: Group) => (skewX === 0 && skewY === 0 ? CORNERS : []),
     isResizedWithScale: true,
-    emptyLabels: { width: "Fit", height: "Fit" },
+    emptyLabels: {
+      ...{ width: "Fit", height: "Fit" },
+      ...{ rotateOriginX: "Center", rotateOriginY: "Center" },
+      ...{ skewOriginX: "Center", skewOriginY: "Center" },
+    },
   },
   Image: {
     icon: "image",

@@ -45,7 +45,7 @@ export const WebViewOverflow = {
 export type WebViewOverflow = (typeof WebViewOverflow)[keyof typeof WebViewOverflow];
 
 /**
- * A box of live HTML: either a page, from a `url`, or HTML that's made by `mount`.
+ * A box of live HTML: either a page, from its `src`, or HTML that's made by `mount`.
  *
  * It starts when its slide opens, even while it's invisible, and stops when the slide goes away. It
  * keeps running if the next slide has the same object, or one with the same `key`.
@@ -74,11 +74,11 @@ export interface WebView extends SlideObject {
    * a page that was clicked keeps it until something outside it is clicked.
    */
   readonly releaseKeyboard: boolean;
+  /** The path or URL of the page to show. */
+  readonly src: string | null;
   readonly strokeColor: Color;
   /** The width of a border inside the box's edges. */
   readonly strokeWidth: number;
-  /** The page to show. */
-  readonly url: string | null;
   readonly width: number;
   readonly x: number;
   readonly y: number;
@@ -102,9 +102,9 @@ export function WebView(props: LiveProps<WebView> | null = null): WebView {
     pointerEvents: "auto",
     poster: null,
     releaseKeyboard: false,
+    src: null,
     strokeColor: DEFAULT_COLOR,
     strokeWidth: 0,
-    url: null,
     width: 1000,
     x: 0,
     y: 0,
