@@ -1,3 +1,4 @@
+import { isMark } from "../../computed/markedArea";
 import { Anchor } from "../../types/Anchor";
 import { BoundingBox } from "../../types/BoundingBox";
 import { Position } from "../../types/Position";
@@ -16,7 +17,7 @@ export interface ObjectPlace {
   readonly getBox: () => BoundingBox | null;
 }
 
-/** Returns the place of an object that turns around its center, and is scaled from its anchor. */
+/** Returns the place of an object that turns around its center, and is scaled from its anchor, if it has one. */
 export function getPlaceFromBox(
   object: SlideObject & Partial<Position>,
   { rotation, scale }: Pick<SlideObject, "rotation" | "scale">,
@@ -27,8 +28,10 @@ export function getPlaceFromBox(
     return { transform: IDENTITY, getBox };
   }
   const center = getAnchorPoint(box, Anchor.CENTER);
-  // An object's own `x` and `y` could be something else, like a chart's data
-  const isAnchored = typeof object.x === "number" && typeof object.y === "number";
+  // Marks can move between objects and a position of their own, without a jump. Another object's own
+  // `x` and `y` could be something else, like a chart's data.
+  const isAnchored =
+    typeof object.x === "number" && typeof object.y === "number" && !isMark(object);
   const anchor = isAnchored ? (object as Position) : center;
   return {
     transform: multiply(

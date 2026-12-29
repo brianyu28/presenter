@@ -27,7 +27,10 @@ export interface SlideObject {
    * its own, and objects in 3D scenes have `rotationX`, `rotationY` and `rotationZ` instead.
    */
   readonly rotation: number;
-  /** How much it's enlarged, from its anchor if it has one, or else from its center. */
+  /**
+   * How much it's enlarged, from its anchor if it has one, or else from its center, like an
+   * `Outline`.
+   */
   readonly scale: number;
 }
 

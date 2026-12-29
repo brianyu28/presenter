@@ -72,7 +72,8 @@ export function getInitialObjectState(slide: Slide): Map<SlideObject, SlideObjec
   addObjects(slide.objects);
   for (const animation of getAnimationParts(slide.animations)) {
     if (animation.type !== AnimationType.PAUSE) {
-      addObjects(getObjectChildren(animation.props as Partial<SlideObject>));
+      const { object, props } = animation;
+      addObjects(getObjectChildren(props as Partial<SlideObject>, object as Partial<SlideObject>));
     }
   }
   for (const [object, hiddenStart] of getHiddenStarts(slide)) {

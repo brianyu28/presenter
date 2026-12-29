@@ -14,6 +14,8 @@ interface ObjectKind {
   readonly isResizedWithScale?: boolean;
   /** Whether it's picked anywhere in its box, rather than only where it's drawn */
   readonly isPickedInBox?: boolean;
+  /** Whether it's measured by its box, rather than by everything it draws */
+  readonly isMeasuredByBox?: boolean;
   /** What the panel shows for properties that can be left empty */
   readonly emptyLabels?: Readonly<Record<string, string>>;
 }
@@ -25,6 +27,12 @@ const ENDS: Handle[] = ["start", "end"];
 const LINE: ObjectKind = {
   getHandles: () => ENDS,
   emptyLabels: { fromAnchor: "Automatic", toAnchor: "Automatic" },
+};
+
+/** What marks part of a slide, which only has a size of its own while it isn't around an object */
+const MARKED_AREA: ObjectKind = {
+  getHandles: (object) => ("around" in object && object.around === null ? CORNERS_AND_SIDES : []),
+  emptyLabels: { gapX: "Same", gapY: "Same" },
 };
 
 const OBJECT_KINDS: Partial<Record<string, ObjectKind>> = {
@@ -43,8 +51,11 @@ const OBJECT_KINDS: Partial<Record<string, ObjectKind>> = {
     emptyLabels: { width: "Auto", height: "Auto" },
   },
   Line: { ...LINE, icon: "line" },
+  Outline: MARKED_AREA,
   Path: { getHandles: () => CORNERS },
   Rectangle: { icon: "rectangle", getHandles: () => CORNERS_AND_SIDES },
+  // It dims the rest of the slide, which would otherwise count as part of it
+  Spotlight: { ...MARKED_AREA, isMeasuredByBox: true },
   SVG: { getHandles: () => CORNERS },
   Table: { isPickedInBox: true },
   Text: {

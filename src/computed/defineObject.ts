@@ -55,8 +55,18 @@ export interface ComputedObjectContext<P> {
    * the slide, like one passed in as a property, this is where it is now, partway through any
    * animations. Returns `null` for objects whose size isn't known, like an image or equation that's
    * loading.
+   *
+   * It's for laying objects out, so it ignores rotation, and turning an object doesn't move the ones
+   * next to it. To draw something around an object, use `boundsAround`.
    */
   boundsOf(object: SlideObject): BoundingBox | null;
+
+  /**
+   * Returns the box around an object on the slide, or a list of them, as they are now. It's in the
+   * coordinates of the object being drawn, even if they're in groups somewhere else. Returns `null`
+   * if none of their sizes are known.
+   */
+  boundsAround(objects: SlideObject | readonly SlideObject[]): BoundingBox | null;
 
   /**
    * Returns the boxes around a phrase in a text object, with one for each line that it's on. They're

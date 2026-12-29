@@ -1,37 +1,26 @@
-import { LiveProps } from "../live/values/LiveValue";
-import { Anchor, DEFAULT_ANCHOR } from "../types/Anchor";
+import type { ComputedObject } from "../computed/defineObject";
+import { defineMark, MarkedArea } from "../computed/markedArea";
 import { Color } from "../types/Color";
-import { ObjectType } from "../types/ObjectType";
-import { SlideObject } from "../types/SlideObject";
-import { defined } from "../utils/core/defined";
+import { Dimming } from "./Dimming";
 
-export interface Spotlight extends SlideObject {
-  readonly objectType: typeof ObjectType.SPOTLIGHT;
-  readonly anchor: Anchor;
-
+export interface SpotlightProps extends MarkedArea {
   /** Overlay color; its alpha controls maximum dimming while opacity controls visibility. */
   readonly color: Color;
-
-  readonly height: number;
   readonly cornerRadius: number;
-  readonly width: number;
-  readonly x: number;
-  readonly y: number;
 }
+
+export type Spotlight = ComputedObject<SpotlightProps>;
 
 /**
- * Dims the full slide while leaving this rectangle-shaped region clear.
+ * Dims the full slide, apart from a box around other objects, like `Spotlight({ around: phone })`,
+ * which follows them. Animating `around` moves it to another object. Without `around`, the box is
+ * where `x`, `y`, `width` and `height` put it.
  */
-export function Spotlight(props: LiveProps<Spotlight> | null = null): Spotlight {
-  return SlideObject({
-    objectType: ObjectType.SPOTLIGHT,
-    anchor: DEFAULT_ANCHOR,
-    color: Color(0, 0, 0, 0.8),
-    height: 200,
+export const Spotlight = /* @__PURE__ */ defineMark<SpotlightProps>({
+  type: "Spotlight",
+  defaults: {
+    color: /* @__PURE__ */ Color(0, 0, 0, 0.8),
     cornerRadius: 50,
-    width: 200,
-    x: 0,
-    y: 0,
-    ...defined(props as Partial<Spotlight> | null),
-  });
-}
+  },
+  draw: (box, { color, cornerRadius }) => Dimming({ ...box, color, cornerRadius }),
+});

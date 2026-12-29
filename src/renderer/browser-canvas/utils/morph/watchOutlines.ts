@@ -10,7 +10,7 @@ type Renderers = Record<string, BrowserCanvasObjectRenderer<any>>;
 
 /** Objects that never have outlines, some of which take a while to draw or show something live. */
 const UNSUPPORTED_TYPES: ReadonlySet<string> = new Set([
-  ObjectType.SPOTLIGHT,
+  ObjectType.DIMMING,
   ObjectType.WEB_VIEW,
   ThreeObjectType.SCENE,
 ]);

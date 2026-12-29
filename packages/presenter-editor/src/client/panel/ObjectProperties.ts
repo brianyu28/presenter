@@ -59,6 +59,7 @@ export class ObjectProperties {
         ([key, value]) =>
           !HIDDEN_KEYS.has(key) &&
           !isUnusedByLine(state, key) &&
+          !isUnusedByMark(state, key) &&
           (object.objectType !== "Text" || shownKeys[key] !== false) &&
           (isSimpleValue(key, value, object.objectType) || shownKeys[key] === true),
       )
@@ -287,6 +288,16 @@ function isUnusedByLine({ from, to }: Record<string, unknown>, key: string): boo
     (key === "fromAnchor" && from === null) ||
     (key === "toAnchor" && to === null) ||
     (key === "gap" && from === null && to === null)
+  );
+}
+
+/** Whether a property of an outline or spotlight doesn't matter, given whether it's around anything. */
+function isUnusedByMark({ around }: Record<string, unknown>, key: string): boolean {
+  return (
+    around !== undefined &&
+    (around === null ? ["gap", "gapX", "gapY"] : ["x", "y", "width", "height", "anchor"]).includes(
+      key,
+    )
   );
 }
 

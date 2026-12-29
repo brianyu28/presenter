@@ -185,7 +185,12 @@ export class SlideReader {
     try {
       const bounds = getObjectBounds(
         getCurrentObject(object) ?? resolveLiveProps(object),
-        { ...this.args, getCurrentObject },
+        {
+          ...this.args,
+          getCurrentObject,
+          getTransform: (other, relativeTo) =>
+            this.getTransform(other, relativeTo, getCurrentObject),
+        },
         object,
       );
       const transform = this.getTransform(object, line, getCurrentObject);

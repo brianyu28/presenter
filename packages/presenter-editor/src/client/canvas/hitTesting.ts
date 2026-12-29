@@ -88,6 +88,13 @@ export class HitTester {
   }
 
   private measure(drawing: Drawing): Bounds | null {
+    // Before Presenter.js 0.20, objects didn't have a place
+    const { object, place } = drawing.args as Partial<Drawing["args"]>;
+    if (object && place && getObjectKind(object).isMeasuredByBox) {
+      const box = place.getBox();
+      return box && transformBounds(drawing.drawnTransform, { ...box.origin, ...box.size });
+    }
+
     const { slideSize } = drawing.args;
     const scale = MEASURING_WIDTH / slideSize.width;
     const width = MEASURING_WIDTH;
@@ -123,7 +130,8 @@ export class HitTester {
     const scale = MEASURING_WIDTH / drawing.args.slideSize.width;
     const origin = { x: x - HIT_RADIUS / scale, y: y - HIT_RADIUS / scale };
     const data = this.drawAlone(drawing, size, size, scale, origin);
-    return data !== null && data.some((value, index) => index % 4 === 3 && value !== 0);
+    // What a spotlight cuts out can be left with an alpha of 1, which can't be seen
+    return data !== null && data.some((value, index) => index % 4 === 3 && value > 1);
   }
 
   /** Draws an object on an empty canvas, and returns the canvas's pixels. */
@@ -174,6 +182,23 @@ function getMeasuredObject(object: SlideObject): SlideObject {
         borderWidth: 0,
       } as SlideObject)
     : shown;
+}
+
+/** Returns the smallest upright rectangle around one that's turned or scaled. */
+function transformBounds(transform: DOMMatrix, { height, width, x, y }: Bounds): Bounds {
+  const corners = [x, x + width].flatMap((cornerX) =>
+    [y, y + height].map((cornerY) => transform.transformPoint({ x: cornerX, y: cornerY })),
+  );
+  const [left, top] = [
+    Math.min(...corners.map((corner) => corner.x)),
+    Math.min(...corners.map((corner) => corner.y)),
+  ];
+  return {
+    x: left,
+    y: top,
+    width: Math.max(...corners.map((corner) => corner.x)) - left,
+    height: Math.max(...corners.map((corner) => corner.y)) - top,
+  };
 }
 
 export function isVisible({ args }: Drawing): boolean {

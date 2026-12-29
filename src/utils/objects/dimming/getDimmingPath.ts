@@ -1,16 +1,20 @@
-import { Spotlight } from "../../../objects/Spotlight";
+import { Dimming } from "../../../objects/Dimming";
 import { UnifiedPath2D } from "../../../renderer/browser-canvas/types/UnifiedPath2D";
 import { BoundingBox } from "../../../types/BoundingBox";
-import { getSpotlightCutout } from "./getSpotlightCutout";
+import { Position } from "../../../types/Position";
+import { Size } from "../../../types/Size";
+import { clampCornerRadius } from "../rectangle/clampCornerRadius";
 
-export function getSpotlightPath(
-  spotlight: Spotlight,
+export function getDimmingPath(
+  dimming: Dimming,
   /** The area that's dimmed around it */
   { origin: boundsOrigin, size: boundsSize }: BoundingBox,
   createPath: () => UnifiedPath2D,
 ): UnifiedPath2D {
   const path = createPath();
-  const { origin, size, cornerRadius } = getSpotlightCutout(spotlight);
+  const origin = Position({ x: dimming.x, y: dimming.y });
+  const size = Size({ width: dimming.width, height: dimming.height });
+  const cornerRadius = clampCornerRadius(dimming.cornerRadius, size);
 
   path.path.moveTo(boundsOrigin.x, boundsOrigin.y);
   path.path.lineTo(boundsOrigin.x + boundsSize.width, boundsOrigin.y);

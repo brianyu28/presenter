@@ -1,4 +1,5 @@
 import type { ExpandOptions } from "../../../computed/expandComputedObject";
+import { isAroundObjects } from "../../../computed/markedArea";
 import { resolveLiveProps } from "../../../live/values/resolveLiveValues";
 import { Group } from "../../../objects/Group";
 import { BoundingBox } from "../../../types/BoundingBox";
@@ -99,12 +100,12 @@ function getContentBounds(
   options: ExpandOptions,
 ): BoundingBox | null {
   return getUnion(
-    // Lines are connected to objects once those have been measured, so they don't count
-    objects
-      .filter((child) => !isConnectedLine(child))
-      .map((child) =>
-        // What a computed object draws isn't on the slide, so its live values haven't been read yet
-        getObjectBounds(resolveLiveProps(options.getCurrentObject(child) ?? child), options, child),
-      ),
+    objects.map((child) => {
+      // What a computed object draws isn't on the slide, so its live values haven't been read yet
+      const current = resolveLiveProps(options.getCurrentObject(child) ?? child);
+      // Lines and outlines follow other objects once those have been measured, so they don't count
+      const isFollowing = isConnectedLine(child) || isAroundObjects(current);
+      return isFollowing ? null : getObjectBounds(current, options, child);
+    }),
   );
 }

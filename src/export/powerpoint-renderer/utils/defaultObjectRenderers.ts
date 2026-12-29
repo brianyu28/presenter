@@ -28,6 +28,7 @@ export const renderObjectAsImage: PowerPointObjectRenderer<SlideObject> = ({
 export const DEFAULT_OBJECT_RENDERERS: ObjectRendererMap = {
   [ObjectType.ARROW]: renderArrow,
   [ObjectType.CIRCLE]: renderCircle,
+  [ObjectType.DIMMING]: renderObjectAsImage,
   [ObjectType.EQUATION]: renderObjectAsImage,
   [ObjectType.GROUP]: renderGroup,
   [ObjectType.IMAGE]: renderImage,
@@ -38,7 +39,6 @@ export const DEFAULT_OBJECT_RENDERERS: ObjectRendererMap = {
   [ObjectType.POLYGON]: renderObjectAsImage,
   [ObjectType.RECTANGLE]: renderRectangle,
   [ObjectType.SLIDE_OBJECT]: () => {},
-  [ObjectType.SPOTLIGHT]: renderObjectAsImage,
   [ObjectType.SVG]: renderObjectAsImage,
   [ObjectType.TEXT]: renderText,
   [ObjectType.WEB_VIEW]: renderObjectAsImage,

@@ -33,12 +33,16 @@ const MINIMUM_SCALE = 0.02;
 
 /**
  * Returns the properties that change when an object is moved, given how it looks now, other than for
- * the ends of a line that follow something else that's moving.
+ * the ends of a line that follow something else that's moving. An outline that's around another
+ * object doesn't have any.
  */
 export function getMovement(
   object: Record<string, unknown>,
   movingObjects: SlideObject[],
 ): Record<string, GetValue> {
+  if (object["around"] != null) {
+    return {};
+  }
   const isMoving = (target: unknown) =>
     target != null && findAncestry(movingObjects, target as SlideObject) !== null;
   const followingEnds = [
@@ -94,7 +98,11 @@ function getEdgeResize(
   size: { readonly width: number; readonly height: number },
   isCentered: boolean,
 ): Record<string, GetValue> {
-  const object = slideObject as ResizableObject;
+  const object = (
+    ["Outline", "Spotlight"].includes(slideObject.objectType)
+      ? { ...slideObject, objectType: "Rectangle" }
+      : slideObject
+  ) as ResizableObject;
   if (handle === "start" || handle === "end") {
     const { [`${handle}X` as const]: x, [`${handle}Y` as const]: y } = object as unknown as Record<
       string,

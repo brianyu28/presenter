@@ -1,6 +1,8 @@
 export const ObjectType = {
   ARROW: "Arrow",
   CIRCLE: "Circle",
+  /** What a spotlight draws, which covers the whole canvas. */
+  DIMMING: "Dimming",
   EQUATION: "Equation",
   GROUP: "Group",
   IMAGE: "Image",
@@ -12,7 +14,6 @@ export const ObjectType = {
   POLYGON: "Polygon",
   RECTANGLE: "Rectangle",
   SLIDE_OBJECT: "SlideObject",
-  SPOTLIGHT: "Spotlight",
   SVG: "SVG",
   TEXT: "Text",
   WEB_VIEW: "WebView",

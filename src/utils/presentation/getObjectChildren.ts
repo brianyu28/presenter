@@ -5,13 +5,28 @@ import { isLine } from "../objects/line/connectedLines";
 /**
  * Returns the children of a SlideObject, or of the properties an animation gives it, if they exist.
  * Custom objects can keep children in any property, either directly or within arrays, including
- * arrays of plain objects that hold them, like a table's rows.
+ * arrays of plain objects that hold them, like a table's rows. An animation's `owner` is its object.
  */
-export function getObjectChildren(object: Partial<SlideObject>): SlideObject[] {
-  const references = getReferenceKeys(object);
-  return Object.entries(object).flatMap(([key, value]) =>
-    key === "parent" || references.includes(key) ? [] : getSlideObjects(value),
-  );
+export function getObjectChildren(
+  object: Partial<SlideObject>,
+  owner: Partial<SlideObject> = object,
+): SlideObject[] {
+  const references = getReferenceKeys(owner);
+  const properties = object as Record<string, unknown>;
+  const children: SlideObject[] = [];
+  // This runs for every object each time that a slide is drawn, so it skips most values right away
+  for (const key of Object.keys(properties)) {
+    const value = properties[key];
+    if (
+      typeof value === "object" &&
+      value !== null &&
+      key !== "parent" &&
+      !references.includes(key)
+    ) {
+      children.push(...getSlideObjects(value));
+    }
+  }
+  return children;
 }
 
 /** Returns the objects elsewhere on the slide that an object depends on, like a line's ends. */

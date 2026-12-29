@@ -1,3 +1,4 @@
+import { resolveLiveProps } from "../live/values/resolveLiveValues";
 import type { Text } from "../objects/Text";
 import { UnifiedCanvasContext } from "../renderer/browser-canvas/types/UnifiedCanvasContext";
 import type { UnifiedImage } from "../renderer/browser-canvas/types/UnifiedImage";
@@ -8,6 +9,7 @@ import { Size } from "../types/Size";
 import { SlideObject } from "../types/SlideObject";
 import { Affine, IDENTITY, multiply, transformBox } from "../utils/layout/affine";
 import { getObjectBounds } from "../utils/layout/getObjectBounds";
+import { getUnion } from "../utils/layout/getUnion";
 import { getObjectPlace } from "../utils/objects/objectKinds";
 import { variableStore, VariableValues } from "../variables/variableStore";
 import { ComputedObject, ComputedObjectContext, getObjectDefinition } from "./defineObject";
@@ -40,8 +42,8 @@ export interface ExpandOptions {
 interface Expansion {
   /** The object's state that `draw` was given */
   readonly state: SlideObject;
-  /** Objects on the slide that `draw` looked at, and how they were */
-  readonly dependencies: ReadonlyMap<SlideObject, SlideObject>;
+  /** Objects that `draw` looked at, and how they were, or `undefined` for ones not on the slide */
+  readonly dependencies: ReadonlyMap<SlideObject, SlideObject | undefined>;
   /** Variables that `draw` looked at itself, and what they were */
   readonly variables: VariableValues;
   readonly objects: SlideObject[];
@@ -55,6 +57,9 @@ interface MemoEntry {
 
 /** How many results `memo` keeps for each key, such as for each change of code in a build. */
 const MEMO_ENTRIES_PER_KEY = 8;
+
+/** Objects that are measuring what they're around */
+const surrounding = new Set<SlideObject>();
 
 const expansions = new WeakMap<SlideObject, Expansion>();
 const memos = new WeakMap<
@@ -76,21 +81,27 @@ export function expandComputedObject(
     return previous.objects;
   }
 
-  const dependencies = new Map<SlideObject, SlideObject>();
+  const dependencies = new Map<SlideObject, SlideObject | undefined>();
   const { props, transitions } = separateTransitions(object);
   const memo = getMemo(originalObject);
   // Where text is depends on every group that it's in, so what's drawn there is always made anew
   let isReusable = true;
 
-  // How an object on the slide is now, including any transitions, noting that `draw` depends on it
+  // How an object is now, including any transitions, noting that `draw` depends on it
   const getState = <T extends SlideObject>(other: T): T => {
     const state = options.getCurrentObject(other);
-    if (state === undefined) {
-      return other;
-    }
     dependencies.set(other, state);
-    return state;
+    if (state !== undefined) {
+      return state;
+    }
+    const resolved = resolveLiveProps(other);
+    isReusable &&= resolved === other;
+    return resolved;
   };
+
+  // How to go from the coordinates that another object is in to those that this one is in
+  const getTransform = (other: SlideObject): Affine | null =>
+    options.getTransform === undefined ? IDENTITY : options.getTransform(other, originalObject);
 
   const ctx: ComputedObjectContext<object> = {
     slideSize: options.slideSize,
@@ -107,14 +118,36 @@ export function expandComputedObject(
         { ...options, getCurrentObject: getState, ignoresRotation: true },
         other,
       ),
+    boundsAround: (others) => {
+      isReusable = false;
+      // An object can be in a group that it's around, which is measured without it
+      if (surrounding.has(originalObject)) {
+        return null;
+      }
+      surrounding.add(originalObject);
+      try {
+        return getUnion(
+          [others].flat().map((other) => {
+            const bounds = getObjectBounds(
+              getState(other),
+              { ...options, getCurrentObject: getState },
+              other,
+            );
+            const transform = getTransform(other);
+            return bounds && transform && transformBox(transform, bounds);
+          }),
+        );
+      } finally {
+        surrounding.delete(originalObject);
+      }
+    },
     boundsOfPhrase: (text, target = null) => {
       isReusable = false;
       const state = getState(text);
       const measured = getPhraseBounds(state, target, options.ctx);
       const bounds = options.movePhraseBounds?.(measured, state) ?? measured;
       const place = getObjectPlace(state, options, text);
-      const transform =
-        options.getTransform === undefined ? IDENTITY : options.getTransform(text, originalObject);
+      const transform = getTransform(text);
       return transform === null
         ? []
         : bounds.map((box) => transformBox(multiply(transform, place.transform), box));
@@ -161,7 +194,7 @@ function isUnchanged(
   }
   for (const [dependency, state] of expansion.dependencies) {
     const current = getCurrentObject(dependency);
-    if (current === undefined || !isShallowEqual(state, current)) {
+    if (current !== state && !(current && state && isShallowEqual(state, current))) {
       return false;
     }
   }

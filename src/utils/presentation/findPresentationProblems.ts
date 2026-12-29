@@ -1,3 +1,4 @@
+import { isAroundObjects } from "../../computed/markedArea";
 import type { Image } from "../../objects/Image";
 import type { Rectangle } from "../../objects/Rectangle";
 import type { Text } from "../../objects/Text";
@@ -51,7 +52,9 @@ export function describeObject(object: SlideObject): string {
   }
   const { x, y } = object as Partial<Rectangle>;
   const position =
-    typeof x === "number" && typeof y === "number" ? ` at ${Math.round(x)}, ${Math.round(y)}` : "";
+    typeof x === "number" && typeof y === "number" && !isAroundObjects(object)
+      ? ` at ${Math.round(x)}, ${Math.round(y)}`
+      : "";
   return `The ${object.objectType}${position}`;
 }
 

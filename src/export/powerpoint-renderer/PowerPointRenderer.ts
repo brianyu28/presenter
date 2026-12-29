@@ -188,6 +188,9 @@ export class PowerPointRenderer {
       return canvas;
     }
 
+    // The computed object being added, whose `draw` makes objects that aren't on the slide
+    let computedObject: SlideObject | null = null;
+
     function renderAsImage(object: SlideObject, transform: ObjectTransform, opacity: number) {
       // Draw the whole slide at a low resolution to find the object, and then draw just that part
       const slideBounds = BoundingBox({ size: presentation.size });
@@ -199,19 +202,22 @@ export class PowerPointRenderer {
         return;
       }
 
+      // What a computed object draws is part of it, like a bar of a chart
+      const described = getCurrentObject(object) ?? computedObject ?? object;
+      const { description } = resolveLiveProps(object);
       pptxSlide.addImage({
         ...getPptxBounds(bounds, pixelsPerInch),
-        altText: removeInvalidCharacters(object.description ?? object.objectType),
+        altText: removeInvalidCharacters(
+          description ?? described.description ?? described.objectType,
+        ),
         data: drawToCanvas(object, transform, opacity, bounds, 1).toDataURL("png"),
       });
     }
 
-    // How many computed objects are being added, whose `draw` makes objects that aren't on the slide
-    let computedDepth = 0;
-
     function renderObject(object: SlideObject, transform: ObjectTransform, opacity: number) {
       const currentObject =
-        getCurrentObject(object) ?? (computedDepth > 0 ? resolveLiveProps(object) : undefined);
+        getCurrentObject(object) ??
+        (computedObject !== null ? resolveLiveProps(object) : undefined);
       if (currentObject === undefined) {
         return;
       }
@@ -221,15 +227,14 @@ export class PowerPointRenderer {
         objectRenderers[object.objectType] ??
         (isComputed ? objectRenderers[COMPUTED_OBJECT_RENDERER] : undefined) ??
         renderObjectAsImage;
+      const outerObject = computedObject;
       if (isComputed) {
-        computedDepth++;
+        computedObject = currentObject;
       }
       try {
         renderWith(objectRenderer, object, currentObject, transform, opacity);
       } finally {
-        if (isComputed) {
-          computedDepth--;
-        }
+        computedObject = outerObject;
       }
     }
 

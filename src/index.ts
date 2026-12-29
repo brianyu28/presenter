@@ -47,13 +47,14 @@ export { Group, type SizedGroup } from "./objects/Group";
 export { Image } from "./objects/Image";
 export { Line } from "./objects/Line";
 export { Mask } from "./objects/Mask";
+export { Outline, type OutlineProps } from "./objects/Outline";
 export { Path } from "./objects/Path";
 export { Polygon } from "./objects/Polygon";
 export { QRCode, type QRCodeProps } from "./objects/QRCode";
 export { Rectangle } from "./objects/Rectangle";
 export { Row } from "./objects/Row";
 export { ScreenCapture, type ScreenCaptureProps } from "./objects/ScreenCapture";
-export { Spotlight } from "./objects/Spotlight";
+export { Spotlight, type SpotlightProps } from "./objects/Spotlight";
 export { Stack, type StackProps } from "./objects/Stack";
 export { SVG } from "./objects/SVG";
 export {

@@ -155,12 +155,11 @@ function canMorph({ objectType }: SlideObject): boolean {
   return !UNMORPHED_TYPES.has(objectType);
 }
 
-/** 3D objects are drawn as part of a scene, and the others show something live or cover the slide. */
+/** 3D objects are drawn as part of a scene, and the others show something live. */
 const UNMORPHED_TYPES: ReadonlySet<string> = new Set([
   ...Object.values(ThreeObjectType).filter((type) => type !== ThreeObjectType.SCENE),
   ObjectType.LIVE_INPUT,
   ObjectType.SLIDE_OBJECT,
-  ObjectType.SPOTLIGHT,
   ObjectType.WEB_VIEW,
 ]);
 

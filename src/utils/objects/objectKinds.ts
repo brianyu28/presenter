@@ -7,6 +7,7 @@ import type { Equation } from "../../equation/Equation";
 import { animatePath, animatePolygon } from "../../morph/pathMorph";
 import type { Arrow } from "../../objects/Arrow";
 import type { Circle } from "../../objects/Circle";
+import type { Dimming } from "../../objects/Dimming";
 import type { Image } from "../../objects/Image";
 import type { Line } from "../../objects/Line";
 import type { Path } from "../../objects/Path";
@@ -159,6 +160,11 @@ const OBJECT_KINDS: Readonly<Record<ObjectType | ThreeObjectType, ObjectKind>> =
     ),
     getOverflow: getStrokeOverflow,
   },
+  [ObjectType.DIMMING]: {
+    getPlace: placeBox(({ x, y, width, height }: Dimming) =>
+      BoundingBox({ origin: Position({ x, y }), size: Size({ width, height }) }),
+    ),
+  },
   [ObjectType.EQUATION]: {
     getPlace: placeBox(getEquationBounds),
     animate: animateEquation,
@@ -198,7 +204,6 @@ const OBJECT_KINDS: Readonly<Record<ObjectType | ThreeObjectType, ObjectKind>> =
   },
   [ObjectType.RECTANGLE]: { ...BOX, getOverflow: getStrokeOverflow },
   [ObjectType.SLIDE_OBJECT]: UNDRAWN,
-  [ObjectType.SPOTLIGHT]: BOX,
   [ObjectType.SVG]: { ...BOX, getImage: ({ svg }: SVG) => svg, getOverflow: getNoOverflow },
   [ObjectType.TEXT]: {
     getPlace: placeBox((text: Text, { ctx }) => getTextBox(text, ctx).bounds),
