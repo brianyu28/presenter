@@ -79,6 +79,9 @@ const OBJECT_KINDS: Partial<Record<string, ObjectKind>> = {
   WebView: { getHandles: () => CORNERS_AND_SIDES },
 };
 
+/** Properties that objects don't have until they're given one, and that are left out to clear them. */
+export const OMITTED_KEYS: ReadonlySet<string> = new Set(["key", "link"]);
+
 export function getObjectKind({ objectType }: { readonly objectType: string }): ObjectKind {
   return OBJECT_KINDS[objectType] ?? {};
 }

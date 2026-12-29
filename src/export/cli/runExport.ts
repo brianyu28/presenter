@@ -80,6 +80,7 @@ async function exportProject(
   const {
     author = null,
     imageFormat = "png",
+    links = true,
     notesSlideWidth = 0.5,
     outputDirectory = "exports",
     powerPointObjectRenderers,
@@ -111,6 +112,7 @@ async function exportProject(
       const filename = getOutputPath("", ".pdf");
       await new PDFRenderer({
         author,
+        links,
         objectRenderers: await getObjectRenderers(project, browserPath),
         presentation,
         resourcePathPrefix,
@@ -122,6 +124,7 @@ async function exportProject(
       const filename = getOutputPath("", ".pptx");
       await new PowerPointRenderer({
         canvasObjectRenderers: await getObjectRenderers(project, browserPath),
+        links,
         objectRenderers: powerPointObjectRenderers ?? {},
         presentation,
         resourcePathPrefix,

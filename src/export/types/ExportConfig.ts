@@ -13,6 +13,9 @@ export interface ExportConfig {
   /** Where to save exports, which can start with `~`. Defaults to `exports`. */
   readonly outputDirectory?: string;
 
+  /** Whether PDFs and PowerPoint files have the links of objects and text. Defaults to `true`. */
+  readonly links?: boolean;
+
   /** Renderers for custom objects. */
   readonly objectRenderers?: Record<string, BrowserCanvasObjectRenderer<any>>;
 

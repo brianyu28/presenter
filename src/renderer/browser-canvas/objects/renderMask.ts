@@ -1,24 +1,16 @@
 import { Mask } from "../../../objects/Mask";
 import { Color } from "../../../types/Color";
-import { Position } from "../../../types/Position";
-import { Size } from "../../../types/Size";
 import { getHexStringForColor } from "../../../utils/color/getHexStringForColor";
-import { getBoundingBox } from "../../../utils/layout/getBoundingBox";
 import { BrowserCanvasObjectRenderer } from "../types/BrowserCanvasObjectRenderer";
 import { drawObjectsWithOpacity } from "../utils/drawObjectsWithOpacity";
 
 export const renderMask: BrowserCanvasObjectRenderer<Mask> = (args) => {
-  const { ctx, object: mask, opacity } = args;
+  const { ctx, object: mask, opacity, place } = args;
+  const { origin, size } = place.getBox()!;
   ctx.context.save();
 
-  const bbox = getBoundingBox(
-    Position({ x: mask.x, y: mask.y }),
-    mask.anchor,
-    Size({ width: mask.width, height: mask.height }),
-  );
-
   ctx.context.beginPath();
-  ctx.context.rect(bbox.origin.x, bbox.origin.y, bbox.size.width, bbox.size.height);
+  ctx.context.rect(origin.x, origin.y, size.width, size.height);
 
   if (mask.preview) {
     ctx.context.lineWidth = 4;

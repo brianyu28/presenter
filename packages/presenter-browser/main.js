@@ -91,13 +91,12 @@ function openWindow(kind) {
     });
 
     if (kind === "editor") {
-      // The editor's "Present" opens the presentation, which is shown the way it usually is, and
-      // other pages open in the usual browser
+      // The editor's "Present" opens the presentation, which is shown the way it usually is
       window.webContents.setWindowOpenHandler(({ url }) => {
         if (isLocalAddress(url)) {
           openAddress(url);
-        } else if (["http:", "https:"].includes(URL.parse(url)?.protocol)) {
-          shell.openExternal(url);
+        } else {
+          openInBrowser(url);
         }
         return { action: "deny" };
       });
@@ -106,6 +105,13 @@ function openWindow(kind) {
   // Failures are handled by the listener above
   window.loadURL(addresses[kind]).catch(() => {});
   window.show();
+}
+
+/** Opens a page in the usual browser, or an email address in the usual app for it. */
+function openInBrowser(url) {
+  if (["http:", "https:", "mailto:"].includes(URL.parse(url)?.protocol)) {
+    shell.openExternal(url);
+  }
 }
 
 async function askForPort(kind) {
@@ -135,6 +141,18 @@ app.on("open-url", (event, url) => {
       addresses[initialKind] = url;
     }
   }
+});
+
+// Presentations can open windows of their own, like the navigator, which starts out blank. Their links
+// to other pages open in the usual browser.
+app.on("web-contents-created", (_event, webContents) => {
+  webContents.setWindowOpenHandler(({ url }) => {
+    if (url === "" || url === "about:blank" || isLocalAddress(url)) {
+      return { action: "allow" };
+    }
+    openInBrowser(url);
+    return { action: "deny" };
+  });
 });
 
 app.whenReady().then(() => {

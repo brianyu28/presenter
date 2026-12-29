@@ -1,9 +1,12 @@
 import { COMPUTED_OBJECT_RENDERER, isComputedObject } from "../../../computed/defineObject";
 import { resolveLiveProps } from "../../../live/values/resolveLiveValues";
+import { BoundingBox } from "../../../types/BoundingBox";
+import { ObjectType } from "../../../types/ObjectType";
 import { SlideObject } from "../../../types/SlideObject";
 import { getMorphState, MorphState } from "../../../utils/animate/morphState";
 import { warnOnce } from "../../../utils/core/warnOnce";
-import { IDENTITY, isFlat } from "../../../utils/layout/affine";
+import { IDENTITY, isFlat, multiply, transformBox } from "../../../utils/layout/affine";
+import { intersect } from "../../../utils/layout/intersect";
 import { getObjectPlace } from "../../../utils/objects/objectKinds";
 import type { SlideReader } from "../../../utils/presentation/SlideReader";
 import {
@@ -11,6 +14,8 @@ import {
   BrowserCanvasObjectRendererArgs,
 } from "../types/BrowserCanvasObjectRenderer";
 import { UnifiedCanvasContext } from "../types/UnifiedCanvasContext";
+import { getSlideTransform } from "./getSlideTransform";
+import { hasLinks } from "./handlers/getLinkAreas";
 import { drawMorph } from "./morph/drawMorph";
 import { RenderObjectError } from "./RenderObjectError";
 import { startWebViews } from "./webViews/startWebViews";
@@ -53,13 +58,14 @@ export type HeldReader = Pick<
 export function createObjectRenderer(options: ObjectRendererOptions) {
   const { objectRenderers, skippedObjects, ...sharedArgs } = options;
   return (originalObject: SlideObject, opacity: number, ctx: UnifiedCanvasContext): void =>
-    renderObject(originalObject, opacity, ctx);
+    renderObject(originalObject, opacity, ctx, BoundingBox({ size: sharedArgs.slideSize }));
 
   /** `drawnBy` is the computed object that drew this, if one did, which can make it anew each time. */
   function renderObject(
     originalObject: SlideObject,
     opacity: number,
     ctx: UnifiedCanvasContext,
+    visibleBox: BoundingBox,
     drawnBy?: SlideObject,
   ): void {
     const slideObject = sharedArgs.getCurrentObject(originalObject);
@@ -85,6 +91,17 @@ export function createObjectRenderer(options: ObjectRendererOptions) {
         return;
       }
       const place = getObjectPlace(object, { ...sharedArgs, ctx }, originalObject);
+      const maskBox = object.objectType === ObjectType.MASK ? place.getBox() : null;
+      const innerBox =
+        maskBox === null
+          ? visibleBox
+          : intersect(
+              visibleBox,
+              transformBox(
+                multiply(getSlideTransform(ctx, sharedArgs.slideSize), place.transform),
+                maskBox,
+              ),
+            );
       const args: BrowserCanvasObjectRendererArgs<SlideObject> = {
         ...sharedArgs,
         ctx,
@@ -94,11 +111,13 @@ export function createObjectRenderer(options: ObjectRendererOptions) {
         opacity,
         originalObject,
         place,
+        visibleBox,
         renderObject: (child, childOpacity, childContext = ctx) =>
           renderObject(
             child,
             childOpacity,
             childContext,
+            innerBox,
             drawnBy ?? (isComputed ? originalObject : undefined),
           ),
       };
@@ -112,8 +131,9 @@ export function createObjectRenderer(options: ObjectRendererOptions) {
         ctx.context.save();
         ctx.context.transform(...place.transform);
       }
-      if (object.onClick || object.onDrag) {
-        sharedArgs.handlers?.add(args);
+      const { handlers } = sharedArgs;
+      if (handlers !== undefined && (object.onClick || object.onDrag || hasLinks(object))) {
+        handlers.add(args);
       }
       objectRenderer(args);
       if (isTransformed) {

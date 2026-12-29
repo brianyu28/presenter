@@ -1,4 +1,3 @@
-import { Mask } from "../../../../objects/Mask";
 import { Text } from "../../../../objects/Text";
 import { getDrawnLines } from "../../../../text/getDrawnLines";
 import { getFont } from "../../../../text/getFont";
@@ -11,14 +10,14 @@ import { Position } from "../../../../types/Position";
 import { Size } from "../../../../types/Size";
 import { SlideObject } from "../../../../types/SlideObject";
 import { TextUnit } from "../../../../types/TextUnit";
-import { Affine, isFlat, multiply, transformBox } from "../../../../utils/layout/affine";
+import { Affine, multiply, transformBox } from "../../../../utils/layout/affine";
 import { isOverlapping } from "../../../../utils/layout/isOverlapping";
 import {
   BrowserCanvasObjectRenderer,
   BrowserCanvasObjectRendererArgs,
 } from "../../types/BrowserCanvasObjectRenderer";
 import { getSlidePlacement } from "../getSlidePlacement";
-import { getSlideTransform } from "../getSlideTransform";
+import { getVisibleTransform } from "../getVisibleTransform";
 
 /** A line of text on a slide, with what a page needs to put the same text in the same place. */
 export interface SelectableLine {
@@ -46,15 +45,11 @@ export class TextRecorder {
   readonly lines: SelectableLine[] = [];
   private previous: { box: BoundingBox; drawnBy: SlideObject | undefined } | null = null;
 
-  constructor(
-    private readonly canvas: HTMLCanvasElement,
-    /** The part of the slide that shows, which is less of it inside a mask */
-    private visibleBox: BoundingBox,
-  ) {}
+  constructor(private readonly canvas: HTMLCanvasElement) {}
 
   /** Returns renderers that also note the text that they draw. */
   watch(renderers: Renderers): Renderers {
-    const { [ObjectType.TEXT]: renderText, [ObjectType.MASK]: renderMask } = renderers;
+    const { [ObjectType.TEXT]: renderText } = renderers;
     return {
       ...renderers,
       ...(renderText && {
@@ -63,31 +58,13 @@ export class TextRecorder {
           renderText(args);
         },
       }),
-      ...(renderMask && {
-        [ObjectType.MASK]: (args: BrowserCanvasObjectRendererArgs<Mask>) => {
-          const outerBox = this.visibleBox;
-          const box = args.place.getBox();
-          if (box !== null) {
-            this.visibleBox = intersect(
-              outerBox,
-              transformBox(getSlideTransform(args.ctx, args.slideSize), box),
-            );
-          }
-          renderMask(args);
-          this.visibleBox = outerBox;
-        },
-      }),
     };
   }
 
   private addText(args: BrowserCanvasObjectRendererArgs<Text>): void {
-    const { ctx, drawnBy, object: text, opacity, slideSize } = args;
-    const transform = getSlideTransform(ctx, slideSize);
-    if (
-      text.opacity * opacity === 0 ||
-      isFlat(transform) ||
-      getSlidePlacement(ctx).ctx.context.canvas !== this.canvas
-    ) {
+    const { ctx, drawnBy, object: text, visibleBox } = args;
+    const transform = getVisibleTransform(args);
+    if (transform === null || getSlidePlacement(ctx).ctx.context.canvas !== this.canvas) {
       return;
     }
 
@@ -111,7 +88,7 @@ export class TextRecorder {
         origin: Position({ x, y: baselineY - top }),
         size: Size({ width: line.width, height }),
       });
-      return isOverlapping(transformBox(transform, lineBox), this.visibleBox);
+      return isOverlapping(transformBox(transform, lineBox), visibleBox);
     });
 
     drawnLines.forEach(({ baselineY, line, marker, units, x }, index) => {
@@ -172,15 +149,4 @@ function getLineHeight({
 }) {
   const top = Math.max(0, ...measurements.map(({ top }) => top));
   return { top, height: top + Math.max(0, ...measurements.map(({ bottom }) => bottom)) };
-}
-
-function intersect(first: BoundingBox, second: BoundingBox): BoundingBox {
-  const x = Math.max(first.origin.x, second.origin.x);
-  const y = Math.max(first.origin.y, second.origin.y);
-  const right = Math.min(first.origin.x + first.size.width, second.origin.x + second.size.width);
-  const bottom = Math.min(first.origin.y + first.size.height, second.origin.y + second.size.height);
-  return BoundingBox({
-    origin: Position({ x, y }),
-    size: Size({ width: Math.max(0, right - x), height: Math.max(0, bottom - y) }),
-  });
 }

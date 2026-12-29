@@ -47,7 +47,9 @@ export function getValueCode(key: string, value: unknown): ValueCode | null {
   if (key === "latex" && typeof value === "string") {
     return { text: getLatexCode(value), imports: [] };
   }
-  if (key === "format" && isPlainFormat(value)) {
+  // Links to web addresses are strings, and ones to slides are objects
+  const isSlideLink = key === "link" && typeof value === "object" && value !== null;
+  if (isSlideLink || (key === "format" && isPlainFormat(value))) {
     return { text: getRecordCode(value), imports: [] };
   }
   return value === null || ["string", "boolean"].includes(typeof value)
@@ -55,7 +57,7 @@ export function getValueCode(key: string, value: unknown): ValueCode | null {
     : null;
 }
 
-/** Returns code for an object of plain values, like a number format's options. */
+/** Returns code for an object of plain values, like a number format's options or a slide to link to. */
 function getRecordCode(record: object): string {
   const entries = Object.entries(record).map(
     ([name, value]) =>

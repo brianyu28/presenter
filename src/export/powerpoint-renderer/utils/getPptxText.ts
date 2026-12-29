@@ -1,5 +1,6 @@
 import type pptxgen from "pptxgenjs";
 
+import { Text } from "../../../objects/Text";
 import { getLetterSpacingInPixels } from "../../../text/getLetterSpacingInPixels";
 import { getParagraphOpacity } from "../../../text/getParagraphOpacity";
 import { TextLine } from "../../../text/getTextLines";
@@ -9,6 +10,7 @@ import { Alignment } from "../../../types/Alignment";
 import { FontStyle } from "../../../types/FontStyle";
 import { FontWeight } from "../../../types/FontWeight";
 import { TextStyle } from "../../../types/TextStyle";
+import { PowerPointObjectRendererArgs } from "../types/PowerPointObjectRenderer";
 import { getListStartNumbers } from "./getListStartNumbers";
 import { getPptxFillColor } from "./getPptxFillColor";
 import { getPptxFontFace } from "./getPptxFontFace";
@@ -25,6 +27,7 @@ export interface PptxTextLine extends TextLine {
 
 interface Args {
   readonly alignment: Alignment;
+  readonly getHyperlink: PowerPointObjectRendererArgs<Text>["getHyperlink"];
   readonly length: number | null;
   /** The text's lines, which each become a PowerPoint paragraph, however many rows they have */
   readonly lines: readonly PptxTextLine[];
@@ -38,6 +41,7 @@ interface Args {
 
 export function getPptxText({
   alignment,
+  getHyperlink,
   length,
   lines,
   opacity,
@@ -65,7 +69,7 @@ export function getPptxText({
     // Include an empty unit for empty lines, so that they still take up space
     const lineUnits =
       line.units.length === 0
-        ? [{ text: "", isRowStart: false, trailingSpaces: 0 }]
+        ? [{ text: "", isRowStart: false, link: null, trailingSpaces: 0 }]
         : line.rows.flatMap(({ trailingSpaces, units }, rowIndex) =>
             units.map((unit, index) => ({
               ...unit,
@@ -74,7 +78,7 @@ export function getPptxText({
             })),
           );
 
-    lineUnits.forEach(({ text, isRowStart, trailingSpaces, ...unitStyle }, unitIndex) => {
+    lineUnits.forEach(({ text, isRowStart, link, trailingSpaces, ...unitStyle }, unitIndex) => {
       const targetText = !isShown
         ? ""
         : length === null
@@ -84,6 +88,7 @@ export function getPptxText({
 
       const combinedStyle: TextStyle = { ...style, ...unitStyle };
       const { isSubscript, isSuperscript } = getTextScriptVariant(combinedStyle);
+      const hyperlink = getHyperlink(link);
       const letterSpacing = getLetterSpacingInPixels(combinedStyle);
 
       textProps.push({
@@ -99,6 +104,7 @@ export function getPptxText({
           fontFace: getPptxFontFace(combinedStyle.fontFamily),
           // PowerPoint makes subscripts and superscripts smaller itself
           fontSize: scale * getPptxFontSizeFromPixels(combinedStyle.fontSize, pixelsPerInch),
+          ...(hyperlink === undefined ? {} : { hyperlink }),
           italic:
             combinedStyle.fontStyle === FontStyle.ITALIC ||
             combinedStyle.fontStyle === FontStyle.OBLIQUE,
@@ -106,7 +112,8 @@ export function getPptxText({
           ...(combinedStyle.strikethrough ? { strike: "sngStrike" } : {}),
           subscript: isSubscript,
           superscript: isSuperscript,
-          ...(combinedStyle.underline ? { underline: { style: "sng" } } : {}),
+          // Without this, `pptxgenjs` underlines links
+          underline: { style: combinedStyle.underline ? "sng" : "none" },
         },
       });
     });

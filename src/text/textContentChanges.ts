@@ -22,9 +22,13 @@ function getParagraphs(content: TextContent): TextParagraph[] {
 const getUnit = (unit: TextUnit | string): TextUnit =>
   typeof unit === "string" ? { text: unit } : unit;
 
-/** Returns whether two pieces of text content are the same. */
+/** Returns whether two pieces of text content look the same, wherever their links go. */
 export function isSameTextContent(a: TextContent, b: TextContent): boolean {
-  return a === b || JSON.stringify(getParagraphs(a)) === JSON.stringify(getParagraphs(b));
+  const getLook = (content: TextContent) =>
+    JSON.stringify(getParagraphs(content), (key, value: unknown) =>
+      key === "link" ? undefined : value,
+    );
+  return a === b || getLook(a) === getLook(b);
 }
 
 /** Returns text content with every character `opacity` times as opaque, using `color` where unset. */

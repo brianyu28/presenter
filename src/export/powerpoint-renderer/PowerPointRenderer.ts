@@ -4,10 +4,12 @@ import type pptxgen from "pptxgenjs";
 
 import { COMPUTED_OBJECT_RENDERER, isComputedObject } from "../../computed/defineObject";
 import { resolveLiveProps } from "../../live/values/resolveLiveValues";
+import { BrowserCanvasObjectRendererArgs } from "../../renderer/browser-canvas/types/BrowserCanvasObjectRenderer";
 import { UnifiedCanvasContext } from "../../renderer/browser-canvas/types/UnifiedCanvasContext";
 import { createObjectRenderer } from "../../renderer/browser-canvas/utils/createObjectRenderer";
 import { DEFAULT_OBJECT_RENDERERS as DEFAULT_CANVAS_OBJECT_RENDERERS } from "../../renderer/browser-canvas/utils/defaultObjectRenderers";
 import { BoundingBox } from "../../types/BoundingBox";
+import { Link } from "../../types/Link";
 import { Presentation } from "../../types/Presentation";
 import { Size } from "../../types/Size";
 import { SlideObject } from "../../types/SlideObject";
@@ -25,6 +27,8 @@ import { atMoment } from "../../variables/getVariableMoment";
 import { createCanvasElement } from "../utils/createCanvasElement";
 import { createPath2D } from "../utils/createPath2D";
 import { loadPowerPoint } from "../utils/exportPackages";
+import { DrawnLink, getDrawnLinks } from "../utils/getDrawnLinks";
+import { ExportedLink, getExportedLink } from "../utils/getExportedLink";
 import { getImagePath } from "../utils/getImagePath";
 import { getUnifiedContext } from "../utils/getUnifiedContext";
 import { loadPresentationImages } from "../utils/loadPresentationImages";
@@ -43,6 +47,7 @@ import { getPlainNotes } from "./utils/getPlainNotes";
 import { getPptxBounds } from "./utils/getPptxBounds";
 import { getPptxFillColor } from "./utils/getPptxFillColor";
 import { getInchesFromPixels } from "./utils/getUnitsFromPixels";
+import { linkSlide } from "./utils/linkSlide";
 import { removeInvalidCharacters } from "./utils/removeInvalidCharacters";
 
 const LAYOUT_NAME = "PRESENTER";
@@ -66,6 +71,7 @@ export class PowerPointRenderer {
         ...DEFAULT_CANVAS_OBJECT_RENDERERS,
         ...canvasObjectRenderers,
       },
+      links: true,
       pixelsPerInch: 384,
       resourcePathPrefix: "",
       ...rest,
@@ -126,7 +132,8 @@ export class PowerPointRenderer {
     slideIndex: number,
     buildIndex: number,
   ): void {
-    const { canvasObjectRenderers, objectRenderers, presentation, pixelsPerInch } = this.props;
+    const { canvasObjectRenderers, links, objectRenderers, presentation, pixelsPerInch } =
+      this.props;
     const { imageById, imagePathById } = this.state;
     const slide = getShownSlides(presentation)[slideIndex];
     if (slide === undefined) {
@@ -155,6 +162,15 @@ export class PowerPointRenderer {
       pptxSlide.addNotes(removeInvalidCharacters(getPlainNotes(notes)));
     }
 
+    const toHyperlink = (target: ExportedLink) =>
+      "url" in target ? { url: target.url } : { slide: target.page + 1 };
+    const getHyperlink = (link: Link | null | undefined) => {
+      const target = links ? getExportedLink(link, presentation) : null;
+      return target === null ? undefined : toHyperlink(target);
+    };
+    // What to add objects to, which gives them the link of the object that they're in
+    let linkedSlide = pptxSlide;
+
     const drawnSlide = slide;
     function drawToCanvas(
       object: SlideObject,
@@ -162,6 +178,7 @@ export class PowerPointRenderer {
       opacity: number,
       { origin, size }: BoundingBox,
       resolution: number,
+      handlers?: BrowserCanvasObjectRendererArgs<SlideObject>["handlers"],
     ) {
       const canvas = createCanvasElement(
         Size({
@@ -180,6 +197,7 @@ export class PowerPointRenderer {
         // PowerPoint renderers can also draw objects of their own that aren't on the slide
         getCurrentObject: (object) => getCurrentObject(object) ?? object,
         getTransform,
+        handlers,
         imageById,
         objectRenderers: canvasObjectRenderers,
         renderScale: resolution,
@@ -196,10 +214,16 @@ export class PowerPointRenderer {
     function renderAsImage(object: SlideObject, transform: ObjectTransform, opacity: number) {
       // Draw the whole slide at a low resolution to find the object, and then draw just that part
       const slideBounds = BoundingBox({ size: presentation.size });
-      const bounds = getContentBounds(
-        drawToCanvas(object, transform, opacity, slideBounds, PREVIEW_RESOLUTION),
-        PREVIEW_RESOLUTION,
-      );
+      const drawnLinks: DrawnLink[] = [];
+      const preview = drawToCanvas(object, transform, opacity, slideBounds, PREVIEW_RESOLUTION, {
+        add: (args) => {
+          // The image gets the object's own link
+          const isOwn = args.originalObject === object;
+          const drawn = isOwn ? { ...args, object: { ...args.object, link: null } } : args;
+          drawnLinks.push(...(links ? getDrawnLinks(drawn, presentation) : []));
+        },
+      });
+      const bounds = getContentBounds(preview, PREVIEW_RESOLUTION);
       if (bounds === null) {
         return;
       }
@@ -207,13 +231,20 @@ export class PowerPointRenderer {
       // What a computed object draws is part of it, like a bar of a chart
       const described = getCurrentObject(object) ?? computedObject ?? object;
       const { description } = resolveLiveProps(object);
-      pptxSlide.addImage({
+      linkedSlide.addImage({
         ...getPptxBounds(bounds, pixelsPerInch),
         altText: removeInvalidCharacters(
           description ?? described.description ?? described.objectType,
         ),
         data: drawToCanvas(object, transform, opacity, bounds, 1).toDataURL("png"),
       });
+      // Links in the image are clear boxes over it, since an image can only have one
+      for (const { box, target } of drawnLinks) {
+        linkSlide(pptxSlide, toHyperlink(target)).addShape("rect", {
+          ...getPptxBounds(box, pixelsPerInch),
+          fill: { color: "FFFFFF", transparency: 100 },
+        });
+      }
     }
 
     function renderObject(object: SlideObject, transform: ObjectTransform, opacity: number) {
@@ -229,14 +260,18 @@ export class PowerPointRenderer {
         objectRenderers[object.objectType] ??
         (isComputed ? objectRenderers[COMPUTED_OBJECT_RENDERER] : undefined) ??
         renderObjectAsImage;
-      const outerObject = computedObject;
+      const [outerObject, outerSlide] = [computedObject, linkedSlide];
       if (isComputed) {
         computedObject = currentObject;
+      }
+      const hyperlink = getHyperlink(currentObject.link);
+      if (hyperlink !== undefined) {
+        linkedSlide = linkSlide(pptxSlide, hyperlink);
       }
       try {
         renderWith(objectRenderer, object, currentObject, transform, opacity);
       } finally {
-        computedObject = outerObject;
+        [computedObject, linkedSlide] = [outerObject, outerSlide];
       }
     }
 
@@ -265,6 +300,7 @@ export class PowerPointRenderer {
       objectRenderer({
         ctx: context,
         getCurrentObject,
+        getHyperlink,
         getTransform,
         imageById,
         imagePathById,
@@ -281,7 +317,7 @@ export class PowerPointRenderer {
             otherOpacity,
           ),
         renderObject,
-        slide: pptxSlide,
+        slide: linkedSlide,
         slideSize: presentation.size,
         transform: innerTransform,
       });

@@ -1,4 +1,5 @@
 import type { ExpandOptions } from "../../../computed/expandComputedObject";
+import { BoundingBox } from "../../../types/BoundingBox";
 import { Size } from "../../../types/Size";
 import { Slide } from "../../../types/Slide";
 import { SlideObject } from "../../../types/SlideObject";
@@ -17,6 +18,8 @@ export interface BrowserCanvasObjectRendererArgs<T extends SlideObject> {
   readonly originalObject: SlideObject;
   /** Where the object is drawn, including how `ctx` was changed for it */
   readonly place: ObjectPlace;
+  /** The part of the slide that the object can be seen in, which is less of it inside a mask */
+  readonly visibleBox: BoundingBox;
   /** The object made with `defineObject` that made this one while drawing, if one did */
   readonly drawnBy?: SlideObject | undefined;
   readonly opacity: number;
@@ -36,7 +39,7 @@ export interface BrowserCanvasObjectRendererArgs<T extends SlideObject> {
   readonly loadMissingImage?: ((id: string, path?: string | null) => void) | undefined;
   /** Shows web views live. Exports, which only have pictures of slides, don't have this. */
   readonly webViews?: Pick<WebViewLayers, "show"> | undefined;
-  /** Puts something to click over objects that have handlers, only where they're presented. */
+  /** Told about objects with handlers or links, where those can be clicked. */
   readonly handlers?: Pick<HandlerLayer, "add"> | undefined;
   readonly createPath2D: (path?: string) => UnifiedPath2D;
   /**

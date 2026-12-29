@@ -6,6 +6,8 @@ import {
   type SlideObject,
 } from "presenter";
 
+import { OMITTED_KEYS } from "./objectKinds";
+
 /** The type of animation that only waits, so doesn't have an object. */
 type Animation = Exclude<Slide["animations"][number], unknown[]>;
 export type ObjectAnimation = Extract<Animation, { object: SlideObject }>;
@@ -127,7 +129,8 @@ export function getHolder(
 /** Returns the value that something gives a property, which is null for a number that it replaces. */
 export function getHeldValue({ props }: Holder, key: string): unknown {
   // Properties that objects don't always have
-  const isMissing = !(key in props) && ((key === "value" && "text" in props) || key === "key");
+  const isMissing =
+    !(key in props) && ((key === "value" && "text" in props) || OMITTED_KEYS.has(key));
   return isMissing ? null : props[key];
 }
 

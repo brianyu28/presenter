@@ -21,6 +21,7 @@ import { getContentTargets, getTextTraceKeys, TextContext, TextHolder } from "..
 import { getTextValue } from "../text/numberText";
 import { areEqual } from "../values";
 import { getAnimations, getHeldValue, getHolder, getLabel, Holder } from "./objects";
+import { OMITTED_KEYS } from "./objectKinds";
 import type { SelectedObject } from "./Selection";
 
 /** Where a change to a property goes. */
@@ -196,8 +197,7 @@ export class SourceInfo {
     }
     const getKeys = (props: object) => [
       ...Object.keys({ ...object, ...props }),
-      // Objects only have a key if they're given one
-      "key",
+      ...OMITTED_KEYS,
       ...(object.objectType === "Text" ? getTextTraceKeys(props as Record<string, unknown>) : []),
     ];
     const animations = getAnimations(slide, object).map((animation) => ({
@@ -242,9 +242,9 @@ export class SourceInfo {
     const animation =
       object === this.editor.selection.main?.object ? this.editor.build.changedAnimation : null;
     const isInBuild = (this.editor.build.parts as unknown[]).includes(holder.source);
-    // What text says and what an object matches are part of it, rather than something for a build
-    // to change
-    return animation === null || isInBuild || key === "text" || key === "key"
+    // What text says, and what an object matches or links to, are part of it, rather than something
+    // for a build to change
+    return animation === null || isInBuild || key === "text" || OMITTED_KEYS.has(key)
       ? { holder, currentValue, isNew: false }
       : {
           holder: { source: animation, props: animation.props, isAnimation: true },

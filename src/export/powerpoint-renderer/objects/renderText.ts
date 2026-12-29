@@ -210,7 +210,13 @@ const renderTextBox: PowerPointObjectRenderer<Text> = (args) => {
 
 /** Returns text's lines as PowerPoint text, with the same line spacing that they have on the slide. */
 function getPptxTextForBlock(
-  { ctx, object: text, pixelsPerInch, transform }: Parameters<PowerPointObjectRenderer<Text>>[0],
+  {
+    ctx,
+    getHyperlink,
+    object: text,
+    pixelsPerInch,
+    transform,
+  }: Parameters<PowerPointObjectRenderer<Text>>[0],
   block: TextBlock,
   targetOpacity: number,
 ) {
@@ -239,6 +245,7 @@ function getPptxTextForBlock(
 
   return getPptxText({
     alignment: text.alignment,
+    getHyperlink,
     length: text.length,
     lines,
     opacity: targetOpacity,

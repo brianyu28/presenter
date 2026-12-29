@@ -155,16 +155,10 @@ export class Runtime {
         (args: DrawArgs) => this.drawObject(draw, args),
       ]),
     );
-    // The editor has its own ways to change slides and select objects and text, so these would be in
-    // the way
     renderer.props = {
       ...renderer.props,
       objectRenderers,
-      controls: false,
-      interactive: false,
-      textSelection: false,
-      // Slides' thumbnails are only drawn once
-      loadAllImagesBeforePresenting: true,
+      ...(this.host !== null && EDITOR_PROPS),
     };
 
     const renderCanvas = renderer.renderCanvas.bind(renderer);
@@ -307,6 +301,19 @@ function isPlain(value: unknown): value is object {
   const prototype = Object.getPrototypeOf(value);
   return prototype === Object.prototype || prototype === Array.prototype || prototype === null;
 }
+
+/**
+ * How presentations are drawn in the editor, which "Present" doesn't use. The editor has its own ways
+ * to change slides and select objects and text, so the usual ones would be in the way.
+ */
+const EDITOR_PROPS = {
+  controls: false,
+  interactive: false,
+  links: false,
+  textSelection: false,
+  // Slides' thumbnails are only drawn once
+  loadAllImagesBeforePresenting: true,
+};
 
 declare global {
   interface Window {

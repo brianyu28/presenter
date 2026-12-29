@@ -7,6 +7,9 @@ export interface PDFRendererProps {
   /** Optional author embedded in the PDF's metadata, along with the presentation's title. */
   readonly author: string | null;
 
+  /** Whether objects and text with a `link` can be clicked. Defaults to `true`. */
+  readonly links: boolean;
+
   readonly objectRenderers: Record<string, BrowserCanvasObjectRenderer<any>>;
   readonly resourcePathPrefix: string;
 }

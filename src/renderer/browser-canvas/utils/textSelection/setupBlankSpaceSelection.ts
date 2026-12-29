@@ -1,3 +1,6 @@
+/** On what the presentation is in, while text is being selected */
+export const SELECTING_ATTRIBUTE = "data-presenter-selecting";
+
 interface TextPosition {
   readonly node: Node;
   readonly offset: number;
@@ -35,6 +38,7 @@ export function setupBlankSpaceSelection(
       }
       // There can be space around the slide too. Its text can still be selected.
       setUserSelect(element, "none");
+      element.toggleAttribute(SELECTING_ATTRIBUTE, true);
       if (shiftKey) {
         return;
       }
@@ -48,7 +52,10 @@ export function setupBlankSpaceSelection(
     },
     { signal },
   );
-  const stop = () => setUserSelect(element, "");
+  const stop = () => {
+    setUserSelect(element, "");
+    element.removeAttribute(SELECTING_ATTRIBUTE);
+  };
   window.addEventListener("mouseup", stop, { signal });
   signal.addEventListener("abort", stop);
   window.addEventListener(

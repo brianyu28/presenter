@@ -3,7 +3,7 @@ import type { SlideObject } from "presenter";
 import type { Editor } from "../editor";
 import type { PropertySource } from "../edits/planEdit";
 import { createElement } from "../interface/dom";
-import { getObjectKind } from "../session/objectKinds";
+import { getObjectKind, OMITTED_KEYS } from "../session/objectKinds";
 import { getPathKey } from "../session/objects";
 import { getStyledText, getTextContent, replaceString, TextRange } from "../text/styledText";
 import { createBulletFields } from "./bulletFields";
@@ -48,9 +48,13 @@ export class ObjectProperties {
   /** Creates sections for an object's properties, with the ones that are rarely changed hidden. */
   createSections(object: SlideObject): HTMLElement[] {
     const { session, source } = this.editor;
-    // Objects only have a key once they're given one, if Presenter.js has transitions that use it
-    const hasKeys = session?.runtime.library?.MatchTransition !== undefined;
-    const state = { ...(hasKeys && { key: null }), ...source.getEditedState(object) };
+    // Before Presenter.js 0.20, which added outlines too, objects didn't have links
+    const { MatchTransition, Outline } = session?.runtime.library ?? {};
+    const state = {
+      ...(MatchTransition && { key: null }),
+      ...(Outline && { link: null }),
+      ...source.getEditedState(object),
+    };
     // Text that shows a number has a format for it instead of its text
     const isNumber = isNumberText(object.objectType, state);
     const shownKeys = isNumber ? NUMBER_TEXT_KEYS : PLAIN_TEXT_KEYS;
@@ -263,7 +267,7 @@ const NUMBER_TEXT_KEYS: Readonly<Record<string, boolean>> = {
 const PLAIN_TEXT_KEYS: Readonly<Record<string, boolean>> = { value: true, format: false };
 
 /** Properties that are often null, which still have fields */
-const OPTIONAL_KEYS = new Set(["clip", "dashGap", "key", "maxWidth", "shadowFloorY"]);
+const OPTIONAL_KEYS = new Set([...OMITTED_KEYS, "clip", "dashGap", "maxWidth", "shadowFloorY"]);
 
 /** Whether a value can be shown in the panel, as opposed to something like a list of objects. */
 function isSimpleValue(key: string, value: unknown, objectType: string): boolean {

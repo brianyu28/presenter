@@ -28,6 +28,8 @@ const TRANSFORM_GROUP: PropertyGroup = {
   isMinor: true,
 };
 
+const LINK_GROUP: PropertyGroup = { name: "Link", keys: ["link"], isMinor: true };
+
 const TRANSITION_GROUP: PropertyGroup = { name: "Transition", keys: ["key"], isMinor: true };
 
 const GROUPS: readonly PropertyGroup[] = [
@@ -108,6 +110,7 @@ const GROUPS: readonly PropertyGroup[] = [
     ],
   },
   TRANSFORM_GROUP,
+  LINK_GROUP,
   TRANSITION_GROUP,
 ];
 
@@ -154,6 +157,7 @@ const THREE_SCENE_GROUPS: readonly PropertyGroup[] = [
   },
   { name: "Appearance", keys: ["backgroundColor", "opacity"] },
   TRANSFORM_GROUP,
+  LINK_GROUP,
   TRANSITION_GROUP,
 ];
 
@@ -267,8 +271,9 @@ export function groupProperties(
     });
   const isInScene = isInThreeScene({ objectType });
   if (isInScene) {
-    // They turn around each axis instead
+    // They turn around each axis instead, and only the whole scene can be a link
     remaining.delete("rotation");
+    remaining.delete("link");
   }
   const definitions =
     objectType === "ThreeScene" ? THREE_SCENE_GROUPS : isInScene ? THREE_GROUPS : GROUPS;

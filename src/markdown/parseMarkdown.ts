@@ -1,5 +1,6 @@
 import { Lexer, lexer, type MarkedToken, type Token, type Tokens } from "marked";
 
+import { Link } from "../types/Link";
 import { TextParagraph } from "../types/TextParagraph";
 import { DEFAULT_TEXT_STYLE, TextStyle } from "../types/TextStyle";
 import { TextUnit } from "../types/TextUnit";
@@ -27,6 +28,9 @@ interface BlockContext {
   readonly listLevel: number;
   readonly style: Partial<TextStyle>;
 }
+
+/** Everything about a piece of text besides what it says */
+type UnitProps = Partial<Omit<TextUnit, "text">>;
 
 /** Widest that a digit usually is, as a multiple of the font size. */
 const DIGIT_WIDTH = 0.6;
@@ -139,18 +143,18 @@ export function parseMarkdown(source: string, props: ParseMarkdownProps = {}): T
     });
   }
 
-  function getRowUnits(cells: readonly Tokens.TableCell[], style: Partial<TextStyle>): TextUnit[] {
+  function getRowUnits(cells: readonly Tokens.TableCell[], style: UnitProps): TextUnit[] {
     return cells.flatMap((cell, index) => [
       ...(index > 0 ? [TextUnit(" | ", style)] : []),
       ...getInlineUnits(cell.tokens, style),
     ]);
   }
 
-  function getInlineUnits(tokens: readonly Token[], style: Partial<TextStyle>): TextUnit[] {
+  function getInlineUnits(tokens: readonly Token[], style: UnitProps): TextUnit[] {
     return tokens.flatMap((token) => getInline(token as MarkedToken, style));
   }
 
-  function getInline(token: MarkedToken, style: Partial<TextStyle>): TextUnit[] {
+  function getInline(token: MarkedToken, style: UnitProps): TextUnit[] {
     switch (token.type) {
       case "text":
         return token.tokens !== undefined
@@ -162,7 +166,10 @@ export function parseMarkdown(source: string, props: ParseMarkdownProps = {}): T
       case "em":
         return getInlineUnits(token.tokens, getStyle(style, theme.emphasis));
       case "link":
-        return getInlineUnits(token.tokens, getStyle(style, theme.link));
+        return getInlineUnits(token.tokens, {
+          ...getStyle(style, theme.link),
+          link: getLink(token.href),
+        });
       case "codespan":
         return [TextUnit(token.text.replace(/\n/g, " "), getStyle(style, theme.code))];
       case "br":
@@ -187,10 +194,7 @@ export function parseMarkdown(source: string, props: ParseMarkdownProps = {}): T
   }
 
   /** Returns a style with another applied on top of it. */
-  function getStyle(
-    style: Partial<TextStyle>,
-    { scale = 1, ...newStyle }: MarkdownTextStyle,
-  ): Partial<TextStyle> {
+  function getStyle(style: UnitProps, { scale = 1, ...newStyle }: MarkdownTextStyle): UnitProps {
     const combinedStyle = { ...style, ...newStyle };
     return scale === 1
       ? combinedStyle
@@ -198,11 +202,24 @@ export function parseMarkdown(source: string, props: ParseMarkdownProps = {}): T
   }
 }
 
-function getPlainUnits(text: string, style: Partial<TextStyle>): TextUnit[] {
+/** Returns where a link goes. Ones like `#key-results` go to the slide with that title. */
+function getLink(address: string): Link {
+  if (!address.startsWith("#")) {
+    return address;
+  }
+  try {
+    return { slide: decodeURIComponent(address.slice(1)) };
+  } catch {
+    // A title can have a percent sign that doesn't stand for anything
+    return { slide: address.slice(1) };
+  }
+}
+
+function getPlainUnits(text: string, style: UnitProps): TextUnit[] {
   return [TextUnit(text, style)];
 }
 
-function getCodeUnits(text: string, style: Partial<TextStyle>): TextUnit[] {
+function getCodeUnits(text: string, style: UnitProps): TextUnit[] {
   // Canvases draw a tab as a single space
   return getPlainUnits(text.replace(/\t/g, "  "), style);
 }

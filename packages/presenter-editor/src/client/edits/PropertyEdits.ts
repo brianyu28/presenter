@@ -8,6 +8,7 @@ import { getMovement } from "../canvas/handles";
 import type { Bounds, Point } from "../canvas/hitTesting";
 import type { Editor } from "../editor";
 import { createElement } from "../interface/dom";
+import { OMITTED_KEYS } from "../session/objectKinds";
 import { getAnimations, getHeldValue, getHolder, getObjectAtPath } from "../session/objects";
 import type { Session } from "../session/PresentationFrame";
 import type { SelectedObject } from "../session/Selection";
@@ -215,14 +216,14 @@ export class PropertyEdits {
   planOwnEdit(object: SlideObject, values: PropertyValues): PlannedEdit | null {
     const { session, source } = this.editor;
     const props = object as unknown as Record<string, unknown>;
-    // An object that doesn't have a key doesn't need anything to clear it
+    // An object that doesn't have a key or link doesn't need anything to clear it
     const entries = Object.entries(values).filter(
-      ([key, value]) => key !== "key" || value !== null || props[key] != null,
+      ([key, value]) => !OMITTED_KEYS.has(key) || value !== null || props[key] != null,
     );
     const targets = entries.map(([key, value]): Target => ({
       key,
       value,
-      isCleared: key === "key" && value === null,
+      isCleared: OMITTED_KEYS.has(key) && value === null,
       // Properties that hide an object are optional, and are 1 when all of it is showing
       currentValue: props[key] ?? 1,
       source: getPropertySource(
@@ -426,7 +427,7 @@ export class PropertyEdits {
           key,
           value,
           currentValue: source.getTarget(object, key).currentValue,
-          isCleared: key === "key" && value === null,
+          isCleared: OMITTED_KEYS.has(key) && value === null,
           source: source.getSource(object, key),
         })),
     ]);

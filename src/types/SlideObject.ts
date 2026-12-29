@@ -1,10 +1,11 @@
+import type { Link } from "./Link";
 import type { ObjectEventHandler } from "./ObjectEvent";
 import { ObjectType } from "./ObjectType";
 
 export interface SlideObject {
   /**
    * A screen-reader description included while the object is visible. An empty one leaves the object
-   * out, along with its `onClick` or `onDrag`.
+   * out for screen readers, along with its `link`, `onClick` or `onDrag`, which a mouse can still use.
    */
   readonly description: string | null;
   /**
@@ -13,6 +14,12 @@ export interface SlideObject {
    * within its slide, or within the group that it's in.
    */
   readonly key?: string | null;
+  /**
+   * Where clicking the object goes: a web address, which opens in a new tab, or a slide, like
+   * `{ slide: "Results" }`. PDFs and PowerPoint files have the link too. A path, like `/data.csv`,
+   * only works while presenting.
+   */
+  readonly link?: Link | null;
   readonly objectType: string;
   /**
    * Called when the object is clicked or tapped, or anything in it is, often to change a `Variable`.

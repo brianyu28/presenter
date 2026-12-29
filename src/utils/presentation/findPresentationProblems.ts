@@ -1,9 +1,11 @@
 import { isAroundObjects } from "../../computed/markedArea";
+import { isLiveValue } from "../../live/values/LiveValue";
 import type { Image } from "../../objects/Image";
 import type { Rectangle } from "../../objects/Rectangle";
 import type { Text } from "../../objects/Text";
 import { getPlainText } from "../../text/getPlainText";
 import { getTextContent } from "../../text/getTextContent";
+import { getLinkedUnits } from "../../text/getTextLinks";
 import { AnimationType } from "../../types/AnimationType";
 import { ObjectType } from "../../types/ObjectType";
 import { Presentation } from "../../types/Presentation";
@@ -11,13 +13,15 @@ import { Slide } from "../../types/Slide";
 import { SlideObject } from "../../types/SlideObject";
 import { isVariable } from "../../variables/Variable";
 import { getAnimationParts } from "../animate/getAnimationParts";
+import { findSlideIndex } from "../link/findSlideIndex";
+import { getProtocol, getUsableLink } from "../link/webAddress";
 import { getSlideBuildsDuration } from "../timeline/slideTiming";
 import { getSlideTransitionDuration } from "../transition/getSlideTransition";
 import { getContentLists } from "../transition/matchObjects";
 import { getImageUrlById } from "./getImageUrlById";
 import { getReferencedObjects } from "./getObjectChildren";
 import { getInitialObjectState } from "./getObjectState";
-import { getPresentationObjects } from "./getPresentationObjects";
+import { getObjectsBySlide, getPresentationObjects } from "./getPresentationObjects";
 import { getShownSlides } from "./getShownSlides";
 
 /** Something that's likely a mistake, which would otherwise have no visible explanation. */
@@ -36,6 +40,7 @@ export function* findPresentationProblems(
   yield* findMissingImages(presentation);
   yield* findMissingObjects(presentation);
   yield* findDuplicateKeys(presentation);
+  yield* findBrokenLinks(presentation);
   yield* findDuplicateShortcuts(presentation);
   yield* findLongBuilds(presentation);
   yield* findSoundtrackProblems(presentation);
@@ -101,6 +106,37 @@ function* findMissingObjects(presentation: Presentation): Generator<Presentation
         // What the object refers to without the animation was found already
         const changed = { ...object, ...{ from: null, to: null }, ...props } as SlideObject;
         yield* findMissingReferences(changed, index + 1);
+      }
+    }
+  }
+}
+
+/** Finds links to slides that don't exist, and to addresses like `example.com` that aren't whole. */
+function* findBrokenLinks(presentation: Presentation): Generator<PresentationProblem> {
+  // Objects are listed again each time they change, like when they move
+  const reported = new Set<unknown>();
+  for (const [slideIndex, objects] of getObjectsBySlide(presentation).entries()) {
+    for (const object of objects) {
+      for (const { link } of [object, ...getLinkedUnits(object)]) {
+        if (link == null || isLiveValue(link)) {
+          continue;
+        }
+        const problem =
+          typeof link !== "string"
+            ? findSlideIndex(presentation.slides, link.slide) === -1 &&
+              `slide ${JSON.stringify(link.slide)}, which isn't in the presentation.`
+            : getUsableLink(link) === null
+              ? `"${link}", which isn't a web address.`
+              : link.startsWith("#")
+                ? `"${link}", which opens the presentation again. For a slide, use { slide: "Title" }.`
+                : getProtocol(link) === null &&
+                  !/^[/.?]/.test(link) &&
+                  `"${link}", which needs to start with https:// to be a web address.`;
+        const id = typeof link === "string" ? `${slideIndex} ${object.objectType} ${link}` : link;
+        if (problem !== false && !reported.has(id)) {
+          reported.add(id);
+          yield { slideIndex, message: `${describeObject(object)} links to ${problem}` };
+        }
       }
     }
   }

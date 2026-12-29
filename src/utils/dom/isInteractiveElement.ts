@@ -6,6 +6,7 @@ export function isInteractiveElement(target: EventTarget | null): boolean {
   const element = target as HTMLElement;
   const tagName = element.tagName?.toLowerCase();
   if (
+    tagName === "a" ||
     tagName === "input" ||
     tagName === "textarea" ||
     tagName === "select" ||

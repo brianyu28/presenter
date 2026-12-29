@@ -1,7 +1,7 @@
 import { SlideObject } from "./SlideObject";
 
 export interface SlideLayerInfo {
-  /** Which slide it is, where the first one is 1. */
+  /** Which slide it is, where the first one is 1. In a `link`, slides are counted from 0. */
   readonly slideNumber: number;
   /** How many slides the presentation has. */
   readonly slideCount: number;

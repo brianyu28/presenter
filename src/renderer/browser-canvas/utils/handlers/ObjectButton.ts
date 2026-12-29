@@ -45,9 +45,9 @@ const NUDGES: Readonly<Record<string, readonly [x: number, y: number]>> = {
   ArrowDown: [0, 1],
 };
 
-/** An invisible button over an object, which calls the object's handlers. */
+/** An invisible button over an object or link, which calls the handlers or opens the link. */
 export class ObjectButton {
-  readonly element = document.createElement("button");
+  readonly element: HTMLElement;
   private object: SlideObject | null = null;
   /** The object's center, in the coordinates that it's in */
   private center = Position({ x: 0, y: 0 });
@@ -56,12 +56,19 @@ export class ObjectButton {
   private wasDragged = false;
 
   constructor(
+    /** Web addresses have real links, so that they can be copied or opened in another window */
+    type: "a" | "button",
     private readonly actions: HandlerActions,
     /** Returns where a pointer is on the slide. */
     private readonly locate: (event: MouseEvent) => Position,
   ) {
+    this.element = document.createElement(type);
     const { element } = this;
-    element.type = "button";
+    if (element instanceof HTMLButtonElement) {
+      element.type = "button";
+    } else {
+      Object.assign(element, { rel: "noopener", target: "_blank" });
+    }
     // Pressing it doesn't take the keyboard, so that arrow keys still change slides
     element.addEventListener("mousedown", (event) => event.preventDefault());
     element.addEventListener("pointerdown", (event) => this.handlePointerDown(event));
@@ -99,6 +106,11 @@ export class ObjectButton {
       borderRadius: object.objectType === ObjectType.CIRCLE ? "50%" : "",
       transform: `matrix(${matrix.join(", ")})`,
     });
+    const link = object.link ?? null;
+    if (typeof link === "string" && element.getAttribute("href") !== link) {
+      element.setAttribute("href", link);
+    }
+    element.role = link !== null && typeof link !== "string" ? "link" : null;
     element.toggleAttribute("data-drags", object.onDrag != null);
     if (element.getAttribute("aria-label") !== name) {
       element.setAttribute("aria-label", name);
@@ -158,9 +170,17 @@ export class ObjectButton {
   private handleClick(event: MouseEvent): void {
     // A click from the keyboard has no position
     const isPointer = event.detail > 0;
-    if (!(isPointer && this.wasDragged) && !this.actions.isPlaying()) {
+    if (isPointer && this.wasDragged) {
+      event.preventDefault();
+      return;
+    }
+    const { link, onClick } = this.object ?? {};
+    if (!this.actions.isPlaying()) {
       const point = isPointer ? this.getPoint(event) : this.center;
-      this.object?.onClick?.(this.createEvent(point, this.center));
+      onClick?.(this.createEvent(point, this.center));
+    }
+    if (link != null && typeof link !== "string") {
+      this.actions.goTo(link.slide, link.build);
     }
   }
 

@@ -22,7 +22,12 @@ const TEXT_CHOICES: Record<string, readonly string[]> = {
 };
 
 /** What the panel shows for properties that any kind of object can leave empty */
-const EMPTY_LABELS: Record<string, string> = { dashGap: "Same", key: "None", shadowFloorY: "None" };
+const EMPTY_LABELS: Record<string, string> = {
+  dashGap: "Same",
+  key: "None",
+  link: "None",
+  shadowFloorY: "None",
+};
 
 /** The ID of a list of fonts that the presentation uses, for suggestions */
 export const FONT_LIST_ID = "font-families";
@@ -84,10 +89,10 @@ export function createPropertyInput(
     return select;
   }
 
-  // Text that can be left out, like an object's key
+  // Text that can be left out, like an object's key or link
   if (
     emptyLabel !== undefined &&
-    (key === "key" || key === "match") &&
+    ["key", "link", "match"].includes(key) &&
     (value === null || typeof value === "string")
   ) {
     const input = createElement("input", {

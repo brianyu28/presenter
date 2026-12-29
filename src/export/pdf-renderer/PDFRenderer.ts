@@ -11,11 +11,12 @@ import { getKeySlideBuildIndices } from "../../utils/slide/getKeySlideBuildIndic
 import { createCanvasElement } from "../utils/createCanvasElement";
 import { createPath2D } from "../utils/createPath2D";
 import { loadSkiaCanvas } from "../utils/exportPackages";
+import { DrawnLink, getDrawnLinks } from "../utils/getDrawnLinks";
 import { getUnifiedContext } from "../utils/getUnifiedContext";
 import { loadPresentationImages } from "../utils/loadPresentationImages";
 import { PDFRendererProps } from "./types/PDFRendererProps";
 import { PDF_RENDERER_DEFAULT_STATE, PDFRendererState } from "./types/PDFRendererState";
-import { setPdfMetadata } from "./utils/setPdfMetadata";
+import { PdfLink, updatePdf } from "./utils/updatePdf";
 
 export class PDFRenderer {
   props: PDFRendererProps;
@@ -26,6 +27,7 @@ export class PDFRenderer {
     this.props = {
       presentation: Presentation(),
       author: null,
+      links: true,
       objectRenderers: {
         ...DEFAULT_OBJECT_RENDERERS,
         ...objectRenderers,
@@ -48,6 +50,8 @@ export class PDFRenderer {
     };
 
     const canvas = createCanvasElement(presentation.size);
+    const links: PdfLink[] = [];
+    let page = 0;
 
     for (let slideIndex = 0; slideIndex < presentation.slides.length; slideIndex++) {
       const slide = presentation.slides[slideIndex];
@@ -57,23 +61,27 @@ export class PDFRenderer {
 
       const keyBuildIndices = getKeySlideBuildIndices(slide);
       for (const buildIndex of keyBuildIndices) {
-        this.addPage(canvas, slideIndex, buildIndex);
+        const pageLinks = this.addPage(canvas, slideIndex, buildIndex);
+        links.push(...pageLinks.map((link) => ({ ...link, page })));
+        page++;
       }
     }
 
     await mkdir(path.dirname(filename), { recursive: true });
     const pdf = await canvas.toBuffer("pdf");
     const { author } = this.props;
-    await writeFile(filename, setPdfMetadata(pdf, { title: presentation.title, author }));
+    await writeFile(filename, updatePdf(pdf, { title: presentation.title, author, links }));
   }
 
-  addPage(canvas: Canvas, slideIndex: number, buildIndex: number): void {
-    const { objectRenderers, presentation } = this.props;
+  /** Adds a build as the next page, and returns the links on it. */
+  addPage(canvas: Canvas, slideIndex: number, buildIndex: number): DrawnLink[] {
+    const { links: hasLinks, objectRenderers, presentation } = this.props;
     const { imageById } = this.state;
     if (presentation.slides[slideIndex] === undefined) {
-      return;
+      return [];
     }
 
+    const links: DrawnLink[] = [];
     const { width, height } = presentation.size;
     drawSlide({
       ctx: getUnifiedContext(canvas.newPage(width, height)),
@@ -81,8 +89,14 @@ export class PDFRenderer {
       slideIndex,
       buildIndex,
       createPath2D,
+      handlers: hasLinks
+        ? {
+            add: (args) => links.push(...getDrawnLinks(args, presentation)),
+          }
+        : undefined,
       imageById,
       objectRenderers,
     });
+    return links;
   }
 }

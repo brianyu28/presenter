@@ -6,11 +6,11 @@ import { watchLiveValues } from "../../live/values/watchLiveValues";
 import type { NavigatorView } from "../../navigator/app/startNavigator";
 import { isNavigatorPage } from "../../navigator/link";
 import { NavigatorBridge } from "../../navigator/NavigatorBridge";
-import { BoundingBox } from "../../types/BoundingBox";
 import { Presentation } from "../../types/Presentation";
 import { Size } from "../../types/Size";
 import { SlideObject } from "../../types/SlideObject";
 import { waitAtMost } from "../../utils/core/waitAtMost";
+import { findSlideIndex } from "../../utils/link/findSlideIndex";
 import { createPresentationContainer } from "../../utils/presentation/createPresentationContainer";
 import { getImageLoadOrder } from "../../utils/presentation/getImageLoadOrder";
 import { getImageUrlById } from "../../utils/presentation/getImageUrlById";
@@ -91,7 +91,7 @@ export class BrowserCanvasRenderer {
   private buildTime: number | null = null;
   /** Text over the canvas that people can select, unless `textSelection` is off. */
   private textLayer: TextLayer | null = null;
-  /** What's clicked and dragged over the canvas, unless `interactive` is off. */
+  /** What's clicked and dragged over the canvas, unless `interactive` and `links` are off. */
   private handlerLayer: HandlerLayer | null = null;
   /** The deck's side of its navigator windows, for decks that fill their page. */
   private bridge: NavigatorBridge | null = null;
@@ -211,13 +211,21 @@ export class BrowserCanvasRenderer {
     if (this.props.renderResolution === undefined) {
       this.screenResolution.follow(canvas, presentation.size, () => this.refresh(), signal);
     }
-    if (this.props.interactive !== false) {
+    const { interactive = true, links = true } = this.props;
+    if (interactive || links) {
       const actions = {
         ...this.createActions(isFullBody ? null : container),
         isPlaying: () => this.state.currentAnimationId !== null,
         getVersion: () => this.variables.version,
       };
-      this.handlerLayer = new HandlerLayer(canvas, container, presentation.size, actions, signal);
+      this.handlerLayer = new HandlerLayer(
+        canvas,
+        container,
+        presentation.size,
+        { interactive, links },
+        actions,
+        signal,
+      );
     }
     if (this.props.textSelection !== false) {
       this.textLayer = new TextLayer(canvas, element, container, presentation.size, signal);
@@ -322,11 +330,8 @@ export class BrowserCanvasRenderer {
       next: () => this.next(),
       previous: () => this.previous(),
       goTo: (slide, build = 0) => {
-        const slideIndex =
-          typeof slide === "number"
-            ? slide
-            : presentation.slides.findIndex(({ title }) => title === slide);
-        if (presentation.slides[slideIndex] === undefined) {
+        const slideIndex = findSlideIndex(presentation.slides, slide);
+        if (slideIndex === -1) {
           console.warn(`Can't go to slide "${slide}", which isn't in the presentation.`);
         }
         // Following a link to the start keeps variables as they are, unlike starting over
@@ -565,7 +570,7 @@ export class BrowserCanvasRenderer {
         webViews?.startFrame({ slideIndex, buildIndex }, backgroundColor);
         handlers?.startFrame();
       }
-      textRecorder = textLayer && new TextRecorder(canvas, BoundingBox({ size }));
+      textRecorder = textLayer && new TextRecorder(canvas);
       try {
         drawSlide({
           ctx: {

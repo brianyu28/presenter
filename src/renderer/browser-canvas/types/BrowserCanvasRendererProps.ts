@@ -46,4 +46,7 @@ export interface BrowserCanvasRendererProps {
    * Whether objects with an `onClick` or `onDrag` can be clicked and dragged. Defaults to `true`.
    */
   readonly interactive?: boolean;
+
+  /** Whether each `link` of objects and text can be clicked. Defaults to `true`. */
+  readonly links?: boolean;
 }

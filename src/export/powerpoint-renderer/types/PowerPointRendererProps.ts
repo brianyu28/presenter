@@ -12,6 +12,9 @@ export interface PowerPointRendererProps {
    */
   readonly canvasObjectRenderers: Record<string, BrowserCanvasObjectRenderer<any>>;
 
+  /** Whether objects and text with a `link` can be clicked. Defaults to `true`. */
+  readonly links: boolean;
+
   readonly pixelsPerInch: number;
   readonly resourcePathPrefix: string;
 }

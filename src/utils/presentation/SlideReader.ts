@@ -14,6 +14,7 @@ import { getAnimationSchedule } from "../animate/getAnimationSchedule";
 import { animateObject } from "../animate/updateObjectStateWithAnimation";
 import { Affine, IDENTITY, invert, multiply, transformBox } from "../layout/affine";
 import { getObjectBounds } from "../layout/getObjectBounds";
+import { intersect } from "../layout/intersect";
 import { blendCurves } from "../objects/line/blendCurves";
 import {
   getCourseKeys,
@@ -296,15 +297,4 @@ function getFullScales({ slide, buildIndex, buildTime }: Moment): Map<SlideObjec
     }
   });
   return fullScales;
-}
-
-function intersect(a: BoundingBox, b: BoundingBox): BoundingBox {
-  const left = Math.max(a.origin.x, b.origin.x);
-  const top = Math.max(a.origin.y, b.origin.y);
-  const right = Math.min(a.origin.x + a.size.width, b.origin.x + b.size.width);
-  const bottom = Math.min(a.origin.y + a.size.height, b.origin.y + b.size.height);
-  return {
-    origin: { x: left, y: top },
-    size: { width: Math.max(0, right - left), height: Math.max(0, bottom - top) },
-  };
 }

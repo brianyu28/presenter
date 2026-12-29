@@ -1,6 +1,5 @@
 import { Mask } from "../../../../objects/Mask";
 import { Text } from "../../../../objects/Text";
-import { BoundingBox } from "../../../../types/BoundingBox";
 import { Presentation } from "../../../../types/Presentation";
 import { Size } from "../../../../types/Size";
 import { Slide } from "../../../../types/Slide";
@@ -28,7 +27,7 @@ function getCopiedText(objects: SlideObject[]): string {
       fontBoundingBoxDescent: 2,
     }),
   });
-  const recorder = new TextRecorder(canvas, BoundingBox({ size: SIZE }));
+  const recorder = new TextRecorder(canvas);
   drawSlide({
     ctx: { type: "browser", context } as unknown as UnifiedCanvasContext,
     presentation: Presentation({ size: SIZE, slides: [Slide({ objects })] }),
