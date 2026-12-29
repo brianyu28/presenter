@@ -21,6 +21,8 @@ export interface LaidOutColumn extends TableSpan {
   readonly title: string;
   readonly alignment: Alignment;
   readonly write: (value: number, decimals: number | null) => string;
+  readonly color: Color | null;
+  readonly backgroundColor: Color | null;
 }
 
 export interface LaidOutRow extends TableSpan {
@@ -205,12 +207,22 @@ export function getTableLayout(
     };
   });
   let x = 0;
-  const columns = tableColumns.map(({ key, title, alignment }, c): LaidOutColumn => {
+  const columns = tableColumns.map((column, c): LaidOutColumn => {
     const start = x;
     x += widths[c]!;
     const size = widths[c]!;
     const breaksWords = size < words[c]!;
-    return { key, title, alignment, write: writers[c]!, start, size, breaksWords };
+    return {
+      key: column.key,
+      title: column.title,
+      alignment: column.alignment,
+      write: writers[c]!,
+      color: column.color ?? null,
+      backgroundColor: column.backgroundColor ?? null,
+      start,
+      size,
+      breaksWords,
+    };
   });
   return {
     columns,

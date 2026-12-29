@@ -183,13 +183,21 @@ function drawTable(table: TableProps, ctx: Context): SlideObject[] {
     objects.push(...fill(0, 0, size.width, size.height, table.backgroundColor, 1));
   }
 
-  // Stripes and lines stay where they are while rows move over them
+  // Stripes, lines and the colors of columns stay where they are while rows move over them
   const slots = getSlots(layouts, size.height);
   if (table.stripeColor !== null) {
     for (const [i, { start, size: height, presence }] of slots.entries()) {
       if (i % 2 === 1) {
         objects.push(...fill(0, start, size.width, start + height, table.stripeColor, presence));
       }
+    }
+  }
+  for (const column of columns) {
+    const color = column.latest.backgroundColor;
+    if (color !== null) {
+      const right = column.start + column.size;
+      const opacity = getColumnOpacity(column);
+      objects.push(...fill(column.start, headerHeight, right, size.height, color, opacity));
     }
   }
   for (const row of rows) {
@@ -374,7 +382,7 @@ function drawTable(table: TableProps, ctx: Context): SlideObject[] {
         placeObject(cell, column, alignment, y, amount * opacity);
       } else if (cell !== null) {
         const text = typeof cell === "string" ? cell : write(cell, decimals);
-        const color = getRowColor(row.latest);
+        const color = getCellColor(row.latest, column.latest);
         drawText(text, column, restingWidth, alignment, y, amount * opacity, { color });
       }
     };
@@ -409,14 +417,24 @@ function drawTable(table: TableProps, ctx: Context): SlideObject[] {
     }
   }
 
-  function getRowColor({ color, backgroundColor }: LaidOutRow): Color {
-    if (color !== null || backgroundColor === null || backgroundColor.alpha < 0.5) {
-      return color ?? inks.text;
+  function getCellColor(row: LaidOutRow, column: LaidOutColumn): Color {
+    if (row.color !== null) {
+      return row.color;
     }
-    // The table's own color is kept if it's light on dark, or dark on light
-    const isTextLight = getReadableColor(inks.text) !== Color.WHITE;
+    // A column's text color is chosen for its own background, which a row's can cover
+    const isRowFilled = row.backgroundColor !== null && row.backgroundColor.alpha >= 0.5;
+    if (column.color !== null && !isRowFilled) {
+      return column.color;
+    }
+    const color = column.color ?? inks.text;
+    const backgroundColor = isRowFilled ? row.backgroundColor : column.backgroundColor;
+    if (backgroundColor === null || backgroundColor.alpha < 0.5) {
+      return color;
+    }
+    // The color is kept if it's light on dark, or dark on light
+    const isTextLight = getReadableColor(color) !== Color.WHITE;
     const readable = getReadableColor(backgroundColor);
-    return isTextLight === (readable === Color.WHITE) ? inks.text : readable;
+    return isTextLight === (readable === Color.WHITE) ? color : readable;
   }
 
   function placeObject(

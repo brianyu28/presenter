@@ -16,6 +16,10 @@ export interface TableColumn {
   readonly alignment?: Alignment;
   /** How to write the column's numbers. */
   readonly format?: NumberFormat | ((value: number) => string);
+  /** The color behind the column's cells, not counting its title. A row's own color covers it. */
+  readonly backgroundColor?: Color;
+  /** The color of text in the column's cells, for rows that don't have their own. */
+  readonly color?: Color;
 }
 
 export interface TableRow {
