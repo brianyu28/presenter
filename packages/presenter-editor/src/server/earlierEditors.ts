@@ -8,6 +8,7 @@ import { compareReleases, MINIMUM_VERSION, readPresenterVersion } from "./versio
  * presentation. Each points to a minor version, so that it runs that line's newest patch.
  */
 const EARLIER_EDITORS: readonly { readonly below: string; readonly editor: string }[] = [
+  { below: "0.20", editor: "0.11" },
   { below: "0.13", editor: "0.2" },
 ];
 

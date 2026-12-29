@@ -4,7 +4,7 @@ A visual editor for [Presenter.js](https://presenter.js.org) presentations. Add 
 
 ## Get Started
 
-From a presentation's directory, for a presentation that uses Presenter.js 0.13 or later:
+From a presentation's directory, for a presentation that uses Presenter.js 0.20 or later:
 
 ```bash
 npx presenter-editor

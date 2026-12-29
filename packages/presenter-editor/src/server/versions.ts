@@ -10,7 +10,7 @@ export const EDITOR_VERSION = __EDITOR_VERSION__;
  * The first version of Presenter.js that tells the editor enough about what it's drawing. When
  * raising it, add the editor that older presentations should use to `EARLIER_EDITORS`.
  */
-export const MINIMUM_VERSION = "0.13";
+export const MINIMUM_VERSION = "0.20";
 
 /** Returns the version of Presenter.js that a presentation has installed, if it has one. */
 export function readPresenterVersion(root: string): string | null {
