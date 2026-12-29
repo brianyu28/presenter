@@ -22,6 +22,13 @@ export interface SlideObject {
   /** Called as the object is dragged, for each place that the pointer goes. */
   readonly onDrag?: ObjectEventHandler | null;
   readonly opacity: number;
+  /**
+   * How far it's turned clockwise around its center, in degrees. A `Group` turns around a point of
+   * its own, and objects in 3D scenes have `rotationX`, `rotationY` and `rotationZ` instead.
+   */
+  readonly rotation: number;
+  /** How much it's enlarged, from its anchor if it has one, or else from its center. */
+  readonly scale: number;
 }
 
 export function SlideObject<T>(props: Partial<SlideObject> & T): SlideObject & T {
@@ -29,6 +36,8 @@ export function SlideObject<T>(props: Partial<SlideObject> & T): SlideObject & T
     description: null,
     objectType: ObjectType.SLIDE_OBJECT,
     opacity: 1,
+    rotation: 0,
+    scale: 1,
     ...props,
   };
 }

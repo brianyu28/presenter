@@ -8,10 +8,10 @@ import { Position } from "../../types/Position";
 import { Size } from "../../types/Size";
 import { SlideObject } from "../../types/SlideObject";
 import { getMorphState } from "../animate/morphState";
-import { getGroupTransform } from "../objects/group/groupLayout";
-import { getObjectKind } from "../objects/objectKinds";
+import { getObjectKind, getObjectPlace } from "../objects/objectKinds";
 import { IDENTITY, transformBox } from "./affine";
 import { getUnion } from "./getUnion";
+import { getOuterBox } from "./objectPlace";
 
 /**
  * Returns a box that nothing in some objects is drawn outside of, including their strokes, or `null`
@@ -28,22 +28,32 @@ export function getDrawnBox(
 
 function getObjectBox(originalObject: SlideObject, options: ExpandOptions): BoundingBox | null {
   const object = options.getCurrentObject(originalObject) ?? resolveLiveProps(originalObject);
+  // What it morphs from can be anywhere
   if (getMorphState(object) !== null) {
     return null;
   }
+  const box = getOwnDrawnBox(object, options, originalObject);
+  return box && getOuterBox(getObjectPlace(object, options, originalObject), box);
+}
+
+/** Returns the same for one object as it is now, in the coordinates that it's drawn with. */
+export function getOwnDrawnBox(
+  object: SlideObject,
+  options: ExpandOptions,
+  originalObject: SlideObject,
+): BoundingBox | null {
   if (isComputedObject(object)) {
     return getDrawnBox(expandComputedObject(originalObject, object, options), options);
   }
   if (object.objectType === ObjectType.GROUP) {
-    const group = object as Group;
-    const box = getDrawnBox(group.objects, options);
-    return box && transformBox(getGroupTransform(group, options), box);
+    return getDrawnBox((object as Group).objects, options);
   }
-
-  const kind = getObjectKind(object);
-  const box = kind?.getOverflow && kind.getBounds(object, options, originalObject);
-  const overflow = box && kind.getOverflow(object, options, originalObject);
-  return box && overflow != null ? expandBox(box, overflow) : null;
+  const overflow = getObjectKind(object)?.getOverflow?.(object, options, originalObject) ?? null;
+  if (overflow === null) {
+    return null;
+  }
+  const box = getObjectPlace(object, options, originalObject).getBox();
+  return box && expandBox(box, overflow);
 }
 
 function expandBox(box: BoundingBox, distance: number): BoundingBox {

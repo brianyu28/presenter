@@ -6,8 +6,9 @@ import { getTextBox } from "../text/getTextBox";
 import type { BoundingBox } from "../types/BoundingBox";
 import { Size } from "../types/Size";
 import { SlideObject } from "../types/SlideObject";
-import { Affine, IDENTITY, transformBox } from "../utils/layout/affine";
+import { Affine, IDENTITY, multiply, transformBox } from "../utils/layout/affine";
 import { getObjectBounds } from "../utils/layout/getObjectBounds";
+import { getObjectPlace } from "../utils/objects/objectKinds";
 import { variableStore, VariableValues } from "../variables/variableStore";
 import { ComputedObject, ComputedObjectContext, getObjectDefinition } from "./defineObject";
 import { getDrawingVersion } from "./drawingVersion";
@@ -111,9 +112,12 @@ export function expandComputedObject(
       const state = getState(text);
       const measured = getPhraseBounds(state, target, options.ctx);
       const bounds = options.movePhraseBounds?.(measured, state) ?? measured;
+      const place = getObjectPlace(state, options, text);
       const transform =
         options.getTransform === undefined ? IDENTITY : options.getTransform(text, originalObject);
-      return transform === null ? [] : bounds.map((box) => transformBox(transform, box));
+      return transform === null
+        ? []
+        : bounds.map((box) => transformBox(multiply(transform, place.transform), box));
     },
     stateOf: (other) => getSettledObject(getState(other)),
     memo: <T>(key: string, deps: readonly unknown[], calculate: () => T): T => {

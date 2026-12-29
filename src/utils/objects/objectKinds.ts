@@ -29,20 +29,21 @@ import { getBoundingBox } from "../layout/getBoundingBox";
 import { getLineBoundingBox } from "../layout/getLineBoundingBox";
 import { getObjectBounds } from "../layout/getObjectBounds";
 import { getUnion } from "../layout/getUnion";
+import { getPlaceFromBox, ObjectPlace } from "../layout/objectPlace";
 import { animateEquation, getEquationBounds } from "./equation/equationTransition";
-import { getGroupBounds } from "./group/groupLayout";
+import { getGroupPlace } from "./group/groupLayout";
 import { animateImage, getImageSize } from "./image/imageSize";
 import { animateLine, isConnectedLine } from "./line/connectedLines";
 import { getPathOverflow, MAX_CORNER_REACH } from "./path/getPathOverflow";
 
 /** What sets a kind of object apart from the others, besides how it's drawn. */
 interface ObjectKind {
-  /** Returns the box that it's drawn in, or `null` if its size isn't known. */
-  readonly getBounds: (
+  /** Returns where it's drawn, and how it's turned and scaled. */
+  readonly getPlace: (
     object: any,
     options: ExpandOptions,
     originalObject: SlideObject,
-  ) => BoundingBox | null;
+  ) => ObjectPlace;
 
   /** Returns the furthest that it can be drawn past its box, or `null` if that isn't known. */
   readonly getOverflow?: (
@@ -80,31 +81,64 @@ export interface ObjectLoad {
   readonly load: () => Promise<unknown>;
 }
 
-const BOX: ObjectKind = {
-  getBounds: ({ x, y, anchor, width, height }: Rectangle) =>
-    getBoundingBox(Position({ x, y }), anchor, Size({ width, height })),
-};
+/** Returns the box that an object is drawn in, before it's turned and scaled, if that's known. */
+type GetBox = (
+  object: any,
+  options: ExpandOptions,
+  originalObject: SlideObject,
+) => BoundingBox | null;
+
+/**
+ * Places objects that are turned and scaled like most are. `hasOwn` returns whether an object uses
+ * one of the properties for something else, which is left to whatever draws it.
+ */
+function placeBox(
+  getBox: GetBox,
+  hasOwn: (object: any, key: "rotation" | "scale") => boolean = () => false,
+): ObjectKind["getPlace"] {
+  return (object: SlideObject, options, originalObject) => {
+    const getShared = (key: "rotation" | "scale", unchanged: number) =>
+      hasOwn(object, key) ? unchanged : (object[key] ?? unchanged);
+    return getPlaceFromBox(
+      object,
+      {
+        rotation: options.ignoresRotation ? 0 : getShared("rotation", 0),
+        scale: getShared("scale", 1),
+      },
+      () => getBox(object, options, originalObject),
+    );
+  };
+}
+
+const getAnchoredBox = ({ x, y, anchor, width, height }: Rectangle) =>
+  getBoundingBox(Position({ x, y }), anchor, Size({ width, height }));
+
+const BOX: ObjectKind = { getPlace: placeBox(getAnchoredBox) };
 const LINE: ObjectKind = {
-  getBounds: (line: Line) =>
+  getPlace: placeBox((line: Line) =>
     // What a line is connected to is still being measured, if its ends aren't known
     isConnectedLine(line)
       ? null
       : getLineBoundingBox(line.startX, line.startY, line.endX, line.endY),
+  ),
   animate: animateLine,
   contentKeys: ["from", "to", "fromAnchor", "toAnchor"],
 };
 const getNoOverflow = () => 0;
 const getStrokeOverflow = ({ strokeWidth }: Rectangle | Circle) => strokeWidth;
-const UNDRAWN: ObjectKind = { getBounds: () => null };
+const UNDRAWN: ObjectKind = { getPlace: placeBox(() => null) };
 const THREE_OBJECT: ObjectKind = { ...UNDRAWN, isContainer: true };
 
 const COMPUTED_OBJECT: ObjectKind = {
-  getBounds: (object: ComputedObject<object>, options, originalObject) =>
-    getUnion(
-      expandComputedObject(originalObject, object, options).map((child) =>
-        getObjectBounds(options.getCurrentObject(child) ?? child, options),
+  getPlace: placeBox(
+    (object: ComputedObject<object>, options, originalObject) =>
+      getUnion(
+        expandComputedObject(originalObject, object, options).map((child) =>
+          getObjectBounds(options.getCurrentObject(child) ?? child, options),
+        ),
       ),
-    ),
+    (object: ComputedObject<object>, key) => key in getObjectDefinition(object).defaults,
+  ),
   animate: animateComputedObject,
   getLoad: (object: ComputedObject<object>) => {
     const { loader } = getObjectDefinition(object);
@@ -120,12 +154,13 @@ const OBJECT_KINDS: Readonly<Record<ObjectType | ThreeObjectType, ObjectKind>> =
     getOverflow: ({ arrowheadSize, width }: Arrow) => arrowheadSize + 2 * width,
   },
   [ObjectType.CIRCLE]: {
-    getBounds: ({ x, y, anchor, radius }: Circle) =>
+    getPlace: placeBox(({ x, y, anchor, radius }: Circle) =>
       getBoundingBox(Position({ x, y }), anchor, Size({ width: radius * 2, height: radius * 2 })),
+    ),
     getOverflow: getStrokeOverflow,
   },
   [ObjectType.EQUATION]: {
-    getBounds: getEquationBounds,
+    getPlace: placeBox(getEquationBounds),
     animate: animateEquation,
     getLoad: ({ typesetter, latex, display }: Equation) => ({
       loader: typesetter,
@@ -133,12 +168,12 @@ const OBJECT_KINDS: Readonly<Record<ObjectType | ThreeObjectType, ObjectKind>> =
     }),
     contentKeys: ["latex", "display", "typesetter"],
   },
-  [ObjectType.GROUP]: { getBounds: getGroupBounds, isContainer: true },
+  [ObjectType.GROUP]: { getPlace: getGroupPlace, isContainer: true },
   [ObjectType.IMAGE]: {
-    getBounds: (image: Image, { imageById }) => {
+    getPlace: placeBox((image: Image, { imageById }) => {
       const size = getImageSize(image, imageById);
       return size && getBoundingBox(Position({ x: image.x, y: image.y }), image.anchor, size);
-    },
+    }),
     getOverflow: getNoOverflow,
     animate: animateImage,
     // The size that an image leaves out comes from its file
@@ -154,8 +189,9 @@ const OBJECT_KINDS: Readonly<Record<ObjectType | ThreeObjectType, ObjectKind>> =
     contentKeys: ["path"],
   },
   [ObjectType.POLYGON]: {
-    getBounds: ({ points }: Polygon) =>
+    getPlace: placeBox(({ points }: Polygon) =>
       getUnion(points.map((origin) => ({ origin, size: Size({ width: 0, height: 0 }) }))),
+    ),
     getOverflow: ({ strokeWidth }: Polygon) => strokeWidth * MAX_CORNER_REACH,
     animate: animatePolygon,
     contentKeys: ["points"],
@@ -165,7 +201,7 @@ const OBJECT_KINDS: Readonly<Record<ObjectType | ThreeObjectType, ObjectKind>> =
   [ObjectType.SPOTLIGHT]: BOX,
   [ObjectType.SVG]: { ...BOX, getImage: ({ svg }: SVG) => svg, getOverflow: getNoOverflow },
   [ObjectType.TEXT]: {
-    getBounds: (text: Text, { ctx }) => getTextBox(text, ctx).bounds,
+    getPlace: placeBox((text: Text, { ctx }) => getTextBox(text, ctx).bounds),
     // Letters can reach past their lines, and lines past a box that's too small for them
     getOverflow: (text: Text, { ctx }) => {
       const { block, bounds, style } = getTextBox(text, ctx);
@@ -216,4 +252,14 @@ export function getObjectKind(object: SlideObject): ObjectKind | undefined {
   return isComputedObject(object)
     ? COMPUTED_OBJECT
     : OBJECT_KINDS[object.objectType as keyof typeof OBJECT_KINDS];
+}
+
+/** Returns where an object is drawn, and how it's turned and scaled, unless it has a custom renderer. */
+export function getObjectPlace(
+  object: SlideObject,
+  options: ExpandOptions,
+  originalObject: SlideObject = object,
+): ObjectPlace {
+  const { getPlace } = getObjectKind(object) ?? UNDRAWN;
+  return getPlace(object, options, originalObject);
 }

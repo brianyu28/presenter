@@ -6,20 +6,16 @@ import { resolveLiveProps, resolveObjectState } from "../../live/values/resolveL
 import type { Arrow } from "../../objects/Arrow";
 import type { Group } from "../../objects/Group";
 import type { Line } from "../../objects/Line";
-import type { Mask } from "../../objects/Mask";
 import { BoundingBox } from "../../types/BoundingBox";
 import { ObjectType } from "../../types/ObjectType";
-import { Position } from "../../types/Position";
-import { Size } from "../../types/Size";
 import { Slide } from "../../types/Slide";
 import { SlideObject } from "../../types/SlideObject";
 import { getAnimationSchedule } from "../animate/getAnimationSchedule";
 import { animateObject } from "../animate/updateObjectStateWithAnimation";
 import { Affine, IDENTITY, invert, multiply, transformBox } from "../layout/affine";
-import { getBoundingBox } from "../layout/getBoundingBox";
 import { getObjectBounds } from "../layout/getObjectBounds";
-import { getGroupTransform } from "../objects/group/groupLayout";
 import { getLineEnds, HeldPosition, isConnectedLine } from "../objects/line/connectedLines";
+import { getObjectPlace } from "../objects/objectKinds";
 import { getObjectState } from "./getObjectState";
 
 type GetCurrentObject = ExpandOptions["getCurrentObject"];
@@ -89,10 +85,8 @@ export class SlideReader {
         // The groups that both are in make no difference
         .filter((parent) => !otherList.includes(parent))
         .map((parent) => {
-          const group = (getCurrentObject(parent) ?? parent) as Group;
-          return group.objectType === ObjectType.GROUP
-            ? getGroupTransform(group, { ...this.args, getCurrentObject })
-            : IDENTITY;
+          const options = { ...this.args, getCurrentObject };
+          return getObjectPlace(getCurrentObject(parent) ?? parent, options, parent).transform;
         })
         .reduce((inner, outer) => multiply(outer, inner), IDENTITY);
     const inward = invert(getOutward(otherParents, parents));
@@ -133,11 +127,8 @@ export class SlideReader {
       if (shared.includes(parent) || mask?.objectType !== ObjectType.MASK || transform === null) {
         continue;
       }
-      const { anchor, height, width, x, y } = mask as Mask;
-      const box = transformBox(
-        transform,
-        getBoundingBox(Position({ x, y }), anchor, Size({ width, height })),
-      );
+      const options = { ...this.args, getCurrentObject: this.getCurrentObject };
+      const box = transformBox(transform, getObjectBounds(mask, options, parent)!);
       clip = clip === null ? box : intersect(clip, box);
     }
     return clip;

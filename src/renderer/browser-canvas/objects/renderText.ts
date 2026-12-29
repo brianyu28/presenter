@@ -9,7 +9,7 @@ import { getTextStyleFromText } from "../../../text/getTextStyleFromText";
 import { setContextWithTextStyle } from "../../../text/setContextWithTextStyle";
 import { Anchor } from "../../../types/Anchor";
 import { getRgbStringForColor } from "../../../utils/color/getRgbStringForColor";
-import { getDrawnBox } from "../../../utils/layout/getDrawnBox";
+import { getOwnDrawnBox } from "../../../utils/layout/getDrawnBox";
 import { BrowserCanvasObjectRenderer } from "../types/BrowserCanvasObjectRenderer";
 import { UnifiedCanvasContext } from "../types/UnifiedCanvasContext";
 import { drawWithOpacity } from "../utils/drawWithOpacity";
@@ -31,7 +31,7 @@ export const renderText: BrowserCanvasObjectRenderer<Text> = (args) => {
 
   // Everything shares an opacity, so that the box doesn't show through partly transparent text, and
   // the lines through text aren't darker where they cross its letters
-  const getBox = () => getDrawnBox([originalObject], args);
+  const getBox = () => getOwnDrawnBox(args.object, args, originalObject);
   drawWithOpacity(ctx, targetOpacity, getBox, (ctx, opacity) => {
     const { backgroundColor, borderColor, borderWidth, cornerRadius } = box.style;
     if (isBoxVisible) {

@@ -94,7 +94,7 @@ export class TextEditor {
       return;
     }
 
-    const { a, b } = drawing.transform;
+    const { a, b } = drawing.drawnTransform;
     const canvasScale = stage.getCanvasScale();
     const scale = canvasScale * Math.hypot(a, b);
     const baseStyle = Object.fromEntries(

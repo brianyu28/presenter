@@ -11,6 +11,8 @@ import { BoundingBox } from "../../types/BoundingBox";
 import { Presentation } from "../../types/Presentation";
 import { Size } from "../../types/Size";
 import { SlideObject } from "../../types/SlideObject";
+import { isFlat } from "../../utils/layout/affine";
+import { getObjectPlace } from "../../utils/objects/objectKinds";
 import { getImageUrlById } from "../../utils/presentation/getImageUrlById";
 import { prepareObjects } from "../../utils/presentation/prepareObjects";
 import { SlideReader } from "../../utils/presentation/SlideReader";
@@ -34,6 +36,7 @@ import {
 import { correctPowerPointFile } from "./utils/correctPowerPointFile";
 import { DEFAULT_OBJECT_RENDERERS, renderObjectAsImage } from "./utils/defaultObjectRenderers";
 import { getContentBounds } from "./utils/getContentBounds";
+import { getInnerTransform } from "./utils/getInnerTransform";
 import { getPlainNotes } from "./utils/getPlainNotes";
 import { getPptxBounds } from "./utils/getPptxBounds";
 import { getPptxFillColor } from "./utils/getPptxFillColor";
@@ -237,6 +240,21 @@ export class PowerPointRenderer {
       transform: ObjectTransform,
       opacity: number,
     ) {
+      const { transform: ownTransform } = getObjectPlace(
+        currentObject,
+        { ctx: context, getCurrentObject, getTransform, imageById, slideSize: presentation.size },
+        object,
+      );
+      // One shrunk to nothing isn't shown, though text with a size of 0 would get PowerPoint's own
+      if (isFlat(ownTransform)) {
+        return;
+      }
+      const innerTransform = getInnerTransform(ownTransform, transform);
+      if (innerTransform === null) {
+        renderAsImage(object, transform, opacity);
+        return;
+      }
+
       objectRenderer({
         ctx: context,
         getCurrentObject,
@@ -248,11 +266,17 @@ export class PowerPointRenderer {
         opacity,
         pixelsPerInch,
         powerpoint,
-        renderAsImage,
+        // Drawing the object itself scales it already
+        renderAsImage: (other, otherTransform, otherOpacity) =>
+          renderAsImage(
+            other,
+            other === object || other === currentObject ? transform : otherTransform,
+            otherOpacity,
+          ),
         renderObject,
         slide: pptxSlide,
         slideSize: presentation.size,
-        transform,
+        transform: innerTransform,
       });
     }
 

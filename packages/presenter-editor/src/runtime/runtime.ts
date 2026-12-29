@@ -25,8 +25,10 @@ export interface Drawing {
   readonly args: DrawArgs;
   readonly draw: ObjectRenderer;
   readonly parent: SlideObject | null;
-  /** From the object's coordinates to the slide's */
+  /** From the coordinates that the object is in to the slide's */
   readonly transform: DOMMatrix;
+  /** From the coordinates that it's drawn with, which are also turned and scaled with it */
+  readonly drawnTransform: DOMMatrix;
 }
 
 export interface HelperCall {
@@ -210,9 +212,14 @@ export class Runtime {
     }
     // The canvas can have more or fewer pixels than the slide
     const scale = args.slideSize.width / ctx.context.canvas.width;
-    transform = new DOMMatrix().scale(scale).multiply(transform);
+    const drawnTransform = new DOMMatrix().scale(scale).multiply(transform);
+    // Before Presenter.js had `place`, objects were turned and scaled as they were drawn
+    const { place } = args as Partial<DrawArgs>;
+    transform = place
+      ? drawnTransform.multiply(new DOMMatrix([...place.transform]).inverse())
+      : drawnTransform;
     const parent = this.activeObjects.at(-1) ?? null;
-    this.drawings.set(object, { args, draw, parent, transform });
+    this.drawings.set(object, { args, draw, parent, transform, drawnTransform });
     this.activeObjects.push(object);
     try {
       draw(args);

@@ -6,6 +6,8 @@ export interface ThreeMesh extends SlideObject {
   readonly x: number;
   readonly y: number;
   readonly z: number;
+  /** Not used, since meshes turn around each axis with the properties below. */
+  readonly rotation: 0;
   readonly rotationX: number;
   readonly rotationY: number;
   readonly rotationZ: number;

@@ -15,6 +15,7 @@ export interface Group extends SlideObject {
   readonly rotateOriginPreviewSize: number;
   readonly rotateOriginX: number;
   readonly rotateOriginY: number;
+  /** How far it's turned around its rotation origin, which is where its own `0, 0` is by default. */
   readonly rotation: number;
   readonly skewOriginPreviewSize: number;
   readonly skewOriginX: number;
@@ -22,7 +23,6 @@ export interface Group extends SlideObject {
   readonly skewX: number;
   readonly skewY: number;
   readonly previewColor: Color | null;
-  readonly scale: number;
   readonly scaleX: number;
   readonly scaleY: number;
   /** `null` fits the contents as they are now, so the group can move when they do. */
@@ -59,13 +59,11 @@ export function Group(
     rotateOriginPreviewSize: 0,
     rotateOriginX: 0,
     rotateOriginY: 0,
-    rotation: 0,
     skewOriginPreviewSize: 0,
     skewOriginX: 0,
     skewOriginY: 0,
     skewX: 0,
     skewY: 0,
-    scale: 1,
     scaleX: 1,
     scaleY: 1,
     width: 0,

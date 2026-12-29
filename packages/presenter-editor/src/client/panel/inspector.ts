@@ -13,6 +13,21 @@ interface PropertyGroup {
   readonly objectType?: string;
 }
 
+const TRANSFORM_GROUP: PropertyGroup = {
+  name: "Transform",
+  keys: ["rotation", "scale", "scaleX", "scaleY", "skewX", "skewY"],
+  minorKeys: [
+    "rotateOriginX",
+    "rotateOriginY",
+    "skewOriginX",
+    "skewOriginY",
+    "rotateOriginPreviewSize",
+    "skewOriginPreviewSize",
+    "previewColor",
+  ],
+  isMinor: true,
+};
+
 const TRANSITION_GROUP: PropertyGroup = { name: "Transition", keys: ["key"], isMinor: true };
 
 const GROUPS: readonly PropertyGroup[] = [
@@ -87,20 +102,7 @@ const GROUPS: readonly PropertyGroup[] = [
       "pathLength",
     ],
   },
-  {
-    name: "Transform",
-    keys: ["rotation", "scale", "scaleX", "scaleY", "skewX", "skewY"],
-    minorKeys: [
-      "rotateOriginX",
-      "rotateOriginY",
-      "skewOriginX",
-      "skewOriginY",
-      "rotateOriginPreviewSize",
-      "skewOriginPreviewSize",
-      "previewColor",
-    ],
-    isMinor: true,
-  },
+  TRANSFORM_GROUP,
   TRANSITION_GROUP,
 ];
 
@@ -146,6 +148,7 @@ const THREE_SCENE_GROUPS: readonly PropertyGroup[] = [
     ],
   },
   { name: "Appearance", keys: ["backgroundColor", "opacity"] },
+  TRANSFORM_GROUP,
   TRANSITION_GROUP,
 ];
 
@@ -253,12 +256,13 @@ export function groupProperties(
       remaining.delete(key);
       return [[key, value]];
     });
+  const isInScene = isInThreeScene({ objectType });
+  if (isInScene) {
+    // They turn around each axis instead
+    remaining.delete("rotation");
+  }
   const definitions =
-    objectType === "ThreeScene"
-      ? THREE_SCENE_GROUPS
-      : isInThreeScene({ objectType })
-        ? THREE_GROUPS
-        : GROUPS;
+    objectType === "ThreeScene" ? THREE_SCENE_GROUPS : isInScene ? THREE_GROUPS : GROUPS;
   const groups = definitions
     .filter((group) => group.objectType === undefined || group.objectType === objectType)
     .map(({ isMinor = false, keys, minorKeys = [], name }) => {

@@ -1,5 +1,5 @@
 import { Arrow } from "../../../objects/Arrow";
-import { getDrawnBox } from "../../../utils/layout/getDrawnBox";
+import { getOwnDrawnBox } from "../../../utils/layout/getDrawnBox";
 import { getArrowPoints } from "../../../utils/objects/arrow/getArrowPoints";
 import { BrowserCanvasObjectRenderer } from "../types/BrowserCanvasObjectRenderer";
 import { drawStroke } from "../utils/drawStroke";
@@ -18,7 +18,7 @@ export const renderArrow: BrowserCanvasObjectRenderer<Arrow> = (args) => {
 
   // The arrowhead overlaps the end of the line, so apply the color's transparency to both together
   const color = { ...arrow.color, alpha: 1 };
-  const getBox = () => getDrawnBox([originalObject], args);
+  const getBox = () => getOwnDrawnBox(args.object, args, originalObject);
   drawWithOpacity(ctx, targetOpacity * arrow.color.alpha, getBox, (ctx, opacity) => {
     // Dashes are placed along the whole arrow, so that they stay in place as it's drawn
     const isDashed = arrow.dashLength > 0;

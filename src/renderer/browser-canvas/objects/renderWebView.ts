@@ -35,9 +35,7 @@ export const renderWebView: BrowserCanvasObjectRenderer<WebView> = ({
   const opacity = parentOpacity * view.opacity;
 
   context.save();
-  context.translate(origin.x + size.width / 2, origin.y + size.height / 2);
-  context.rotate((view.rotation * Math.PI) / 180);
-  context.translate(-size.width / 2, -size.height / 2);
+  context.translate(origin.x, origin.y);
 
   const getPath = () =>
     getRoundedRectanglePath(

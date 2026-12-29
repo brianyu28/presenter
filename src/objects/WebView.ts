@@ -58,10 +58,6 @@ export interface WebView extends SlideObject {
    * a page that was clicked keeps it until something outside it is clicked.
    */
   readonly releaseKeyboard: boolean;
-  /** How far it's turned around its center, in degrees. */
-  readonly rotation: number;
-  /** How much to enlarge what's inside, which leaves the box the same size. */
-  readonly scale: number;
   readonly strokeColor: Color;
   /** The width of a border inside the box's edges. */
   readonly strokeWidth: number;
@@ -70,6 +66,11 @@ export interface WebView extends SlideObject {
   readonly width: number;
   readonly x: number;
   readonly y: number;
+  /**
+   * How much to enlarge what's inside, like a browser's zoom, which leaves the box the same size.
+   * `scale` enlarges the box and everything in it.
+   */
+  readonly zoom: number;
 }
 
 export function WebView(props: LiveProps<WebView> | null = null): WebView {
@@ -85,14 +86,13 @@ export function WebView(props: LiveProps<WebView> | null = null): WebView {
     pointerEvents: "auto",
     poster: null,
     releaseKeyboard: false,
-    rotation: 0,
-    scale: 1,
     strokeColor: DEFAULT_COLOR,
     strokeWidth: 0,
     url: null,
     width: 1000,
     x: 0,
     y: 0,
+    zoom: 1,
     ...defined(props as Partial<WebView> | null),
   });
 }

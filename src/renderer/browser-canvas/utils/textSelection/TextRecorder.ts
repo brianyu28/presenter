@@ -11,8 +11,7 @@ import { Position } from "../../../../types/Position";
 import { Size } from "../../../../types/Size";
 import { SlideObject } from "../../../../types/SlideObject";
 import { TextUnit } from "../../../../types/TextUnit";
-import { Affine, multiply, transformBox } from "../../../../utils/layout/affine";
-import { getObjectBounds } from "../../../../utils/layout/getObjectBounds";
+import { Affine, isFlat, multiply, transformBox } from "../../../../utils/layout/affine";
 import { isOverlapping } from "../../../../utils/layout/isOverlapping";
 import {
   BrowserCanvasObjectRenderer,
@@ -67,11 +66,11 @@ export class TextRecorder {
       ...(renderMask && {
         [ObjectType.MASK]: (args: BrowserCanvasObjectRendererArgs<Mask>) => {
           const outerBox = this.visibleBox;
-          const bounds = getObjectBounds(args.object, args, args.originalObject);
-          if (bounds !== null) {
+          const box = args.place.getBox();
+          if (box !== null) {
             this.visibleBox = intersect(
               outerBox,
-              transformBox(getSlideTransform(args.ctx, args.slideSize), bounds),
+              transformBox(getSlideTransform(args.ctx, args.slideSize), box),
             );
           }
           renderMask(args);
@@ -84,10 +83,9 @@ export class TextRecorder {
   private addText(args: BrowserCanvasObjectRendererArgs<Text>): void {
     const { ctx, drawnBy, object: text, opacity, slideSize } = args;
     const transform = getSlideTransform(ctx, slideSize);
-    const [a, b, c, d] = transform;
     if (
       text.opacity * opacity === 0 ||
-      a * d - b * c === 0 ||
+      isFlat(transform) ||
       getSlidePlacement(ctx).ctx.context.canvas !== this.canvas
     ) {
       return;

@@ -2,6 +2,7 @@ import type { ExpandOptions } from "../../../computed/expandComputedObject";
 import { Size } from "../../../types/Size";
 import { Slide } from "../../../types/Slide";
 import { SlideObject } from "../../../types/SlideObject";
+import { ObjectPlace } from "../../../utils/layout/objectPlace";
 import type { HandlerLayer } from "../utils/handlers/HandlerLayer";
 import type { WebViewLayers } from "../utils/webViews/WebViewLayers";
 import { UnifiedCanvasContext } from "./UnifiedCanvasContext";
@@ -9,10 +10,13 @@ import { UnifiedImage } from "./UnifiedImage";
 import { UnifiedPath2D } from "./UnifiedPath2D";
 
 export interface BrowserCanvasObjectRendererArgs<T extends SlideObject> {
+  /** What to draw on, which is already turned and scaled for the object */
   readonly ctx: UnifiedCanvasContext;
   readonly object: T;
   /** Stable object reference before animations are applied, needed for 3D animation */
   readonly originalObject: SlideObject;
+  /** Where the object is drawn, including how `ctx` was changed for it */
+  readonly place: ObjectPlace;
   /** The object made with `defineObject` that made this one while drawing, if one did */
   readonly drawnBy?: SlideObject | undefined;
   readonly opacity: number;

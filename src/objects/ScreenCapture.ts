@@ -3,23 +3,23 @@ import { Alignment } from "../types/Alignment";
 import { assertNever } from "../utils/core/assertNever";
 import { WebView } from "./WebView";
 
-export interface ScreenCaptureProps extends LiveProps<Omit<WebView, "mount" | "scale" | "url">> {
+export interface ScreenCaptureProps extends LiveProps<Omit<WebView, "mount" | "url" | "zoom">> {
   readonly alignment?: Alignment;
-  /** How much to enlarge the video from its own size. */
-  readonly scale?: number;
+  /** How much to enlarge the video from its own size, which leaves the box the same size. */
+  readonly zoom?: number;
 }
 
 /** A live video of a window or screen, which the browser asks for when the slide opens. */
 export function ScreenCapture({
   alignment = Alignment.LEFT,
-  scale = 1,
+  zoom = 1,
   ...props
 }: ScreenCaptureProps = {}): WebView {
   function mount(root: HTMLElement) {
     // Create video element
     const video = document.createElement("video");
     video.autoplay = true;
-    video.style.transform = `scale(${scale})`;
+    video.style.transform = `scale(${zoom})`;
 
     switch (alignment) {
       case Alignment.LEFT:

@@ -2,7 +2,7 @@ import { Path } from "../../../objects/Path";
 import { Position } from "../../../types/Position";
 import { Size } from "../../../types/Size";
 import { getBoundingBox } from "../../../utils/layout/getBoundingBox";
-import { getDrawnBox } from "../../../utils/layout/getDrawnBox";
+import { getOwnDrawnBox } from "../../../utils/layout/getDrawnBox";
 import { getCurrentPathLength } from "../../../utils/objects/path/getCurrentPathLength";
 import { getPathScale } from "../../../utils/objects/path/getPathScale";
 import { BrowserCanvasObjectRenderer } from "../types/BrowserCanvasObjectRenderer";
@@ -27,7 +27,7 @@ export const renderPath: BrowserCanvasObjectRenderer<Path> = (args) => {
     dashLength: path.dashLength,
     drawn: path.drawn,
     fillColor: path.fillColor,
-    getBox: () => getDrawnBox([originalObject], args),
+    getBox: () => getOwnDrawnBox(args.object, args, args.originalObject),
     isRounded: path.isRounded,
     isRoundedLineJoin: path.isRoundedLineJoin,
     opacity: targetOpacity,

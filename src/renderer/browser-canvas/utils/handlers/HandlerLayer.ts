@@ -2,7 +2,7 @@ import { resolveLiveProps } from "../../../../live/values/resolveLiveValues";
 import { Position } from "../../../../types/Position";
 import { Size } from "../../../../types/Size";
 import { SlideObject } from "../../../../types/SlideObject";
-import { getObjectBounds } from "../../../../utils/layout/getObjectBounds";
+import { isFlat } from "../../../../utils/layout/affine";
 import { getOriginalObject } from "../../../../utils/transition/copyObjects";
 import { BrowserCanvasObjectRendererArgs } from "../../types/BrowserCanvasObjectRenderer";
 import { describeObjects } from "../accessibility/accessibleDescription";
@@ -90,16 +90,15 @@ export class HandlerLayer {
 
   /** Puts a button over an object that's being drawn, if it can be seen. */
   add(args: BrowserCanvasObjectRendererArgs<SlideObject>): void {
-    const { ctx, drawnBy, getCurrentObject, object, originalObject, slideSize } = args;
+    const { ctx, drawnBy, getCurrentObject, object, originalObject, place, slideSize } = args;
     const placement = getSlidePlacement(ctx);
     const toSlide = getSlideTransform(ctx, slideSize);
     const opacity = args.opacity * object.opacity * placement.opacity;
-    const bounds = getObjectBounds(object, args, originalObject);
-    const isFlat = toSlide[0] * toSlide[3] - toSlide[1] * toSlide[2] === 0;
+    const box = place.getBox();
     if (
       opacity === 0 ||
-      isFlat ||
-      bounds === null ||
+      isFlat(toSlide) ||
+      box === null ||
       (object as { drawn?: number }).drawn === 0 ||
       placement.ctx.context.canvas !== this.canvas
     ) {
@@ -120,7 +119,7 @@ export class HandlerLayer {
       other === originalObject ? object : (getCurrentObject(other) ?? resolveLiveProps(other)),
     );
     const name = object.description ?? (names.join(", ") || object.objectType);
-    button.update(object, bounds, toSlide, MIN_BUTTON_SIZE * this.pixel, name);
+    button.update(object, { ...place, box }, toSlide, MIN_BUTTON_SIZE * this.pixel, name);
     this.drawn.add(button);
   }
 

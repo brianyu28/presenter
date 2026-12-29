@@ -81,7 +81,10 @@ export interface ObjectDefinition<P extends object> {
   /** The name of this kind of object, which is its `objectType`. Built-in names can't be used. */
   readonly type: string;
 
-  /** Values for the properties that aren't given when an object is made. */
+  /**
+   * Values for the properties that aren't given when an object is made. Every object can be turned
+   * with `rotation` and enlarged with `scale`, so if `draw` uses either itself, it goes here too.
+   */
   readonly defaults: P;
 
   /**

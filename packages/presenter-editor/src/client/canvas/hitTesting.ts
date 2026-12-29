@@ -128,7 +128,7 @@ export class HitTester {
 
   /** Draws an object on an empty canvas, and returns the canvas's pixels. */
   private drawAlone(
-    { args, draw, transform }: Drawing,
+    { args, draw, drawnTransform: transform }: Drawing,
     width: number,
     height: number,
     scale: number,

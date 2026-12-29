@@ -14,6 +14,8 @@ export interface ThreeModelNode extends SlideObject, ThreeModelTarget {
   readonly y: number;
   readonly z: number;
 
+  /** Not used, since nodes turn around each axis with the properties below. */
+  readonly rotation: 0;
   /** Rotation offsets, in degrees, added to the matched node's exported local rotation. */
   readonly rotationX: number;
   readonly rotationY: number;

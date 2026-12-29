@@ -1,5 +1,5 @@
 import { Polygon } from "../../../objects/Polygon";
-import { getDrawnBox } from "../../../utils/layout/getDrawnBox";
+import { getOwnDrawnBox } from "../../../utils/layout/getDrawnBox";
 import { getPolygonPath } from "../../../utils/objects/polygon/getPolygonPath";
 import { BrowserCanvasObjectRenderer } from "../types/BrowserCanvasObjectRenderer";
 import { drawFillAndStroke } from "../utils/drawFillAndStroke";
@@ -17,7 +17,7 @@ export const renderPolygon: BrowserCanvasObjectRenderer<Polygon> = (args) => {
     ctx,
     drawn: polygon.drawn,
     fillColor: polygon.fillColor,
-    getBox: () => getDrawnBox([originalObject], args),
+    getBox: () => getOwnDrawnBox(args.object, args, originalObject),
     opacity: targetOpacity,
     path,
     pathLength: length,

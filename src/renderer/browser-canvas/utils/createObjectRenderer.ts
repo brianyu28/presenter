@@ -3,6 +3,8 @@ import { resolveLiveProps } from "../../../live/values/resolveLiveValues";
 import { SlideObject } from "../../../types/SlideObject";
 import { getMorphState, MorphState } from "../../../utils/animate/morphState";
 import { warnOnce } from "../../../utils/core/warnOnce";
+import { IDENTITY, isFlat } from "../../../utils/layout/affine";
+import { getObjectPlace } from "../../../utils/objects/objectKinds";
 import type { SlideReader } from "../../../utils/presentation/SlideReader";
 import {
   BrowserCanvasObjectRenderer,
@@ -11,6 +13,7 @@ import {
 import { UnifiedCanvasContext } from "../types/UnifiedCanvasContext";
 import { drawMorph } from "./morph/drawMorph";
 import { RenderObjectError } from "./RenderObjectError";
+import { startWebViews } from "./webViews/startWebViews";
 
 type SharedRendererArgs = Pick<
   BrowserCanvasObjectRendererArgs<SlideObject>,
@@ -81,6 +84,7 @@ export function createObjectRenderer(options: ObjectRendererOptions) {
         drawMorph({ ctx, morph, opacity, options, originalObject });
         return;
       }
+      const place = getObjectPlace(object, { ...sharedArgs, ctx }, originalObject);
       const args: BrowserCanvasObjectRendererArgs<SlideObject> = {
         ...sharedArgs,
         ctx,
@@ -89,6 +93,7 @@ export function createObjectRenderer(options: ObjectRendererOptions) {
         object,
         opacity,
         originalObject,
+        place,
         renderObject: (child, childOpacity, childContext = ctx) =>
           renderObject(
             child,
@@ -97,10 +102,23 @@ export function createObjectRenderer(options: ObjectRendererOptions) {
             drawnBy ?? (isComputed ? originalObject : undefined),
           ),
       };
+      if (isFlat(place.transform)) {
+        startWebViews(args);
+        return;
+      }
+      // Most objects aren't turned or scaled, and slides can have thousands
+      const isTransformed = place.transform !== IDENTITY;
+      if (isTransformed) {
+        ctx.context.save();
+        ctx.context.transform(...place.transform);
+      }
       if (object.onClick || object.onDrag) {
         sharedArgs.handlers?.add(args);
       }
       objectRenderer(args);
+      if (isTransformed) {
+        ctx.context.restore();
+      }
     } catch (error) {
       // Report the innermost object that failed, rather than the groups that contain it. Objects that
       // a computed object drew are made anew each time, so it's reported instead, to be left out.

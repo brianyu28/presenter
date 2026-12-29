@@ -30,7 +30,7 @@ import type { Slide } from "../../types/Slide";
 import type { SlideObject } from "../../types/SlideObject";
 import { getAnimationParts } from "../../utils/animate/getAnimationParts";
 import { getAnimationTimings } from "../../utils/animate/getAnimationSchedule";
-import { transformBox } from "../../utils/layout/affine";
+import { isFlat, transformBox } from "../../utils/layout/affine";
 import { getObjectBounds } from "../../utils/layout/getObjectBounds";
 import {
   describeObject,
@@ -224,18 +224,14 @@ class SlideCheck {
     args: BrowserCanvasObjectRendererArgs<SlideObject>,
     isBuildDone: boolean,
   ): void {
-    const { buildIndex, ctx, object, opacity, originalObject, slideSize } = args;
+    const { buildIndex, ctx, object, opacity, originalObject, place, slideSize } = args;
     const transform = getSlideTransform(ctx, slideSize);
-    const [a, b, c, d] = transform;
-    const getBox = (measured: SlideObject, original?: SlideObject) => {
-      const bounds = getObjectBounds(measured, args, original);
-      return bounds && transformBox(transform, bounds);
-    };
-    const box = getBox(object, originalObject);
+    const toSlide = (box: BoundingBox | null) => box && transformBox(transform, box);
+    const box = toSlide(place.getBox());
     if (
       opacity * object.opacity === 0 ||
       isUndrawn(object) ||
-      a * d - b * c === 0 ||
+      isFlat(transform) ||
       (box !== null && !isOnSlide(box, slideSize))
     ) {
       return;
@@ -257,7 +253,9 @@ class SlideCheck {
     if (box === null || !(isText || isMasked || WHOLE_TYPES.has(object.objectType))) {
       return;
     }
-    const contentBox = isMasked ? getBox(Group((object as Mask).objects)) : box;
+    const contentBox = isMasked
+      ? toSlide(getObjectBounds(Group((object as Mask).objects), args))
+      : box;
     const problems = [
       ...(isText
         ? [[getDistancePastBox(object as Text, ctx), "past the bottom of its box"] as const]

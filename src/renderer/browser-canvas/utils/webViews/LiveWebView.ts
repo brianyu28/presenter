@@ -74,7 +74,7 @@ export class LiveWebView {
   /** Moves the elements to where the object is now, and changes how they look to match it. */
   update(object: WebView, transform: Affine, opacity: number, order: number): void {
     this.object = object;
-    const { height, overflow, scale, strokeColor, strokeWidth, width } = object;
+    const { height, overflow, strokeColor, strokeWidth, width, zoom } = object;
     Object.assign(this.frame.style, {
       width: `${width}px`,
       height: `${height}px`,
@@ -94,9 +94,9 @@ export class LiveWebView {
 
     const borders = 2 * Math.max(0, strokeWidth);
     Object.assign(this.root.style, {
-      width: `${Math.max(0, width - borders) / scale}px`,
-      height: `${Math.max(0, height - borders) / scale}px`,
-      transform: scale === 1 ? "none" : `scale(${scale})`,
+      width: `${Math.max(0, width - borders) / zoom}px`,
+      height: `${Math.max(0, height - borders) / zoom}px`,
+      transform: zoom === 1 ? "none" : `scale(${zoom})`,
     } satisfies Partial<CSSStyleDeclaration>);
 
     if (this.page !== null) {

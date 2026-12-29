@@ -6,11 +6,15 @@ import type { UnifiedPath2D } from "../../renderer/browser-canvas/types/UnifiedP
 import { createObjectRenderer } from "../../renderer/browser-canvas/utils/createObjectRenderer";
 import { DEFAULT_OBJECT_RENDERERS } from "../../renderer/browser-canvas/utils/defaultObjectRenderers";
 import { Anchor } from "../../types/Anchor";
+import { BoundingBox } from "../../types/BoundingBox";
+import { Position } from "../../types/Position";
 import { Size } from "../../types/Size";
 import { Slide } from "../../types/Slide";
 import { SlideObject } from "../../types/SlideObject";
 import { getObjectState } from "../presentation/getObjectState";
+import { Affine, IDENTITY, multiply, transformBox } from "./affine";
 import { getObjectBounds } from "./getObjectBounds";
+import { getUnion } from "./getUnion";
 
 type Box = [x: number, y: number, width: number, height: number];
 
@@ -29,31 +33,18 @@ function getReportedBox(object: SlideObject): Box | null {
     imageById: {},
     slideSize,
   });
-  return bounds && [bounds.origin.x, bounds.origin.y, bounds.size.width, bounds.size.height];
+  return bounds && toBox(bounds);
 }
 
 /** Returns the box around the rectangles that are drawn for an object. */
 function getDrawnBox(object: SlideObject): Box {
-  let transform = { x: 0, y: 0, scaleX: 1, scaleY: 1 };
-  const saved: (typeof transform)[] = [];
-  const xs: number[] = [];
-  const ys: number[] = [];
+  let transform = IDENTITY;
+  const saved: Affine[] = [];
+  const boxes: BoundingBox[] = [];
   const context = {
     save: () => saved.push(transform),
     restore: () => (transform = saved.pop()!),
-    rotate: () => undefined,
-    transform: () => undefined,
-    translate: (x: number, y: number) => {
-      const { scaleX, scaleY } = transform;
-      transform = {
-        ...transform,
-        x: transform.x + x * scaleX,
-        y: transform.y + y * scaleY,
-      };
-    },
-    scale: (x: number, y: number) => {
-      transform = { ...transform, scaleX: transform.scaleX * x, scaleY: transform.scaleY * y };
-    },
+    transform: (...values: Affine) => (transform = multiply(transform, values)),
   };
   const slide = Slide({ objects: [object] });
   const objectState = getObjectState({ slide, buildIndex: 0, buildTime: null });
@@ -65,8 +56,9 @@ function getDrawnBox(object: SlideObject): Box {
     objectRenderers: {
       ...DEFAULT_OBJECT_RENDERERS,
       Rectangle: ({ object: { x, y, width, height } }) => {
-        xs.push(...[x, x + width].map((value) => transform.x + value * transform.scaleX));
-        ys.push(...[y, y + height].map((value) => transform.y + value * transform.scaleY));
+        boxes.push(
+          transformBox(transform, { origin: Position({ x, y }), size: Size({ width, height }) }),
+        );
       },
     },
     renderScale: 1,
@@ -74,8 +66,13 @@ function getDrawnBox(object: SlideObject): Box {
     slideSize,
   });
   drawObject(object, 1, { context } as unknown as UnifiedCanvasContext);
-  const [left, top] = [Math.min(...xs), Math.min(...ys)];
-  return [left, top, Math.max(...xs) - left, Math.max(...ys) - top];
+  return toBox(getUnion(boxes)!);
+}
+
+/** Leaves out the tiny differences that turning things makes. */
+function toBox({ origin, size }: BoundingBox): Box {
+  const round = (value: number) => Number(value.toFixed(6));
+  return [round(origin.x), round(origin.y), round(size.width), round(size.height)];
 }
 
 const at = (x: number, y: number, anchor: Anchor) => ({ x, y, anchor });
@@ -146,6 +143,35 @@ describe("getObjectBounds", () => {
         gapX: 40,
       }),
       [0, 0, 440, 170],
+    ],
+    [
+      "a rectangle that's scaled from its corner",
+      Rectangle({ ...at(100, 50, Anchor.TOP_LEFT), width: 200, height: 100, scale: 2 }),
+      [100, 50, 400, 200],
+    ],
+    [
+      "a rectangle that's turned around its center, then scaled from its corner",
+      Rectangle({
+        ...{ ...at(100, 50, Anchor.TOP_LEFT), width: 200, height: 100 },
+        ...{ rotation: 90, scale: 2 },
+      }),
+      [200, -50, 200, 400],
+    ],
+    [
+      "a grid that's turned and scaled",
+      Grid({
+        items: [Group(card(50, 20))],
+        ...at(500, 500, Anchor.CENTER),
+        rotation: -90,
+        scale: 2,
+      }),
+      [330, 300, 340, 400],
+    ],
+    [
+      "a fitted group of something turned, as if it weren't",
+      changedCard({ rotation: 90 }),
+      [400, 415, 200, 170],
+      [400, 365, 150, 220],
     ],
   ])("measures %s", (_, object, reported, drawn = reported) => {
     expect(getReportedBox(object)).toEqual(reported);

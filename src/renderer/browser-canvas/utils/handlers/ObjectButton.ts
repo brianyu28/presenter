@@ -3,7 +3,13 @@ import { ObjectEvent } from "../../../../types/ObjectEvent";
 import { ObjectType } from "../../../../types/ObjectType";
 import { Position } from "../../../../types/Position";
 import { SlideObject } from "../../../../types/SlideObject";
-import { Affine, IDENTITY, invert, multiply } from "../../../../utils/layout/affine";
+import {
+  Affine,
+  IDENTITY,
+  invert,
+  multiply,
+  transformPoint,
+} from "../../../../utils/layout/affine";
 import { variableStore } from "../../../../variables/variableStore";
 import type { WebViewActions } from "../webViews/LiveWebView";
 
@@ -43,7 +49,7 @@ const NUDGES: Readonly<Record<string, readonly [x: number, y: number]>> = {
 export class ObjectButton {
   readonly element = document.createElement("button");
   private object: SlideObject | null = null;
-  /** The object's center, in the coordinates that it's drawn in */
+  /** The object's center, in the coordinates that it's in */
   private center = Position({ x: 0, y: 0 });
   private fromSlide: Affine = IDENTITY;
   private press: Press | null = null;
@@ -68,7 +74,9 @@ export class ObjectButton {
   /** Moves the button to where its object is now, and changes what it does to match. */
   update(
     object: SlideObject,
-    { origin, size }: BoundingBox,
+    /** The box that it's drawn in, and how that's turned and scaled */
+    { box: { origin, size }, transform }: { box: BoundingBox; transform: Affine },
+    /** From the coordinates that it's drawn with to the slide's */
     toSlide: Affine,
     /** The least that it can be across and down, in the slide's pixels */
     minSize: number,
@@ -76,19 +84,20 @@ export class ObjectButton {
   ): void {
     const { element } = this;
     this.object = object;
-    this.center = Position({ x: origin.x + size.width / 2, y: origin.y + size.height / 2 });
-    this.fromSlide = invert(toSlide) ?? IDENTITY;
+    const [x, y] = [origin.x + size.width / 2, origin.y + size.height / 2];
+    this.center = transformPoint(transform, Position({ x, y }));
+    // Handlers get positions in the coordinates that the object is in, to put it there
+    this.fromSlide = multiply(transform, invert(toSlide) ?? IDENTITY);
 
     const [a, b, c, d] = toSlide;
     const width = Math.max(size.width, minSize / Math.hypot(a, b));
     const height = Math.max(size.height, minSize / Math.hypot(c, d));
-    const { x, y } = this.center;
-    const transform = multiply(toSlide, [1, 0, 0, 1, x - width / 2, y - height / 2]);
+    const matrix = multiply(toSlide, [1, 0, 0, 1, x - width / 2, y - height / 2]);
     Object.assign(element.style, {
       width: `${width}px`,
       height: `${height}px`,
       borderRadius: object.objectType === ObjectType.CIRCLE ? "50%" : "",
-      transform: `matrix(${transform.join(", ")})`,
+      transform: `matrix(${matrix.join(", ")})`,
     });
     element.toggleAttribute("data-drags", object.onDrag != null);
     if (element.getAttribute("aria-label") !== name) {
@@ -185,11 +194,9 @@ export class ObjectButton {
     }
   }
 
-  /** Returns where a pointer is, in the coordinates that the object is drawn in. */
+  /** Returns where a pointer is, in the coordinates that the object is in. */
   private getPoint(event: MouseEvent): Position {
-    const { x, y } = this.locate(event);
-    const [, , , , e, f] = multiply(this.fromSlide, [1, 0, 0, 1, x, y]);
-    return Position({ x: e, y: f });
+    return transformPoint(this.fromSlide, this.locate(event));
   }
 
   private createEvent({ x, y }: Position, center: Position): ObjectEvent {

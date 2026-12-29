@@ -407,11 +407,11 @@ class MatchBuilder {
 
   /** Whether an object hides everything behind it on the slide. */
   private isBackground(object: SlideObject): boolean {
-    const { fillColor, cornerRadius, opacity } = this.getStart(object) as Rectangle;
+    const { cornerRadius, fillColor, opacity, rotation } = this.getStart(object) as Rectangle;
     const isSolid =
       object.objectType === ObjectType.IMAGE ||
       (object.objectType === ObjectType.RECTANGLE && fillColor?.alpha === 1 && cornerRadius === 0);
-    const bounds = isSolid && opacity === 1 ? this.getBounds(object) : null;
+    const bounds = isSolid && opacity === 1 && !rotation ? this.getBounds(object) : null;
     const { width, height } = this.options.slideSize;
     return (
       bounds !== null &&
