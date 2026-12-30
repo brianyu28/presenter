@@ -63,7 +63,7 @@ function getShortcuts({
         ["[⇧⌘]] [⇧⌘[]", "Bring to front, send to back"],
         ["[K]", "Animate a change to it in this build"],
         ["[Delete]", "Remove"],
-        ["[⌘] [B], [⌘] [I], [⌘] [U] while editing text", "Bold, italic, underline"],
+        ["[⌘B] [⌘I] [⌘U] while editing text", "Bold, italic, underline"],
         ["Hold [⌥] while dragging", "Duplicate"],
         ["Hold [⌘] while dragging", "Don’t snap"],
         ["Hold [⌥] while resizing", "Resize from the center"],
@@ -144,10 +144,12 @@ export function createShortcutsDialog(getOptions: () => ShortcutOptions): {
             createElement(
               "dl",
               {},
-              shortcuts.flatMap(([keys, description]) => [
-                createElement("dt", {}, [description]),
-                createElement("dd", {}, createKeys(keys)),
-              ]),
+              shortcuts.map(([keys, description]) =>
+                createElement("div", {}, [
+                  createElement("dt", {}, [description]),
+                  createElement("dd", {}, createKeys(keys)),
+                ]),
+              ),
             ),
           ]),
         ),

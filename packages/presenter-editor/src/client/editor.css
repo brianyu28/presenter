@@ -3225,12 +3225,12 @@ kbd {
   color: inherit;
   max-height: min(720px, 90vh);
   padding: 14px 18px 18px;
-  width: min(760px, 92vw);
+  width: min(880px, 92vw);
 }
 
 .shortcut-sections {
-  column-gap: 28px;
-  columns: 2;
+  column-gap: 36px;
+  columns: 2 300px;
   margin-top: 8px;
 }
 
@@ -3249,26 +3249,32 @@ kbd {
 }
 
 .shortcut-sections dl {
-  align-items: center;
-  display: grid;
-  gap: 5px 12px;
-  grid-template-columns: 1fr auto;
+  gap: 6px;
   margin: 0;
+}
+
+/* Each row has its own widths, so long keys in one don't squeeze the descriptions in the others */
+.shortcut-sections dl > div {
+  align-items: baseline;
+  display: flex;
+  gap: 16px;
 }
 
 .shortcut-sections dt {
+  color: inherit;
+  flex: 1;
   font-size: 13px;
+  white-space: normal;
 }
 
 .shortcut-sections dd {
-  align-items: center;
   color: var(--muted);
-  display: flex;
   font-size: 12px;
-  gap: 4px;
-  justify-content: end;
-  margin: 0;
-  white-space: nowrap;
+  text-align: end;
+}
+
+.shortcut-sections kbd {
+  display: inline-block;
 }
 
 /* Shapes */
