@@ -65,11 +65,16 @@ export class DeckControls {
     );
     this.setupKeys(keyTarget, signal);
 
+    // The first event only says where the mouse is, since browsers send one when a page loads under it
+    let mouse: { readonly x: number; readonly y: number } | null = null;
     element.addEventListener(
       "mousemove",
-      () => {
-        element.style.cursor = "auto";
-        this.strip?.show();
+      ({ clientX: x, clientY: y }) => {
+        if (mouse !== null && (mouse.x !== x || mouse.y !== y)) {
+          element.style.cursor = "auto";
+          this.strip?.show();
+        }
+        mouse = { x, y };
       },
       { signal },
     );
